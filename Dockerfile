@@ -32,7 +32,7 @@ COPY index.html favicon.ico /app/
 COPY css /app/css
 COPY js /app/js
 COPY fonts /app/fonts
-COPY Images /app/Images
+COPY images /app/images
 
 # Create non-root user and writable runtime directories
 RUN useradd -m -u 1000 pdfeditor \
