@@ -150,6 +150,24 @@ chmod 755 fonts_cache logs temp_compression
 
 ---
 
+### Option C: Docker (Fastest — Zero Local Dependencies!)
+
+Runs on Windows, macOS, Ubuntu, and Raspberry Pi (`linux/amd64` + `linux/arm64`) with Python, Tesseract English/Hindi OCR, OpenCV, and system fonts already bundled:
+
+```bash
+# Run directly from GitHub Container Registry (replace <username>/<repo> in lowercase)
+docker run -d --name pdfeditor -p 8000:8000 \
+  -v pdfeditor_fonts:/app/fonts_cache \
+  ghcr.io/<username>/<repo>:latest
+```
+Or build and run locally with Docker Compose:
+```bash
+docker compose up -d --build
+```
+Then open **`http://localhost:8000`** in your browser. *(Optional: pre-populate 120+ open-source fonts inside the persistent volume once using `docker exec pdfeditor python download_free_fonts.py`.)*
+
+---
+
 ## 4. Verify Your Installation
 
 Run these 4 quick checks after starting the server:

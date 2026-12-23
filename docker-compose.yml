@@ -1,0 +1,22 @@
+services:
+  pdfeditor:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pdf-master-editor-pro:v0.1.0
+    container_name: pdf-master-editor-pro
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      PDFEDITOR_HOST: "0.0.0.0"
+      PDFEDITOR_PORT: "8000"
+      PDFEDITOR_MAX_HEAVY_JOBS: "2"
+    volumes:
+      - pdfeditor_fonts:/app/fonts_cache
+      - pdfeditor_logs:/app/logs
+    mem_limit: 1536m
+
+volumes:
+  pdfeditor_fonts:
+  pdfeditor_logs:
