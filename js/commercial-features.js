@@ -1,0 +1,5147 @@
+// commercial PDF Feature Suite Frontend Controller for PDF Master Editor Pro
+(function () {
+  'use strict';
+
+  const SIG_VAULT_KEY = 'pdfEditorPro_signatureVault_v1';
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function apiUrl(endpoint) {
+    return typeof window._getApiEndpoint === 'function' ? window._getApiEndpoint(endpoint) : endpoint;
+  }
+
+  function toast(msg, type = 'info', duration = 3200) {
+    if (typeof window.showToast === 'function') {
+      window.showToast(msg, type, duration);
+    }
+  }
+
+  function auditAction(actionCode, details, pageIndex = null) {
+    try {
+      const pIdx = typeof pageIndex === 'number'
+        ? pageIndex
+        : (typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0);
+      if (typeof window.dispatchSessionAction === 'function') {
+        window.dispatchSessionAction(actionCode, details, pIdx);
+      }
+    } catch (_) {}
+  }
+
+  function hasOpenDoc() {
+    return Boolean(window.engine && window.engine.pages && window.engine.pages.length > 0);
+  }
+
+  function requireDoc() {
+    if (!hasOpenDoc()) {
+      toast('Open Document or page first', 'warning', 2800);
+      return false;
+    }
+    return true;
+  }
+
+  function arrayBufferToBase64(buf) {
+    const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + chunk, bytes.length)));
+    }
+    return window.btoa(binary);
+  }
+
+  function base64ToUint8Array(b64) {
+    const clean = (b64 || '').includes(',') ? b64.split(',')[1] : (b64 || '');
+    const bin = window.atob(clean);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  let _lastGetPdfBakedOverlays = false;
+
+  async function getCurrentPdfBase64AndBuffer(opts = {}) {
+    const eng = window.engine;
+    if (!eng || !eng.pages || eng.pages.length === 0) return { buffer: null, base64: null, bakedOverlays: false };
+    let buf = null;
+    let bakedOverlays = false;
+    if (typeof eng.getBakedPdfBytesForExport === 'function') {
+      const res = await eng.getBakedPdfBytesForExport({ bakeOverlays: opts.bakeOverlays !== false });
+      buf = res && res.buffer ? res.buffer : null;
+      bakedOverlays = Boolean(res && res.bakedOverlays);
+    }
+    _lastGetPdfBakedOverlays = bakedOverlays;
+    if (!buf && typeof eng.getSynchronizedPdfBytes === 'function') {
+      buf = await eng.getSynchronizedPdfBytes();
+    }
+    if (!buf && eng.pages[0] && eng.pages[0].sourcePdfBytes) {
+      buf = eng.pages[0].sourcePdfBytes;
+    }
+    if (!buf && eng.originalFileBytes) {
+      buf = eng.originalFileBytes;
+    }
+    if (!buf) return { buffer: null, base64: null, bakedOverlays: false };
+    const copyBuf = buf instanceof Uint8Array
+      ? buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
+      : buf.slice(0);
+    return { buffer: copyBuf, base64: arrayBufferToBase64(copyBuf), bakedOverlays };
+  }
+
+  function getDocPassword() {
+    return (window.engine && window.engine.docSecurity && window.engine.docSecurity.currentPassword) || null;
+  }
+
+  function getDocFilename() {
+    return (typeof window.getCurrentLoadedFileName === 'function' && window.getCurrentLoadedFileName()) || 'document.pdf';
+  }
+
+  async function postJson(endpoint, payload) {
+    const res = await fetch(apiUrl(endpoint), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || `Request failed (HTTP ${res.status})`);
+    }
+    return data;
+  }
+
+  function downloadBase64File(b64, filename, mimeType = 'application/octet-stream') {
+    const u8 = base64ToUint8Array(b64);
+    const blob = new Blob([u8], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename || 'download';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(url);
+      a.remove();
+    }, 300);
+  }
+
+  function downloadTextFile(text, filename, mimeType = 'text/plain;charset=utf-8') {
+    const blob = new Blob([text], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename || 'export.txt';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(url);
+      a.remove();
+    }, 300);
+  }
+
+  async function applyMutatedPdf(updatedB64, prevBuffer, description, opts = {}) {
+    const u8 = base64ToUint8Array(updatedB64);
+    const newBuf = u8.buffer.slice(0);
+    // clear stale promoted PDF image copies
+    if (typeof window.clearImageSelection === 'function') {
+      try { window.clearImageSelection(); } catch (_) {}
+    }
+    const clearBaked = (opts && opts.clearBakedFabric !== undefined) ? Boolean(opts.clearBakedFabric) : _lastGetPdfBakedOverlays;
+    _lastGetPdfBakedOverlays = false;
+    if (window.engine && Array.isArray(window.engine.pages)) {
+      window.engine.pages.forEach(p => {
+        if (p && p.fabricCanvas) {
+          if (clearBaked) {
+            p.fabricCanvas.clear();
+          } else {
+            const stale = p.fabricCanvas.getObjects().filter(o => o.isPromotedPdfImage || o.isPdfImageSelection);
+            stale.forEach(o => p.fabricCanvas.remove(o));
+            p.fabricCanvas.discardActiveObject();
+          }
+        }
+      });
+    }
+    if (window.engine && typeof window.engine.applyNewPdfBytes === 'function') {
+      await window.engine.applyNewPdfBytes(newBuf);
+    }
+    // refresh backend image bounding boxes to match the new cropped/deskewed page
+    if (window.engine && typeof window.engine.extractImageRects === 'function') {
+      try { await window.engine.extractImageRects(newBuf); } catch (_) {}
+    }
+    if (window.InlineTextEditor && window.InlineTextEditor.pageSpansCache) {
+      window.InlineTextEditor.pageSpansCache = {};
+    }
+    if (window.inlineTextEditor && typeof window.inlineTextEditor.clearPageCache === 'function') {
+      window.inlineTextEditor.clearPageCache();
+    }
+    if (typeof window.renderAllPages === 'function') {
+      await window.renderAllPages(true);
+    }
+    if (typeof window.renderThumbnails === 'function') {
+      await window.renderThumbnails();
+    }
+    if (typeof window.markUnsavedChanges === 'function') {
+      window.markUnsavedChanges();
+    }
+    if (typeof window.recordAction === 'function') {
+      window.recordAction({
+        type: 'PDF_BYTES_MUTATION',
+        description: description || 'Commercial PDF update',
+        pageIndex: typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0,
+        prevPdfBytes: prevBuffer ? prevBuffer.slice(0) : null,
+        newPdfBytes: newBuf.slice(0)
+      });
+    }
+    if (typeof window.logServerAction === 'function') {
+      window.logServerAction('COMMERCIAL_EDIT', description || 'Commercial PDF update', 'SUCCESS');
+    }
+  }
+
+  function syncCommercialToolPillStates() {
+    const wwSign = document.getElementById('btn-ww-sign');
+    const wwStamps = document.getElementById('btn-ww-stamps');
+    const sigModalOpen = Boolean(document.getElementById('modal-signature-vault')?.classList.contains('active'));
+    const stampModalOpen = Boolean(document.getElementById('modal-stamps')?.classList.contains('active'));
+    if (wwSign) {
+      wwSign.classList.toggle('active', activeContextMode === 'fill_sign' || activeContextMode === 'forms' || sigModalOpen);
+    }
+    if (wwStamps) {
+      wwStamps.classList.toggle('active', activeContextMode === 'stamps' || activeContextMode === 'callout' || stampModalOpen || Boolean(calloutPlacementCleanup));
+    }
+  }
+
+  function openModal(id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('active');
+    syncCommercialToolPillStates();
+  }
+
+  function closeModal(id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('active');
+    syncCommercialToolPillStates();
+  }
+
+  function switchSidebarTab(tabName) {
+    document.querySelectorAll('.sidebar-tab-btn').forEach(btn => {
+      const isAct = btn.dataset.sidebarTab === tabName;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+    });
+    document.querySelectorAll('.sidebar-pane').forEach(pane => {
+      pane.classList.toggle('active', pane.id === `sidebar-pane-${tabName}`);
+    });
+  }
+
+  // CONTEXT-AWARE DYNAMIC FEATURE BAR CONTROLLER
+  let activeContextMode = null;
+
+  function showContextBar(mode, badgeText, messageText, tintClass, buttons) {
+    const bar = document.getElementById('contextual-feature-bar');
+    const badge = document.getElementById('cfb-badge');
+    const msg = document.getElementById('cfb-message');
+    const actions = document.getElementById('cfb-actions');
+    if (!bar || !badge || !msg || !actions) return;
+
+    activeContextMode = mode;
+    bar.classList.remove('cfb-blue', 'cfb-amber', 'cfb-lav', 'cfb-mint');
+    if (tintClass) bar.classList.add(tintClass);
+    badge.textContent = badgeText;
+    msg.textContent = messageText;
+    actions.innerHTML = '';
+
+    (buttons || []).forEach(cfg => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'cfb-btn' + (cfg.primary ? ' cfb-btn-primary' : '');
+      if (cfg.id) b.id = cfg.id;
+      b.textContent = cfg.label;
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (typeof cfg.onClick === 'function') cfg.onClick();
+      });
+      actions.appendChild(b);
+    });
+
+    bar.style.display = 'flex';
+    syncCommercialToolPillStates();
+  }
+
+  function hideContextBar() {
+    const bar = document.getElementById('contextual-feature-bar');
+    if (bar) bar.style.display = 'none';
+    if (activeContextMode === 'crop') teardownVisualCrop();
+    if (activeContextMode === 'link') teardownLinkDrawMode();
+    if (activeContextMode === 'callout') teardownArrowCalloutPlacement();
+    if (activeContextMode === 'forms') clearAcroFormOverlays();
+    activeContextMode = null;
+    syncCommercialToolPillStates();
+  }
+
+  // SCANNED DETECTION, OFFLINE OCR & TEXT EXTRACTION
+  let lastDetectInfo = null;
+
+  async function detectDocumentIntelligence() {
+    if (!hasOpenDoc()) return;
+    try {
+      const { base64 } = await getCurrentPdfBase64AndBuffer();
+      if (!base64) return;
+      const info = await postJson('/api/detect-scanned', {
+        pdf_base64: base64,
+        password: getDocPassword()
+      });
+      lastDetectInfo = info;
+
+      const ocrLbl = document.getElementById('ocr-engine-status-label');
+      if (ocrLbl) {
+        ocrLbl.textContent = info.ocrAvailable
+          ? `Offline OCR ready (${info.ocrEngine === 'tesseract' ? 'Tesseract Engine' : 'Windows Native OCR'}) — embeds invisible selectable text.`
+          : 'Offline OCR engine not installed on server (install tesseract-ocr on Linux).';
+      }
+
+      // refresh Bookmarks sidebar automatically
+      loadBookmarksFromPdf();
+
+      // context-aware popup priority: Interactive Forms OR Scanned PDF OCR bar
+      if (info.hasForms && info.formFieldCount > 0) {
+        await activateAcroFormMode(true);
+      } else if (info.scannedCount > 0) {
+        const pageList = info.scannedPages.map(i => i + 1).slice(0, 6).join(', ');
+        showContextBar(
+          'ocr',
+          'OCR Detected',
+          `${info.scannedCount} scanned image page(s) found (Page ${pageList}${info.scannedCount > 6 ? '...' : ''}). Make text searchable & editable?`,
+          '',
+          [
+            { id: 'cfb-btn-run-ocr', label: 'Run Offline OCR Now', primary: true, onClick: () => runOcrAction({ pageRange: 'all', language: 'eng', autoDeskew: true }) },
+            { id: 'cfb-btn-deskew', label: 'Auto-Deskew', onClick: () => runDeskewAction('all') },
+            { id: 'cfb-btn-ocr-opts', label: 'OCR Options...', onClick: () => openModal('modal-ocr') }
+          ]
+        );
+      }
+    } catch (err) {
+      console.warn('[CommercialFeatures] detect-scanned notice:', err.message);
+    }
+  }
+
+  async function runOcrAction(opts = {}) {
+    if (!requireDoc()) return;
+    const btn = document.getElementById('btn-run-ocr');
+    if (btn) { btn.disabled = true; btn.textContent = 'Running OCR...'; }
+    try {
+      const { buffer, base64 } = await getCurrentPdfBase64AndBuffer();
+      const data = await postJson('/api/ocr-pdf', {
+        pdf_base64: base64,
+        pageRange: opts.pageRange || (document.getElementById('ocr-page-range')?.value || 'all'),
+        language: opts.language || (document.getElementById('ocr-language')?.value || 'eng'),
+        autoDeskew: opts.autoDeskew !== undefined ? !!opts.autoDeskew : !!document.getElementById('ocr-auto-deskew')?.checked,
+        password: getDocPassword()
+      });
+
+      const ocrDetail = data.summaryText || `${data.wordsRecognized} words on ${data.pagesProcessed} page(s)`;
+      await applyMutatedPdf(data.updatedPdfBase64, buffer, `Offline OCR (${ocrDetail})`);
+
+      const resBox = document.getElementById('ocr-result-box');
+      const resSum = document.getElementById('ocr-result-summary');
+      const resTxt = document.getElementById('ocr-extracted-preview');
+      if (resBox && resSum && resTxt) {
+        resSum.textContent = `${ocrDetail} (${data.pagesProcessed} page(s) via ${data.ocrEngine})`;
+        resTxt.value = data.extractedText || '';
+        resBox.style.display = 'flex';
+      }
+      if (activeContextMode === 'ocr') hideContextBar();
+      toast(`Smart OCR complete: ${ocrDetail} — document is now fully searchable & editable!`, 'success', 4800);
+    } catch (err) {
+      toast(`OCR error: ${err.message}`, 'error', 4500);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Run Offline OCR'; }
+    }
+  }
+
+  async function runExtractAllText() {
+    if (!requireDoc()) return;
+    toast('Extracting full document text...', 'info', 2200);
+    try {
+      const { base64 } = await getCurrentPdfBase64AndBuffer();
+      const data = await postJson('/api/extract-all-text', { pdf_base64: base64, password: getDocPassword() });
+      const stem = getDocFilename().replace(/\.pdf$/i, '');
+      downloadTextFile(data.text || '', `${stem}_text.txt`, 'text/plain;charset=utf-8');
+      toast(`Extracted ${data.charCount} characters into ${stem}_text.txt`, 'success', 3200);
+    } catch (err) {
+      toast(`Extract text error: ${err.message}`, 'error', 4000);
+    }
+  }
+
+  // FILL & SIGN, SAVED SIGNATURE VAULT & INTERACTIVE ACROFORMS
+  let sigDrawInk = '#0f172a';
+  let sigDrawDirty = false;
+  let sigDrawnStrokes = []; // vector strokes for Line-Width-linked scalable signatures
+  let sigUploadedDataUrl = null;
+  let activeFormFields = [];
+
+  function getActiveLineWidth() {
+    if (typeof window.getActiveStrokeWidth === 'function') {
+      return Math.max(1, Math.min(20, window.getActiveStrokeWidth()));
+    }
+    const sel = document.getElementById('tool-stroke-width');
+    return Math.max(1, Math.min(20, parseInt(sel ? sel.value : '3', 10) || 3));
+  }
+
+  function loadSignatureVault() {
+    try {
+      const raw = localStorage.getItem(SIG_VAULT_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveSignatureVault(list) {
+    try {
+      localStorage.setItem(SIG_VAULT_KEY, JSON.stringify(list.slice(0, 12)));
+    } catch (_) {}
+  }
+
+  function placeSavedSignature(sig) {
+    if (!sig) return false;
+    if (Array.isArray(sig.vectorPaths) && sig.vectorPaths.length > 0 && typeof fabric !== 'undefined') {
+      return placeVectorSignatureOnActivePage(sig.vectorPaths, sig.inkColor || '#0f172a');
+    }
+    return placeDataUrlImageOnActivePage(sig.dataUrl, 170, 'Signature');
+  }
+
+  function placeVectorSignatureOnActivePage(pathStrings, inkColor = '#0f172a') {
+    if (!requireDoc()) return false;
+    const pIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
+    const pageModel = window.engine.pages[pIdx] || window.engine.pages[0];
+    if (!pageModel || !pageModel.fabricCanvas || typeof fabric === 'undefined') return false;
+
+    const lw = getActiveLineWidth();
+    const paths = pathStrings.map(d => new fabric.Path(d, {
+      fill: '',
+      stroke: inkColor,
+      strokeWidth: lw,
+      strokeLineCap: 'round',
+      strokeLineJoin: 'round',
+      selectable: false
+    }));
+    const grp = new fabric.Group(paths, {
+      selectable: true,
+      evented: true,
+      cornerColor: '#2563eb',
+      borderColor: '#2563eb'
+    });
+    const targetW = 170;
+    const sc = targetW / Math.max(40, grp.width || targetW);
+    const pw = pageModel.width || 595;
+    const ph = pageModel.height || 842;
+    grp.set({
+      scaleX: sc,
+      scaleY: sc,
+      left: Math.max(36, Math.round((pw - targetW) / 2)),
+      top: Math.max(60, Math.round(ph * 0.35)),
+      isVectorSignature: true,
+      linkedLineWidth: lw
+    });
+    // adjust inner strokeWidth inversely so visual thickness matches selected px
+    paths.forEach(pt => pt.set('strokeWidth', lw));
+    grp.dirty = true;
+    pageModel.fabricCanvas.add(grp);
+    pageModel.fabricCanvas.setActiveObject(grp);
+    pageModel.fabricCanvas.renderAll();
+    if (typeof window.recordAction === 'function') {
+      window.recordAction({ type: 'add', pageIndex: pIdx, object: grp, subType: 'Signature' });
+    }
+    if (typeof window.markUnsavedChanges === 'function') window.markUnsavedChanges();
+    auditAction('SIGN_PLACE', `Placed vector signature on Page ${pIdx + 1} (${lw}px line width)`, pIdx);
+    toast(`Signature placed (${lw}px line width) — adjust Line Width on ribbon anytime!`, 'success', 2800);
+    return true;
+  }
+
+  function renderSignatureVaultSidebar() {
+    const container = document.getElementById('sidebar-signature-vault-list');
+    if (!container) return;
+    const vault = loadSignatureVault();
+    if (vault.length === 0) {
+      container.innerHTML = '<div class="cf-sidebar-empty">No saved signatures yet. Click "+ New" to draw, type, or upload one.</div>';
+      return;
+    }
+    container.innerHTML = '';
+    vault.forEach((sig, idx) => {
+      const card = document.createElement('div');
+      card.className = 'cf-sig-card';
+      const img = document.createElement('img');
+      img.src = sig.dataUrl;
+      img.alt = sig.label || 'Signature';
+      const foot = document.createElement('div');
+      foot.className = 'cf-sig-card-foot';
+      const lbl = document.createElement('span');
+      lbl.textContent = sig.label || `Signature ${idx + 1}`;
+      const btns = document.createElement('div');
+      btns.style.display = 'flex';
+      btns.style.gap = '4px';
+
+      const placeBtn = document.createElement('button');
+      placeBtn.type = 'button';
+      placeBtn.className = 'btn cf-btn-sm';
+      placeBtn.style.height = '22px';
+      placeBtn.style.padding = '0 7px';
+      placeBtn.textContent = 'Place';
+      placeBtn.addEventListener('click', () => placeSavedSignature(sig));
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'cf-bm-act danger';
+      delBtn.title = 'Delete stored signature';
+      delBtn.textContent = '×';
+      delBtn.addEventListener('click', () => {
+        const next = loadSignatureVault().filter(s => s.id !== sig.id);
+        saveSignatureVault(next);
+        renderSignatureVaultSidebar();
+        auditAction('SIGN_STORED_DELETE', `Removed signature "${sig.label || 'Signature'}" from Signatures Stored`, 0);
+      });
+
+      btns.appendChild(placeBtn);
+      btns.appendChild(delBtn);
+      foot.appendChild(lbl);
+      foot.appendChild(btns);
+      card.appendChild(img);
+      card.appendChild(foot);
+      container.appendChild(card);
+    });
+  }
+
+  function placeDataUrlImageOnActivePage(dataUrl, targetWidthPt = 170, label = 'Graphic') {
+    if (!requireDoc()) return false;
+    const pIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
+    const pageModel = window.engine.pages[pIdx] || window.engine.pages[0];
+    if (!pageModel || !pageModel.fabricCanvas || typeof fabric === 'undefined') {
+      toast('Active page canvas not ready yet.', 'warning', 2500);
+      return false;
+    }
+    fabric.Image.fromURL(dataUrl, (img) => {
+      if (!img) return;
+      const scale = targetWidthPt / Math.max(1, img.width || targetWidthPt);
+      const pw = pageModel.width || 595;
+      const ph = pageModel.height || 842;
+      img.set({
+        left: Math.max(36, Math.round((pw - targetWidthPt) / 2)),
+        top: Math.max(60, Math.round(ph * 0.35)),
+        scaleX: scale,
+        scaleY: scale,
+        selectable: true,
+        evented: true,
+        cornerColor: '#2563eb',
+        borderColor: '#2563eb'
+      });
+      pageModel.fabricCanvas.add(img);
+      pageModel.fabricCanvas.setActiveObject(img);
+      pageModel.fabricCanvas.renderAll();
+      if (typeof window.recordAction === 'function') {
+        window.recordAction({ type: 'add', pageIndex: pIdx, object: img, subType: label });
+      }
+      if (typeof window.markUnsavedChanges === 'function') window.markUnsavedChanges();
+      auditAction(label === 'Signature' ? 'SIGN_PLACE' : 'INSERT_GRAPHIC', `Placed ${label} on Page ${pIdx + 1}`, pIdx);
+      toast(`${label} placed on Page ${pIdx + 1} — drag or resize freely!`, 'success', 2800);
+    });
+    return true;
+  }
+
+  function placeQuickFormMark(markType) {
+    if (!requireDoc()) return;
+    const pIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
+    const pageModel = window.engine.pages[pIdx] || window.engine.pages[0];
+    if (!pageModel || !pageModel.fabricCanvas || typeof fabric === 'undefined') return;
+
+    const lw = getActiveLineWidth();
+    const left = Math.round((pageModel.width || 595) * 0.42);
+    const top = Math.round((pageModel.height || 842) * 0.32);
+    const activeCol = (typeof window.getActiveColor === 'function' && window.getActiveColor()) || '#0f172a';
+    let obj = null;
+
+    if (markType === '✓') {
+      const col = activeCol === '#000000' ? '#15803d' : activeCol;
+      obj = new fabric.Path('M 2 11 L 8 17 L 20 3', {
+        left,
+        top,
+        fill: '',
+        stroke: col,
+        strokeWidth: lw,
+        strokeLineCap: 'round',
+        strokeLineJoin: 'round',
+        selectable: true,
+        evented: true,
+        isVectorFormMark: true,
+        linkedLineWidth: lw
+      });
+    } else if (markType === '✕') {
+      const col = activeCol === '#000000' ? '#dc2626' : activeCol;
+      obj = new fabric.Path('M 3 3 L 17 17 M 17 3 L 3 17', {
+        left,
+        top,
+        fill: '',
+        stroke: col,
+        strokeWidth: lw,
+        strokeLineCap: 'round',
+        strokeLineJoin: 'round',
+        selectable: true,
+        evented: true,
+        isVectorFormMark: true,
+        linkedLineWidth: lw
+      });
+    } else if (markType === '●') {
+      const rad = Math.max(2.5, Math.min(28, lw * 1.6));
+      obj = new fabric.Circle({
+        left,
+        top,
+        radius: rad,
+        fill: activeCol || '#0f172a',
+        strokeWidth: 0,
+        selectable: true,
+        evented: true,
+        isFormDot: true,
+        linkedLineWidth: lw
+      });
+    } else {
+      const text = markType === 'DATE' ? new Date().toISOString().slice(0, 10) : markType;
+      const fontSize = Math.max(9, Math.min(36, (typeof window.getActiveFontSize === 'function' ? window.getActiveFontSize() : 14) * 0.85));
+      const fontFamily = (typeof window.getActiveFontFamily === 'function' && window.getActiveFontFamily()) || 'Inter, Arial, sans-serif';
+      const weightMap = lw <= 1 ? '300' : (lw <= 2 ? '400' : (lw <= 3 ? '500' : (lw <= 4 ? '600' : '700')));
+      obj = new fabric.IText(text, {
+        left,
+        top,
+        fontSize: Math.round(fontSize),
+        fontFamily,
+        fontWeight: weightMap,
+        fill: activeCol || '#0f172a',
+        stroke: lw >= 6 ? (activeCol || '#0f172a') : null,
+        strokeWidth: lw >= 6 ? Math.min(2.2, (lw - 4) * 0.22) : 0,
+        selectable: true,
+        evented: true,
+        isFormDateMark: true,
+        linkedLineWidth: lw
+      });
+    }
+
+    pageModel.fabricCanvas.add(obj);
+    pageModel.fabricCanvas.setActiveObject(obj);
+    pageModel.fabricCanvas.renderAll();
+    if (typeof window.recordAction === 'function') {
+      window.recordAction({ type: 'add', pageIndex: pIdx, object: obj, subType: 'form_mark' });
+    }
+    if (typeof window.markUnsavedChanges === 'function') window.markUnsavedChanges();
+    auditAction('SIGN_QUICK_MARK', `Placed quick form mark "${markType === 'DATE' ? 'Date' : markType}" on Page ${pIdx + 1} (${lw}px)`, pIdx);
+    toast(`Placed "${markType === 'DATE' ? 'Date' : markType}" (${lw}px thickness) — adjust Line Width on ribbon anytime!`, 'success', 2600);
+  }
+
+  function showFillSignContextBar() {
+    switchSidebarTab('signatures');
+    const vault = loadSignatureVault();
+    const btns = [
+      { label: '✓ Check', onClick: () => placeQuickFormMark('✓') },
+      { label: '✕ Cross', onClick: () => placeQuickFormMark('✕') },
+      { label: '● Dot', onClick: () => placeQuickFormMark('●') },
+      { label: 'Date', onClick: () => placeQuickFormMark('DATE') },
+      { label: '+ New Signature', primary: true, onClick: () => openModal('modal-signature-vault') }
+    ];
+    if (vault.length > 0) {
+      btns.unshift({ label: 'Place Saved Signature', primary: true, onClick: () => placeSavedSignature(vault[0]) });
+    }
+    showContextBar('fill_sign', 'Fill & Sign', 'Thickness follows ribbon Line Width (px). Stamp marks or signatures onto any page.', 'cfb-mint', btns);
+  }
+
+  // build smooth midpoint Quadratic Bezier SVG path string
+  function _pointsToSmoothSvgPath(pts) {
+    if (!pts || pts.length === 0) return '';
+    if (pts.length === 1) {
+      const p = pts[0];
+      return `M ${p.x.toFixed(1)} ${p.y.toFixed(1)} L ${(p.x + 0.5).toFixed(1)} ${(p.y + 0.5).toFixed(1)}`;
+    }
+    if (pts.length === 2) {
+      return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)} L ${pts[1].x.toFixed(1)} ${pts[1].y.toFixed(1)}`;
+    }
+    const parts = [`M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const midX = (pts[i].x + pts[i + 1].x) * 0.5;
+      const midY = (pts[i].y + pts[i + 1].y) * 0.5;
+      parts.push(`Q ${pts[i].x.toFixed(1)} ${pts[i].y.toFixed(1)} ${midX.toFixed(1)} ${midY.toFixed(1)}`);
+    }
+    const last = pts[pts.length - 1];
+    parts.push(`L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`);
+    return parts.join(' ');
+  }
+
+  // tightly auto-crop transparent PNG canvas to actual ink bounds
+  function _cropCanvasToInkDataUrl(srcCanvas, pad = 10, maxOutW = 640) {
+    try {
+      const sw = srcCanvas.width;
+      const sh = srcCanvas.height;
+      const sctx = srcCanvas.getContext('2d', { willReadFrequently: true });
+      const data = sctx.getImageData(0, 0, sw, sh).data;
+      let minX = sw, minY = sh, maxX = -1, maxY = -1;
+      for (let y = 0; y < sh; y++) {
+        for (let x = 0; x < sw; x++) {
+          if (data[(y * sw + x) * 4 + 3] > 12) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (maxX < minX || maxY < minY) return srcCanvas.toDataURL('image/png');
+      const cx0 = Math.max(0, minX - pad);
+      const cy0 = Math.max(0, minY - pad);
+      const cw = Math.min(sw - cx0, (maxX - minX + 1) + pad * 2);
+      const ch = Math.min(sh - cy0, (maxY - minY + 1) + pad * 2);
+      const sc = cw > maxOutW ? (maxOutW / cw) : 1;
+      const out = document.createElement('canvas');
+      out.width = Math.max(16, Math.round(cw * sc));
+      out.height = Math.max(16, Math.round(ch * sc));
+      const octx = out.getContext('2d');
+      octx.imageSmoothingEnabled = true;
+      octx.imageSmoothingQuality = 'high';
+      octx.drawImage(srcCanvas, cx0, cy0, cw, ch, 0, 0, out.width, out.height);
+      return out.toDataURL('image/png');
+    } catch (_) {
+      return srcCanvas.toDataURL('image/png');
+    }
+  }
+
+  function initSignatureCreatorModal() {
+    const canvas = document.getElementById('sig-draw-canvas');
+    if (!canvas) return;
+    // upgrade backing buffer to crisp 2x HiDPI while keeping clean 520x160 CSS
+    const SIG_SCALE = 2;
+    const CSS_W = 520;
+    const CSS_H = 160;
+    canvas.width = CSS_W * SIG_SCALE;
+    canvas.height = CSS_H * SIG_SCALE;
+    canvas.style.touchAction = 'none';
+    const ctx = canvas.getContext('2d');
+    let drawing = false;
+    let currentStrokePts = [];
+    let strokePointsList = []; // array of { pts, color, width } in CSS coordinates for lossless
+
+    const drawSmoothPathOnCtx = (targetCtx, pts, color, baseW) => {
+      if (!pts || pts.length === 0) return;
+      targetCtx.save();
+      targetCtx.scale(SIG_SCALE, SIG_SCALE);
+      targetCtx.strokeStyle = color;
+      targetCtx.fillStyle = color;
+      targetCtx.lineWidth = Math.max(1.5, baseW);
+      targetCtx.lineCap = 'round';
+      targetCtx.lineJoin = 'round';
+      if (pts.length === 1) {
+        targetCtx.beginPath();
+        targetCtx.arc(pts[0].x, pts[0].y, Math.max(1, baseW * 0.5), 0, Math.PI * 2);
+        targetCtx.fill();
+      } else {
+        targetCtx.beginPath();
+        targetCtx.moveTo(pts[0].x, pts[0].y);
+        if (pts.length === 2) {
+          targetCtx.lineTo(pts[1].x, pts[1].y);
+        } else {
+          for (let i = 1; i < pts.length - 1; i++) {
+            const mx = (pts[i].x + pts[i + 1].x) * 0.5;
+            const my = (pts[i].y + pts[i + 1].y) * 0.5;
+            targetCtx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+          }
+          const last = pts[pts.length - 1];
+          targetCtx.lineTo(last.x, last.y);
+        }
+        targetCtx.stroke();
+      }
+      targetCtx.restore();
+    };
+
+    const redrawPad = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (const s of strokePointsList) {
+        drawSmoothPathOnCtx(ctx, s.pts, s.color, s.width);
+      }
+      if (currentStrokePts.length > 0) {
+        drawSmoothPathOnCtx(ctx, currentStrokePts, sigDrawInk, Math.max(1.8, getActiveLineWidth()));
+      }
+    };
+
+    const resetPad = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      sigDrawDirty = false;
+      sigDrawnStrokes = [];
+      strokePointsList = [];
+      currentStrokePts = [];
+    };
+
+    const getPos = (e) => {
+      const r = canvas.getBoundingClientRect();
+      const clientX = (e.touches && e.touches[0]) ? e.touches[0].clientX : e.clientX;
+      const clientY = (e.touches && e.touches[0]) ? e.touches[0].clientY : e.clientY;
+      return {
+        x: Math.max(0, Math.min(CSS_W, (clientX - r.left) * (CSS_W / Math.max(1, r.width)))),
+        y: Math.max(0, Math.min(CSS_H, (clientY - r.top) * (CSS_H / Math.max(1, r.height))))
+      };
+    };
+
+    const pushSampledPoint = (p) => {
+      if (currentStrokePts.length > 0) {
+        const prev = currentStrokePts[currentStrokePts.length - 1];
+        if (Math.hypot(p.x - prev.x, p.y - prev.y) < 1.6) return;
+      }
+      currentStrokePts.push(p);
+    };
+
+    const startDraw = (e) => {
+      if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+      e.preventDefault();
+      if (e.pointerId !== undefined && canvas.setPointerCapture) {
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+      drawing = true;
+      sigDrawDirty = true;
+      currentStrokePts = [getPos(e)];
+      redrawPad();
+    };
+
+    const moveDraw = (e) => {
+      if (!drawing) return;
+      e.preventDefault();
+      // capture high-frequency coalesced events for silky-smooth uninterrupted
+      const events = (typeof e.getCoalescedEvents === 'function' && e.getCoalescedEvents().length > 0)
+        ? e.getCoalescedEvents()
+        : [e];
+      for (const ev of events) {
+        pushSampledPoint(getPos(ev));
+      }
+      redrawPad();
+    };
+
+    const stopDraw = (e) => {
+      if (!drawing) return;
+      if (e && e.pointerId !== undefined && canvas.releasePointerCapture) {
+        try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+      }
+      if (currentStrokePts.length >= 1) {
+        const lw = Math.max(1.8, getActiveLineWidth());
+        strokePointsList.push({ pts: [...currentStrokePts], color: sigDrawInk, width: lw });
+        const smoothPath = _pointsToSmoothSvgPath(currentStrokePts);
+        if (smoothPath) sigDrawnStrokes.push(smoothPath);
+      }
+      drawing = false;
+      currentStrokePts = [];
+      redrawPad();
+    };
+
+    if (window.PointerEvent) {
+      canvas.addEventListener('pointerdown', startDraw);
+      canvas.addEventListener('pointermove', moveDraw);
+      canvas.addEventListener('pointerup', stopDraw);
+      canvas.addEventListener('pointercancel', stopDraw);
+    } else {
+      canvas.addEventListener('mousedown', startDraw);
+      canvas.addEventListener('mousemove', moveDraw);
+      window.addEventListener('mouseup', stopDraw);
+      canvas.addEventListener('touchstart', startDraw, { passive: false });
+      canvas.addEventListener('touchmove', moveDraw, { passive: false });
+      window.addEventListener('touchend', stopDraw);
+    }
+
+    document.getElementById('btn-sig-clear-canvas')?.addEventListener('click', resetPad);
+
+    document.querySelectorAll('.cf-ink-dot').forEach(dot => {
+      dot.addEventListener('click', () => {
+        document.querySelectorAll('.cf-ink-dot').forEach(d => d.classList.remove('active'));
+        dot.classList.add('active');
+        sigDrawInk = dot.dataset.ink || '#0f172a';
+        updateTypePreview();
+      });
+    });
+
+    document.querySelectorAll('[data-sig-tab]').forEach(tab => {
+      tab.addEventListener('click', () => {
+        const name = tab.dataset.sigTab;
+        document.querySelectorAll('[data-sig-tab]').forEach(t => t.classList.toggle('active', t === tab));
+        document.querySelectorAll('.cf-sig-pane').forEach(p => p.classList.toggle('active', p.id === `sig-pane-${name}`));
+      });
+    });
+
+    const typeInput = document.getElementById('sig-type-input');
+    const typeStyle = document.getElementById('sig-type-style');
+    const typePreview = document.getElementById('sig-type-preview');
+    const updateTypePreview = () => {
+      if (!typePreview) return;
+      typePreview.style.font = (typeStyle && typeStyle.value) || "italic 44px Georgia, serif";
+      typePreview.style.color = sigDrawInk;
+      typePreview.textContent = (typeInput && typeInput.value.trim()) || 'Your Signature';
+    };
+    typeInput?.addEventListener('input', updateTypePreview);
+    typeStyle?.addEventListener('change', updateTypePreview);
+    updateTypePreview();
+
+    const uploadInput = document.getElementById('sig-upload-input');
+    const uploadPrev = document.getElementById('sig-upload-preview');
+    uploadInput?.addEventListener('change', () => {
+      const f = uploadInput.files && uploadInput.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          // high-DPI with smooth soft alpha matting + tight auto-crop
+          const tmp = document.createElement('canvas');
+          const maxW = 960;
+          const sc = Math.min(1, maxW / Math.max(1, img.width));
+          tmp.width = Math.max(32, Math.round(img.width * sc));
+          tmp.height = Math.max(32, Math.round(img.height * sc));
+          const tctx = tmp.getContext('2d', { willReadFrequently: true });
+          tctx.imageSmoothingEnabled = true;
+          tctx.imageSmoothingQuality = 'high';
+          tctx.drawImage(img, 0, 0, tmp.width, tmp.height);
+          const idata = tctx.getImageData(0, 0, tmp.width, tmp.height);
+          const d = idata.data;
+          // estimate paper background brightness from corners
+          const samplePts = [0, (tmp.width - 1) * 4, (tmp.height - 1) * tmp.width * 4, (tmp.width * tmp.height - 1) * 4];
+          let bgSum = 0, bgCnt = 0;
+          for (const idx of samplePts) {
+            if (idx >= 0 && idx + 2 < d.length) {
+              bgSum += 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
+              bgCnt++;
+            }
+          }
+          const paperLuma = bgCnt ? Math.max(175, Math.min(250, bgSum / bgCnt)) : 235;
+          const softLo = paperLuma - 62;
+          const softHi = paperLuma - 14;
+          for (let i = 0; i < d.length; i += 4) {
+            const luma = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            if (luma >= softHi) {
+              d[i + 3] = 0;
+            } else if (luma > softLo) {
+              const t = (softHi - luma) / Math.max(1, softHi - softLo);
+              d[i + 3] = Math.round(d[i + 3] * Math.min(1, t * t * 1.15));
+            }
+          }
+          tctx.putImageData(idata, 0, 0);
+          sigUploadedDataUrl = _cropCanvasToInkDataUrl(tmp, 12, 720);
+          if (uploadPrev) {
+            uploadPrev.innerHTML = '';
+            const imEl = document.createElement('img');
+            imEl.src = sigUploadedDataUrl;
+            imEl.style.maxHeight = '80px';
+            uploadPrev.appendChild(imEl);
+          }
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(f);
+    });
+
+    const captureCurrentSignature = () => {
+      const activeTab = document.querySelector('[data-sig-tab].active')?.dataset.sigTab || 'draw';
+      if (activeTab === 'draw') {
+        if (!sigDrawDirty || sigDrawnStrokes.length === 0) {
+          toast('Draw your signature on the pad first.', 'warning', 2500);
+          return null;
+        }
+        return {
+          // tightly cropped crisp HiDPI thumbnail + compact lossless Bezier vectorPaths
+          dataUrl: _cropCanvasToInkDataUrl(canvas, 14, 420),
+          vectorPaths: [...sigDrawnStrokes],
+          inkColor: sigDrawInk
+        };
+      }
+      if (activeTab === 'type') {
+        const txt = (typeInput?.value || '').trim();
+        if (!txt) {
+          toast('Type your name or initials first.', 'warning', 2500);
+          return null;
+        }
+        const lw = getActiveLineWidth();
+        // 2x Retina typed signature rendered & tightly auto-cropped
+        const tc = document.createElement('canvas');
+        tc.width = 1120;
+        tc.height = 280;
+        const tctx = tc.getContext('2d');
+        tctx.scale(2, 2);
+        tctx.font = (typeStyle && typeStyle.value) || "italic 44px Georgia, serif";
+        tctx.fillStyle = sigDrawInk;
+        tctx.textBaseline = 'middle';
+        tctx.fillText(txt, 24, 74);
+        if (lw >= 4) {
+          tctx.strokeStyle = sigDrawInk;
+          tctx.lineWidth = Math.min(3.5, (lw - 3) * 0.45);
+          tctx.strokeText(txt, 24, 74);
+        }
+        return { dataUrl: _cropCanvasToInkDataUrl(tc, 14, 720), vectorPaths: null, inkColor: sigDrawInk };
+      }
+      if (!sigUploadedDataUrl) {
+        toast('Upload a signature image first.', 'warning', 2500);
+        return null;
+      }
+      return { dataUrl: sigUploadedDataUrl, vectorPaths: null, inkColor: sigDrawInk };
+    };
+
+    const handleSave = (andPlace) => {
+      const captured = captureCurrentSignature();
+      if (!captured) return;
+      const label = (document.getElementById('sig-label-input')?.value || '').trim() ||
+        ((typeof window._getCurrentAppUser === 'function' ? window._getCurrentAppUser() : 'My') + ' Signature');
+      const sigObj = {
+        id: `sig_${Date.now()}`,
+        label,
+        dataUrl: captured.dataUrl,
+        vectorPaths: captured.vectorPaths || null,
+        inkColor: captured.inkColor || '#0f172a',
+        createdAt: Date.now()
+      };
+      const vault = loadSignatureVault();
+      vault.unshift(sigObj);
+      saveSignatureVault(vault);
+      renderSignatureVaultSidebar();
+      auditAction('SIGN_STORED_SAVE', `Saved signature "${label}" (${captured.vectorPaths ? 'vector' : 'image'}) to Signatures Stored`, 0);
+      closeModal('modal-signature-vault');
+      switchSidebarTab('signatures');
+      if (andPlace && hasOpenDoc()) {
+        placeSavedSignature(sigObj);
+      } else {
+        toast('Signature saved in Signatures Stored (this browser)!', 'success', 2600);
+      }
+    };
+
+    document.getElementById('btn-sig-save-only')?.addEventListener('click', () => handleSave(false));
+    document.getElementById('btn-sig-save-place')?.addEventListener('click', () => handleSave(true));
+  }
+
+  // interactive AcroForm Overlays
+  function clearAcroFormOverlays() {
+    document.querySelectorAll('.cf-acroform-layer').forEach(el => el.remove());
+    activeFormFields = [];
+  }
+
+  async function activateAcroFormMode(isAutoDetected = false) {
+    if (!requireDoc()) return;
+    clearAcroFormOverlays();
+    try {
+      const { base64 } = await getCurrentPdfBase64AndBuffer();
+      const data = await postJson('/api/form-fields/extract', { pdf_base64: base64, password: getDocPassword() });
+      activeFormFields = data.fields || [];
+      if (activeFormFields.length === 0) {
+        if (!isAutoDetected) {
+          toast('No native AcroForm fields found — opening Fill & Sign tools instead.', 'info', 3000);
+          showFillSignContextBar();
+        }
+        return;
+      }
+      renderAcroFormOverlays();
+      showContextBar(
+        'forms',
+        'AcroForm',
+        `${activeFormFields.length} interactive form field(s) detected — type or check directly on the page.`,
+        'cfb-blue',
+        [
+          { id: 'cfb-btn-save-forms', label: 'Save Form Values', primary: true, onClick: () => saveAcroFormValues(false) },
+          { id: 'cfb-btn-flatten-forms', label: 'Save & Lock (Flatten)', onClick: () => saveAcroFormValues(true) },
+                    {
+            id: 'cfb-btn-sign-vault',
+            label: 'Add Signature',
+            onClick: () => {
+              // use an already stored signature instead of creating another one
+              const stored = loadSignatureVault();
+              if (stored.length === 1) {
+                placeSavedSignature(stored[0]);
+              } else if (stored.length > 1) {
+                switchSidebarTab('signatures');
+                toast('Choose one of your saved signatures in the Signatures panel to place it.', 'info', 3200);
+              } else {
+                openModal('modal-signature-vault');
+              }
+            }
+          }
+        ]
+      );
+    } catch (err) {
+      if (!isAutoDetected) toast(`Form detection error: ${err.message}`, 'error', 3800);
+    }
+  }
+
+  function renderAcroFormOverlays() {
+    document.querySelectorAll('.cf-acroform-layer').forEach(el => el.remove());
+    if (!activeFormFields.length || !window.engine) return;
+
+    const byPage = {};
+    activeFormFields.forEach(f => {
+      if (!byPage[f.pageIndex]) byPage[f.pageIndex] = [];
+      byPage[f.pageIndex].push(f);
+    });
+
+    Object.keys(byPage).forEach(pKey => {
+      const pIdx = parseInt(pKey, 10);
+      const pm = window.engine.pages[pIdx];
+      if (!pm || !pm.pageElement) return;
+      const scaleX = (pm.canvas && pm.canvas.clientWidth && pm.width) ? (pm.canvas.clientWidth / pm.width) : (window.getCurrentZoom ? window.getCurrentZoom() : 1);
+      const scaleY = (pm.canvas && pm.canvas.clientHeight && pm.height) ? (pm.canvas.clientHeight / pm.height) : (window.getCurrentZoom ? window.getCurrentZoom() : 1);
+
+      const layer = document.createElement('div');
+      layer.className = 'cf-acroform-layer';
+
+      byPage[pIdx].forEach(f => {
+        const [x0, y0, x1, y1] = f.rect;
+        const left = x0 * scaleX;
+        const top = y0 * scaleY;
+        const w = Math.max(16, (x1 - x0) * scaleX);
+        const h = Math.max(16, (y1 - y0) * scaleY);
+
+        let inp;
+        if (f.fieldType === 'checkbox' || f.fieldType === 'radio') {
+          inp = document.createElement('input');
+          inp.type = f.fieldType === 'radio' ? 'radio' : 'checkbox';
+          inp.checked = !!f.isChecked;
+          inp.addEventListener('change', () => { f.isChecked = inp.checked; });
+        } else if ((f.fieldType === 'dropdown' || f.fieldType === 'listbox') && f.options && f.options.length) {
+          inp = document.createElement('select');
+          f.options.forEach(opt => {
+            const o = document.createElement('option');
+            o.value = opt;
+            o.textContent = opt;
+            if (opt === f.value) o.selected = true;
+            inp.appendChild(o);
+          });
+          inp.addEventListener('change', () => { f.value = inp.value; });
+        } else if (f.multiline) {
+          inp = document.createElement('textarea');
+          inp.value = f.value || '';
+          inp.addEventListener('input', () => { f.value = inp.value; });
+        } else {
+          inp = document.createElement('input');
+          inp.type = 'text';
+          inp.value = f.value || '';
+          inp.placeholder = f.fieldLabel || f.fieldName || '';
+          inp.addEventListener('input', () => { f.value = inp.value; });
+        }
+
+        inp.className = 'cf-acroform-field';
+        inp.dataset.fieldName = f.fieldName || '';
+        inp.style.left = `${Math.round(left)}px`;
+        inp.style.top = `${Math.round(top)}px`;
+        inp.style.width = `${Math.round(w)}px`;
+        inp.style.height = `${Math.round(h)}px`;
+        inp.style.fontSize = `${Math.max(10, Math.min(15, Math.round(h * 0.62)))}px`;
+        if (f.readOnly) inp.disabled = true;
+        layer.appendChild(inp);
+      });
+
+      pm.pageElement.appendChild(layer);
+    });
+  }
+
+  async function saveAcroFormValues(flatten = false) {
+    if (!requireDoc() || !activeFormFields.length) return;
+    toast(flatten ? 'Saving & flattening form fields...' : 'Saving filled form fields...', 'info', 2500);
+    try {
+      const { buffer, base64 } = await getCurrentPdfBase64AndBuffer();
+      const data = await postJson('/api/form-fields/save', {
+        pdf_base64: base64,
+        fields: activeFormFields,
+        flatten: !!flatten,
+        password: getDocPassword()
+      });
+      await applyMutatedPdf(data.updatedPdfBase64, buffer, flatten ? 'Saved & flattened AcroForm fields' : 'Saved interactive AcroForm fields');
+      if (flatten) {
+        hideContextBar();
+        toast(`Saved and permanently locked ${data.fieldsUpdated} form field(s)!`, 'success', 3500);
+      } else {
+        await activateAcroFormMode(true);
+        toast(`Saved ${data.fieldsUpdated} form field(s) into PDF!`, 'success', 3200);
+      }
+    } catch (err) {
+      toast(`Form save error: ${err.message}`, 'error', 4000);
+    }
+  }
+
+  // HEADERS, FOOTERS & BATES NUMBERING
+  let lastFocusedHfSlot = null;
+
+  function initHeadersFootersModal() {
+    const slotInputs = Array.from(document.querySelectorAll('.cf-hf-slot'));
+    const updatePreview = () => {
+      const total = hasOpenDoc() ? window.engine.pages.length : 1;
+      const prefix = document.getElementById('hf-bates-prefix')?.value || 'INV-';
+      const start = parseInt(document.getElementById('hf-bates-start')?.value || '1', 10) || 1;
+      const batesSample = `${prefix}${String(start).padStart(4, '0')}`;
+      const today = new Date().toISOString().slice(0, 10);
+      const fname = getDocFilename();
+      const expand = (v) => String(v || '')
+        .replace(/\{page\}/g, '1')
+        .replace(/\{total\}/g, String(total))
+        .replace(/\{date\}/g, today)
+        .replace(/\{filename\}/g, fname)
+        .replace(/\{bates\}/g, batesSample);
+
+      const map = [
+        ['hf-top-left', 'hf-prev-tl'],
+        ['hf-top-center', 'hf-prev-tc'],
+        ['hf-top-right', 'hf-prev-tr'],
+        ['hf-bottom-left', 'hf-prev-bl'],
+        ['hf-bottom-center', 'hf-prev-bc'],
+        ['hf-bottom-right', 'hf-prev-br']
+      ];
+      map.forEach(([inId, outId]) => {
+        const outEl = document.getElementById(outId);
+        const inEl = document.getElementById(inId);
+        if (outEl && inEl) outEl.textContent = expand(inEl.value);
+      });
+    };
+
+    slotInputs.forEach(inp => {
+      inp.addEventListener('focus', () => { lastFocusedHfSlot = inp; });
+      inp.addEventListener('input', updatePreview);
+    });
+    ['hf-bates-prefix', 'hf-bates-start'].forEach(id => {
+      document.getElementById(id)?.addEventListener('input', updatePreview);
+    });
+
+    document.querySelectorAll('[data-hf-token]').forEach(chip => {
+      chip.addEventListener('click', () => {
+        const tgt = lastFocusedHfSlot || document.getElementById('hf-bottom-center');
+        if (!tgt) return;
+        const tok = chip.dataset.hfToken || '';
+        tgt.value = tgt.value ? `${tgt.value} ${tok}` : tok;
+        tgt.focus();
+        updatePreview();
+      });
+    });
+
+    document.getElementById('btn-hf-apply')?.addEventListener('click', async () => {
+      if (!requireDoc()) return;
+      try {
+        const { buffer, base64 } = await getCurrentPdfBase64AndBuffer();
+        const data = await postJson('/api/headers-footers', {
+          pdf_base64: base64,
+          mode: 'apply',
+          topLeft: document.getElementById('hf-top-left')?.value || '',
+          topCenter: document.getElementById('hf-top-center')?.value || '',
+          topRight: document.getElementById('hf-top-right')?.value || '',
+          bottomLeft: document.getElementById('hf-bottom-left')?.value || '',
+          bottomCenter: document.getElementById('hf-bottom-center')?.value || '',
+          bottomRight: document.getElementById('hf-bottom-right')?.value || '',
+          batesPrefix: document.getElementById('hf-bates-prefix')?.value || 'INV-',
+          batesStart: parseInt(document.getElementById('hf-bates-start')?.value || '1', 10) || 1,
+          batesDigits: 4,
+          fontSize: parseFloat(document.getElementById('hf-font-size')?.value || '10') || 10,
+          color: document.getElementById('hf-color')?.value || '#334155',
+          pageRange: document.getElementById('hf-page-range')?.value || 'all',
+          skipFirstPage: !!document.getElementById('hf-skip-first')?.checked,
+          filename: getDocFilename(),
+          password: getDocPassword()
+        });
+        await applyMutatedPdf(data.updatedPdfBase64, buffer, `Applied Headers/Footers on ${data.pagesModified} page(s)`);
+        closeModal('modal-headers-footers');
+        toast(`Headers & Footers applied across ${data.pagesModified} page(s)!`, 'success', 3200);
+      } catch (err) {
+        toast(`Headers/Footers error: ${err.message}`, 'error', 4200);
+      }
+    });
+
+    document.getElementById('btn-hf-remove')?.addEventListener('click', async () => {
+      if (!requireDoc()) return;
+      try {
+        const { buffer, base64 } = await getCurrentPdfBase64AndBuffer();
+        const data = await postJson('/api/headers-footers', {
+          pdf_base64: base64,
+          mode: 'remove',
+          forceMarginStrip: false,
+          password: getDocPassword()
+        });
+        await applyMutatedPdf(data.updatedPdfBase64, buffer, 'Removed Headers & Footers');
+        closeModal('modal-headers-footers');
+        toast('Removed editor Headers & Footers cleanly!', 'success', 3000);
+      } catch (err) {
+        toast(`Remove error: ${err.message}`, 'error', 4000);
+      }
+    });
+
+    updatePreview();
+  }
+
+  // VISUAL PAGE CROPPING, AUTO-TRIM & AUTO-DESKEW
+  let visualCropState = null;
+  let visualCropCleanup = null;
+
+  function teardownVisualCrop() {
+    if (typeof visualCropCleanup === 'function') {
+      try { visualCropCleanup(); } catch (_) {}
+      visualCropCleanup = null;
+    }
+    document.querySelectorAll('.cf-crop-overlay').forEach(el => el.remove());
+    visualCropState = null;
+  }
+
+  function startVisualCropMode() {
+    if (!requireDoc()) return;
+    closeModal('modal-crop-deskew');
+    teardownVisualCrop();
+
+    const pIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
+    const pm = window.engine.pages[pIdx] || window.engine.pages[0];
+    if (!pm || !pm.pageElement) return;
+
+    const overlay = document.createElement('div');
+    overlay.className = 'cf-crop-overlay';
+    const box = document.createElement('div');
+    box.className = 'cf-crop-box';
+    box.style.display = 'none';
+    overlay.appendChild(box);
+    pm.pageElement.appendChild(overlay);
+
+    let startX = 0, startY = 0, dragging = false;
+    overlay.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const r = overlay.getBoundingClientRect();
+      startX = e.clientX - r.left;
+      startY = e.clientY - r.top;
+      dragging = true;
+      box.style.display = 'block';
+      box.style.left = `${startX}px`;
+      box.style.top = `${startY}px`;
+      box.style.width = '2px';
+      box.style.height = '2px';
+    });
+
+    const onMove = (e) => {
+      if (!dragging) return;
+      const r = overlay.getBoundingClientRect();
+      const cx = Math.max(0, Math.min(r.width, e.clientX - r.left));
+      const cy = Math.max(0, Math.min(r.height, e.clientY - r.top));
+      const x0 = Math.min(startX, cx);
+      const y0 = Math.min(startY, cy);
+      const w = Math.max(10, Math.abs(cx - startX));
+      const h = Math.max(10, Math.abs(cy - startY));
+      box.style.left = `${x0}px`;
+      box.style.top = `${y0}px`;
+      box.style.width = `${w}px`;
+      box.style.height = `${h}px`;
+
+      const sx = (pm.width || 595) / Math.max(1, r.width);
+      const sy = (pm.height || 842) / Math.max(1, r.height);
+      visualCropState = {
+        pageIndex: pIdx,
+        cropRect: [x0 * sx, y0 * sy, (x0 + w) * sx, (y0 + h) * sy]
+      };
+    };
+
+    const onUp = () => { dragging = false; };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    visualCropCleanup = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+
+    showContextBar(
+      'crop',
+      'Crop Mode',
+      `Drag a crop frame on Page ${pIdx + 1}, then click Apply (or Auto-Trim White Margins).`,
+      'cfb-amber',
+      [
+        {
+          id: 'cfb-btn-crop-cur',
+          label: 'Apply Current Page',
+          primary: true,
+          onClick: () => {
+            if (!visualCropState) { toast('Drag a crop box on the page first.', 'warning', 2500); return; }
+            runCropAction({ pageRange: 'current', currentPageIndex: pIdx, cropRect: visualCropState.cropRect });
+          }
+        },
+        {
+          id: 'cfb-btn-crop-all',
+          label: 'Apply All Pages',
+          onClick: () => {
+            if (!visualCropState) { toast('Drag a crop box on the page first.', 'warning', 2500); return; }
+            runCropAction({ pageRange: 'all', currentPageIndex: pIdx, cropRect: visualCropState.cropRect });
+          }
+        },
+        { id: 'cfb-btn-crop-trim', label: 'Auto-Trim Margins', onClick: () => runCropAction({ pageRange: 'all', autoTrim: true }) },
+        { id: 'cfb-btn-crop-cancel', label: 'Cancel', onClick: () => hideContextBar() }
+      ]
+    );
+  }
+
+  async function runCropAction(opts) {
+    if (!requireDoc()) return;
+    try {
+      const { buffer, base64, bakedOverlays } = await getCurrentPdfBase64AndBuffer({ bakeOverlays: true });
+      const data = await postJson('/api/crop-pages', {
+        pdf_base64: base64,
+        currentPageIndex: typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0,
+        pageRange: opts.pageRange || 'all',
+        autoTrim: !!opts.autoTrim,
+        cropRect: opts.cropRect || null,
+        margins: opts.margins || null,
+        password: getDocPassword()
+      });
+      await applyMutatedPdf(
+        data.updatedPdfBase64,
+        buffer,
+        opts.autoTrim ? `Auto-Trimmed ${data.pagesCropped} page(s)` : `Cropped ${data.pagesCropped} page(s)`,
+        { clearBakedFabric: bakedOverlays }
+      );
+      teardownVisualCrop();
+      if (activeContextMode === 'crop') hideContextBar();
+      closeModal('modal-crop-deskew');
+      toast(`Cropped ${data.pagesCropped} page(s) losslessly!`, 'success', 3200);
+    } catch (err) {
+      toast(`Crop error: ${err.message}`, 'error', 4200);
+    }
+  }
+
+  async function runDeskewAction(pageRange = 'all') {
+    if (!requireDoc()) return;
+    try {
+      const { buffer, base64, bakedOverlays } = await getCurrentPdfBase64AndBuffer({ bakeOverlays: true });
+      const data = await postJson('/api/deskew-pages', {
+        pdf_base64: base64,
+        pageRange,
+        currentPageIndex: typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0,
+        password: getDocPassword()
+      });
+      closeModal('modal-crop-deskew');
+      if (data.deskewedCount > 0) {
+        await applyMutatedPdf(
+          data.updatedPdfBase64,
+          buffer,
+          `Auto-Deskewed ${data.deskewedCount} scan page(s)`,
+          { clearBakedFabric: bakedOverlays }
+        );
+        toast(`Straightened ${data.deskewedCount} crooked page(s)!`, 'success', 3500);
+      } else {
+        toast('Pages are already straight (no tilt > 0.35° detected).', 'info', 3000);
+      }
+    } catch (err) {
+      toast(`Auto-Deskew error: ${err.message}`, 'error', 4200);
+    }
+  }
+
+  // DYNAMIC RECTANGULAR & CIRCULAR STAMPS, CLICK-TO-POINT ARROW CALLOUTS &
+  let activeStampTab = 'rect';
+  let editingStampTarget = null; // { obj, pageIndex } when double-clicking / editing an existing
+  let calloutPlacementCleanup = null;
+
+  function buildStampMetaLine(cfg) {
+    const parts = [];
+    const now = new Date();
+    if (cfg.includeUser) {
+      const user = (typeof window._getCurrentAppUser === 'function' && window._getCurrentAppUser()) || 'User';
+      parts.push(`By ${user}`);
+    }
+    if (cfg.includeDate) {
+      parts.push(now.toLocaleDateString([], { year: 'numeric', month: 'short', day: '2-digit' }));
+    }
+    if (cfg.includeTime) {
+      parts.push(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    }
+    return parts.join(' • ');
+  }
+
+  function readStampModalConfig() {
+    const fontColor = document.getElementById('stamp-font-color')?.value || '#1d4ed8';
+    const bgColor = document.getElementById('stamp-bg-color')?.value || '#dbeafe';
+    const isTransparent = document.getElementById('stamp-bg-transparent') ? !!document.getElementById('stamp-bg-transparent').checked : true;
+    const showBorder = document.getElementById('stamp-show-border') ? !!document.getElementById('stamp-show-border').checked : true;
+    const fontFamily = document.getElementById('stamp-font-family')?.value || 'Inter, Arial, sans-serif';
+    const fontSize = Math.max(10, Math.min(72, parseInt(document.getElementById('stamp-font-size')?.value || '34', 10) || 34));
+    const isBold = !!document.getElementById('stamp-style-bold')?.classList.contains('active');
+    const isItalic = !!document.getElementById('stamp-style-italic')?.classList.contains('active');
+    const includeUser = document.getElementById('stamp-inc-user') ? !!document.getElementById('stamp-inc-user').checked : true;
+    const includeDate = document.getElementById('stamp-inc-date') ? !!document.getElementById('stamp-inc-date').checked : true;
+    const includeTime = document.getElementById('stamp-inc-time') ? !!document.getElementById('stamp-inc-time').checked : true;
+
+    return {
+      stampType: activeStampTab === 'circular' ? 'circular' : 'rect',
+      text: (document.getElementById('stamp-custom-text')?.value || 'APPROVED').trim() || 'APPROVED',
+      topText: (document.getElementById('stamp-circ-top')?.value || '').trim(),
+      centerText: (document.getElementById('stamp-circ-center')?.value || '').trim(),
+      bottomText: (document.getElementById('stamp-circ-bottom')?.value || '').trim(),
+      fontColor,
+      bgColor,
+      isTransparent,
+      showBorder,
+      fontFamily,
+      fontSize,
+      isBold,
+      isItalic,
+      includeUser,
+      includeDate,
+      includeTime,
+      borderWidth: getActiveLineWidth() || 3
+    };
+  }
+
+  function readCalloutModalConfig() {
+    const color = document.getElementById('callout-color')?.value || '#1d4ed8';
+    const bgColor = document.getElementById('callout-bg-color')?.value || '#fffbeb';
+    const isTransparent = document.getElementById('callout-bg-transparent') ? !!document.getElementById('callout-bg-transparent').checked : true;
+    const arrowWidth = Math.max(1, Math.min(6, parseFloat(document.getElementById('callout-arrow-width')?.value || '2') || 2));
+    const fontFamily = document.getElementById('callout-font-family')?.value || 'Inter, Arial, sans-serif';
+    const fontSize = Math.max(8, Math.min(48, parseInt(document.getElementById('callout-font-size')?.value || '12', 10) || 12));
+    const isBold = !!document.getElementById('callout-style-bold')?.classList.contains('active');
+    const isItalic = !!document.getElementById('callout-style-italic')?.classList.contains('active');
+    const text = (document.getElementById('callout-initial-text')?.value || 'Callout note — double-click to edit').trim() || 'Callout note';
+    return { text, color, bgColor, isTransparent, arrowWidth, fontFamily, fontSize, isBold, isItalic };
+  }
+
+  function generateBusinessStampDataUrl(labelOrCfg, color = '#1d4ed8', bg = '#dbeafe', includeMeta = true) {
+    const cfg = (typeof labelOrCfg === 'object' && labelOrCfg !== null)
+      ? {
+          text: labelOrCfg.text || 'APPROVED',
+          fontColor: labelOrCfg.fontColor || color || '#1d4ed8',
+          bgColor: labelOrCfg.bgColor || bg || '#dbeafe',
+          isTransparent: labelOrCfg.isTransparent !== undefined ? !!labelOrCfg.isTransparent : true,
+          showBorder: labelOrCfg.showBorder !== undefined ? !!labelOrCfg.showBorder : true,
+          fontFamily: labelOrCfg.fontFamily || 'Inter, Arial, sans-serif',
+          fontSize: Math.max(10, Math.min(72, Number(labelOrCfg.fontSize) || 34)),
+          isBold: labelOrCfg.isBold !== undefined ? !!labelOrCfg.isBold : true,
+          isItalic: !!labelOrCfg.isItalic,
+          includeUser: labelOrCfg.includeUser !== undefined ? !!labelOrCfg.includeUser : !!includeMeta,
+          includeDate: labelOrCfg.includeDate !== undefined ? !!labelOrCfg.includeDate : !!includeMeta,
+          includeTime: labelOrCfg.includeTime !== undefined ? !!labelOrCfg.includeTime : !!includeMeta,
+          borderWidth: Math.max(1, Math.min(10, Number(labelOrCfg.borderWidth) || 3))
+        }
+      : {
+          text: String(labelOrCfg || 'APPROVED'),
+          fontColor: color || '#1d4ed8',
+          bgColor: bg || '#dbeafe',
+          isTransparent: true,
+          showBorder: true,
+          fontFamily: 'Inter, Arial, sans-serif',
+          fontSize: 34,
+          isBold: true,
+          isItalic: false,
+          includeUser: !!includeMeta,
+          includeDate: !!includeMeta,
+          includeTime: !!includeMeta,
+          borderWidth: 3
+        };
+
+    const metaLine = buildStampMetaLine(cfg);
+    const hasMeta = metaLine.length > 0;
+    const scale = 2;
+    const labelStr = String(cfg.text || 'APPROVED').slice(0, 42);
+    const fStyle = `${cfg.isItalic ? 'italic ' : ''}${cfg.isBold ? '700 ' : '400 '}`;
+    const mainPx = Math.round(cfg.fontSize * scale);
+    const metaPx = Math.max(20, Math.round(Math.min(26, cfg.fontSize * 0.48) * scale));
+
+    // measure text so rectangular stamp fits wide labels cleanly without clipping
+    const measC = document.createElement('canvas');
+    const mCtx = measC.getContext('2d');
+    mCtx.font = `${fStyle}${mainPx}px ${cfg.fontFamily}`;
+    const mainW = mCtx.measureText(labelStr).width;
+    mCtx.font = `${cfg.isItalic ? 'italic ' : ''}600 ${metaPx}px ${cfg.fontFamily}`;
+    const metaW = hasMeta ? mCtx.measureText(metaLine).width : 0;
+
+    const pad = 24;
+    const cw = Math.max(540, Math.ceil(Math.max(mainW, metaW) + pad * 4 + 32));
+    const ch = Math.max(hasMeta ? 186 : 132, Math.ceil(mainPx * 1.45 + (hasMeta ? metaPx * 1.85 : 0) + pad * 2.5));
+
+    const c = document.createElement('canvas');
+    c.width = cw;
+    c.height = ch;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, cw, ch);
+
+    const w = cw - pad * 2;
+    const h = ch - pad * 2;
+    ctx.save();
+
+    if (!cfg.isTransparent) {
+      ctx.fillStyle = cfg.bgColor;
+      ctx.globalAlpha = 0.90;
+      ctx.beginPath();
+      ctx.roundRect(pad, pad, w, h, 24);
+      ctx.fill();
+      ctx.globalAlpha = 1.0;
+    }
+
+    if (cfg.showBorder) {
+      const outerLw = Math.max(3, Math.min(14, cfg.borderWidth * 2.2));
+      ctx.strokeStyle = cfg.fontColor;
+      ctx.lineWidth = outerLw;
+      ctx.beginPath();
+      ctx.roundRect(pad + outerLw / 2, pad + outerLw / 2, w - outerLw, h - outerLw, 20);
+      ctx.stroke();
+
+      ctx.lineWidth = Math.max(1.5, outerLw * 0.36);
+      const inset = outerLw + 8;
+      ctx.beginPath();
+      ctx.roundRect(pad + inset, pad + inset, w - inset * 2, h - inset * 2, 12);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = cfg.fontColor;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `${fStyle}${mainPx}px ${cfg.fontFamily}`;
+    const mainY = hasMeta ? (ch * 0.40) : (ch * 0.51);
+    ctx.fillText(labelStr, cw / 2, mainY, w - 44);
+
+    if (hasMeta) {
+      ctx.font = `${cfg.isItalic ? 'italic ' : ''}600 ${metaPx}px ${cfg.fontFamily}`;
+      ctx.fillText(metaLine, cw / 2, ch * 0.74, w - 44);
+    }
+    ctx.restore();
+    return c.toDataURL('image/png');
+  }
+
+  function _drawCurvedArcText(ctx, text, cx, cy, radius, isBottom, fontSpec, color) {
+    if (!text) return;
+    ctx.save();
+    ctx.font = fontSpec;
+    ctx.fillStyle = color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // for Devanagari / Indic scripts, segment by whole words
+    const hasIndic = /[\u0900-\u0D7F]/.test(text);
+    let chars;
+    if (hasIndic) {
+      chars = text.split(/(\s+)/).filter(tok => tok.length > 0);
+    } else if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+      const seg = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+      chars = Array.from(seg.segment(text), s => s.segment);
+    } else {
+      chars = Array.from(text);
+    }
+    const widths = chars.map(ch => Math.max(4, ctx.measureText(ch).width + (hasIndic ? 1 : 2)));
+    const totalArcLen = widths.reduce((a, b) => a + b, 0);
+    // cap total sweep angle to ~220 degrees so top & bottom arcs never collide
+    const maxAngle = Math.PI * 1.18;
+    const rawAngle = totalArcLen / Math.max(20, radius);
+    const scaleA = rawAngle > maxAngle ? (maxAngle / rawAngle) : 1.0;
+    const totalAngle = rawAngle * scaleA;
+
+    if (!isBottom) {
+      // top arc: left-to-right centered at -PI/2
+      let curAngle = -Math.PI / 2 - totalAngle / 2;
+      for (let i = 0; i < chars.length; i++) {
+        const charAngle = (widths[i] / Math.max(20, radius)) * scaleA;
+        const midAngle = curAngle + charAngle / 2;
+        ctx.save();
+        ctx.translate(cx + Math.cos(midAngle) * radius, cy + Math.sin(midAngle) * radius);
+        ctx.rotate(midAngle + Math.PI / 2);
+        ctx.fillText(chars[i], 0, 0);
+        ctx.restore();
+        curAngle += charAngle;
+      }
+    } else {
+      // bottom arc: left-to-right (right-side-up) centered at +PI/2
+      let curAngle = Math.PI / 2 + totalAngle / 2;
+      for (let i = 0; i < chars.length; i++) {
+        const charAngle = (widths[i] / Math.max(20, radius)) * scaleA;
+        const midAngle = curAngle - charAngle / 2;
+        ctx.save();
+        ctx.translate(cx + Math.cos(midAngle) * radius, cy + Math.sin(midAngle) * radius);
+        ctx.rotate(midAngle - Math.PI / 2);
+        ctx.fillText(chars[i], 0, 0);
+        ctx.restore();
+        curAngle -= charAngle;
+      }
+    }
+    ctx.restore();
+  }
+
+  function generateCircularStampDataUrl(rawCfg) {
+    const cfg = {
+      topText: (rawCfg.topText !== undefined ? rawCfg.topText : 'OFFICIAL • APPROVED').trim(),
+      centerText: (rawCfg.centerText !== undefined ? rawCfg.centerText : 'VERIFIED').trim(),
+      bottomText: (rawCfg.bottomText !== undefined ? rawCfg.bottomText : '').trim(),
+      fontColor: rawCfg.fontColor || '#1d4ed8',
+      bgColor: rawCfg.bgColor || '#dbeafe',
+      isTransparent: rawCfg.isTransparent !== undefined ? !!rawCfg.isTransparent : true,
+      showBorder: rawCfg.showBorder !== undefined ? !!rawCfg.showBorder : true,
+      fontFamily: rawCfg.fontFamily || 'Inter, Arial, sans-serif',
+      fontSize: Math.max(10, Math.min(72, Number(rawCfg.fontSize) || 26)),
+      isBold: rawCfg.isBold !== undefined ? !!rawCfg.isBold : true,
+      isItalic: !!rawCfg.isItalic,
+      includeUser: rawCfg.includeUser !== undefined ? !!rawCfg.includeUser : true,
+      includeDate: rawCfg.includeDate !== undefined ? !!rawCfg.includeDate : true,
+      includeTime: rawCfg.includeTime !== undefined ? !!rawCfg.includeTime : true,
+      borderWidth: Math.max(1, Math.min(10, Number(rawCfg.borderWidth) || 3))
+    };
+
+    const metaLine = buildStampMetaLine(cfg);
+    const size = 560;
+    const cx = size / 2;
+    const cy = size / 2;
+    const outerR = 256;
+    const innerR = 166;
+    const ringMidR = (outerR + innerR) / 2;
+
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, size, size);
+
+    ctx.save();
+    if (!cfg.isTransparent) {
+      ctx.fillStyle = cfg.bgColor;
+      ctx.globalAlpha = 0.90;
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1.0;
+    }
+
+    if (cfg.showBorder) {
+      const lw = Math.max(3, Math.min(14, cfg.borderWidth * 2.2));
+      ctx.strokeStyle = cfg.fontColor;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR - lw / 2, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.lineWidth = Math.max(1.8, lw * 0.42);
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR - lw - 7, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // subtle decorative stars on left & right equator when top/bottom arc text
+      if (cfg.topText || cfg.bottomText || metaLine) {
+        ctx.fillStyle = cfg.fontColor;
+        ctx.font = `700 22px ${cfg.fontFamily}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('★', cx - ringMidR, cy);
+        ctx.fillText('★', cx + ringMidR, cy);
+      }
+    }
+
+    const fStyle = `${cfg.isItalic ? 'italic ' : ''}${cfg.isBold ? '700 ' : '400 '}`;
+    const arcFontPx = Math.max(18, Math.min(44, Math.round(cfg.fontSize * 1.15)));
+    const arcFontSpec = `${fStyle}${arcFontPx}px ${cfg.fontFamily}`;
+
+    if (cfg.topText) {
+      _drawCurvedArcText(ctx, cfg.topText, cx, cy, ringMidR, false, arcFontSpec, cfg.fontColor);
+    }
+
+    const bottomArcStr = cfg.bottomText || metaLine;
+    const showMetaInCenter = Boolean(cfg.bottomText && metaLine);
+    if (bottomArcStr) {
+      const bPx = cfg.bottomText ? arcFontPx : Math.max(17, Math.min(30, Math.round(cfg.fontSize * 0.85)));
+      _drawCurvedArcText(ctx, bottomArcStr, cx, cy, ringMidR, true, `${fStyle}${bPx}px ${cfg.fontFamily}`, cfg.fontColor);
+    }
+
+    // center text inside the inner circle
+    ctx.fillStyle = cfg.fontColor;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const centerPx = Math.max(22, Math.min(72, Math.round(cfg.fontSize * 1.55)));
+    ctx.font = `${fStyle}${centerPx}px ${cfg.fontFamily}`;
+    const maxCenterW = innerR * 1.82;
+    if (cfg.centerText) {
+      const centerLines = cfg.centerText.split(/\n|\\n/).map(s => s.trim()).filter(Boolean);
+      if (centerLines.length <= 1) {
+        ctx.fillText(cfg.centerText, cx, showMetaInCenter ? (cy - 18) : cy, maxCenterW);
+      } else {
+        const lh = centerPx * 1.12;
+        const startY = (showMetaInCenter ? cy - 22 : cy) - ((centerLines.length - 1) * lh) / 2;
+        centerLines.forEach((ln, i) => ctx.fillText(ln, cx, startY + i * lh, maxCenterW));
+      }
+    }
+    if (showMetaInCenter) {
+      const mPx = Math.max(15, Math.min(24, Math.round(cfg.fontSize * 0.68)));
+      ctx.font = `${cfg.isItalic ? 'italic ' : ''}600 ${mPx}px ${cfg.fontFamily}`;
+      ctx.fillText(metaLine, cx, cy + 44, maxCenterW);
+    }
+
+    ctx.restore();
+    return c.toDataURL('image/png');
+  }
+
+  function renderStampDataUrlFromConfig(cfg) {
+    return cfg.stampType === 'circular'
+      ? generateCircularStampDataUrl(cfg)
+      : generateBusinessStampDataUrl(cfg);
+  }
+
+  function updateStampLivePreview() {
+    const img = document.getElementById('stamp-live-preview-img');
+    if (!img || activeStampTab === 'callout') return;
+    const cfg = readStampModalConfig();
+    img.src = renderStampDataUrlFromConfig(cfg);
+  }
+
+  function switchStampModalTab(tabName) {
+    activeStampTab = tabName || 'rect';
+    document.querySelectorAll('.cf-stamp-tab').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.stampTab === activeStampTab);
+    });
+    const pRect = document.getElementById('stamp-pane-rect');
+    const pCirc = document.getElementById('stamp-pane-circular');
+    const pCall = document.getElementById('stamp-pane-callout');
+    const prevWrap = document.getElementById('stamp-preview-wrap');
+    const sharedWrap = document.getElementById('stamp-shared-styling');
+    const primaryBtn = document.getElementById('btn-place-custom-stamp');
+    const launchCalloutBtn = document.getElementById('btn-stamps-launch-callout');
+    const szInput = document.getElementById('stamp-font-size');
+
+    if (pRect) pRect.style.display = activeStampTab === 'rect' ? 'block' : 'none';
+    if (pCirc) pCirc.style.display = activeStampTab === 'circular' ? 'block' : 'none';
+    if (pCall) pCall.style.display = activeStampTab === 'callout' ? 'block' : 'none';
+    if (prevWrap) prevWrap.style.display = activeStampTab === 'callout' ? 'none' : 'flex';
+    if (sharedWrap) sharedWrap.style.display = activeStampTab === 'callout' ? 'none' : 'block';
+    if (launchCalloutBtn) launchCalloutBtn.style.display = activeStampTab === 'callout' ? 'none' : 'inline-flex';
+
+    if (szInput && !editingStampTarget) {
+      if (activeStampTab === 'circular' && parseInt(szInput.value, 10) === 34) szInput.value = '26';
+      if (activeStampTab === 'rect' && parseInt(szInput.value, 10) === 26) szInput.value = '34';
+    }
+    if (primaryBtn) {
+      if (editingStampTarget) {
+        primaryBtn.textContent = 'Update Selected Stamp';
+      } else if (activeStampTab === 'circular') {
+        primaryBtn.textContent = 'Place Circular Stamp';
+      } else if (activeStampTab === 'callout') {
+        primaryBtn.textContent = 'Click on Page to Place Callout';
+      } else {
+        primaryBtn.textContent = 'Place Stamp on Page';
+      }
+    }
+    updateStampLivePreview();
+  }
+
+  function openStampStudioModal(initialTab = 'rect', existingStampObj = null, existingPageIdx = 0) {
+    if (!requireDoc()) return;
+    editingStampTarget = existingStampObj ? { obj: existingStampObj, pageIndex: existingPageIdx } : null;
+    const titleEl = document.getElementById('stamp-modal-title');
+    if (titleEl) {
+      titleEl.textContent = existingStampObj
+        ? (existingStampObj.stampType === 'circular' ? 'Edit Circular Stamp' : 'Edit Business Stamp')
+        : 'Dynamic Business Stamps, Circular Seals & Callouts';
+    }
+
+    if (existingStampObj && existingStampObj.stampConfig) {
+      const cfg = existingStampObj.stampConfig;
+      const setVal = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined) el.value = String(v); };
+      const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
+      setVal('stamp-font-color', cfg.fontColor || '#1d4ed8');
+      setVal('stamp-bg-color', cfg.bgColor || '#dbeafe');
+      setChk('stamp-bg-transparent', cfg.isTransparent !== false);
+      const bgInp = document.getElementById('stamp-bg-color');
+      if (bgInp) bgInp.disabled = cfg.isTransparent !== false;
+      setChk('stamp-show-border', cfg.showBorder !== false);
+      setVal('stamp-font-family', cfg.fontFamily || 'Inter, Arial, sans-serif');
+      setVal('stamp-font-size', cfg.fontSize || (cfg.stampType === 'circular' ? 26 : 34));
+      document.getElementById('stamp-style-bold')?.classList.toggle('active', cfg.isBold !== false);
+      document.getElementById('stamp-style-italic')?.classList.toggle('active', !!cfg.isItalic);
+      setChk('stamp-inc-user', !!cfg.includeUser);
+      setChk('stamp-inc-date', !!cfg.includeDate);
+      setChk('stamp-inc-time', !!cfg.includeTime);
+      setVal('stamp-custom-text', cfg.text || 'APPROVED');
+      setVal('stamp-circ-top', cfg.topText || '');
+      setVal('stamp-circ-center', cfg.centerText || '');
+      setVal('stamp-circ-bottom', cfg.bottomText || '');
+      switchStampModalTab(cfg.stampType === 'circular' ? 'circular' : 'rect');
+    } else {
+      switchStampModalTab(initialTab);
+    }
+    openModal('modal-stamps');
+  }
+
+  function rerenderEditableStampObject(stampObj, patch = {}) {
+    if (!stampObj || !stampObj.isEditableStamp || !stampObj.stampConfig) return false;
+    const fc = stampObj.canvas;
+    const nextCfg = { ...stampObj.stampConfig, ...patch };
+    stampObj.stampConfig = nextCfg;
+    stampObj.stampType = nextCfg.stampType || stampObj.stampType || 'rect';
+    const dataUrl = renderStampDataUrlFromConfig(nextCfg);
+
+    // preserve visual bounding width/height & center/top-left across re-renders
+    const prevVisW = (stampObj.width || 180) * (stampObj.scaleX || 1);
+    const prevVisH = (stampObj.height || 180) * (stampObj.scaleY || 1);
+    const imgEl = new Image();
+    imgEl.onload = () => {
+      const nextScaleX = prevVisW / Math.max(1, imgEl.naturalWidth || imgEl.width);
+      const nextScaleY = nextCfg.stampType === 'circular'
+        ? nextScaleX
+        : (prevVisH / Math.max(1, imgEl.naturalHeight || imgEl.height));
+      stampObj.setElement(imgEl);
+      stampObj.set({
+        width: imgEl.naturalWidth || imgEl.width,
+        height: imgEl.naturalHeight || imgEl.height,
+        scaleX: nextScaleX,
+        scaleY: nextScaleY
+      });
+      stampObj.dirty = true;
+      stampObj.setCoords();
+      if (fc) fc.renderAll();
+      if (typeof window.markUnsavedChanges === 'function') window.markUnsavedChanges();
+      auditAction('STAMP_UPDATE', `Updated ${nextCfg.stampType === 'circular' ? 'circular' : 'rectangular'} stamp style/text`);
+    };
+    imgEl.src = dataUrl;
+    return true;
+  }
+
+  function placeEditableStamp(cfg) {
+    if (!requireDoc()) return;
+    const dataUrl = renderStampDataUrlFromConfig(cfg);
+    const targetW = cfg.stampType === 'circular' ? 160 : 195;
+    const labelName = cfg.stampType === 'circular'
+      ? `Circular Stamp (${cfg.centerText || cfg.topText || 'Seal'})`
+      : `Stamp (${cfg.text || 'Custom'})`;
+
+    const pIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
+    const pageModel = window.engine.pages[pIdx] || window.engine.pages[0];
+    if (!pageModel || !pageModel.fabricCanvas || typeof fabric === 'undefined') {
+      toast('Active page canvas not ready yet.', 'warning', 2500);
+      return;
+    }
+
+    closeModal('modal-stamps');
+    fabric.Image.fromURL(dataUrl, (img) => {
+      if (!img) return;
+      const sc = targetW / Math.max(1, img.width || targetW);
+      const pw = pageModel.width || 595;
+      const ph = pageModel.height || 842;
+      img.set({
+        left: Math.max(36, Math.round((pw - targetW) / 2)),
+        top: Math.max(60, Math.round(ph * 0.30)),
+        scaleX: sc,
+        scaleY: sc,
+        selectable: true,
+        evented: true,
+        lockUniScaling: cfg.stampType === 'circular',
+        cornerColor: '#1d4ed8',
+        borderColor: '#1d4ed8',
+        isEditableStamp: true,
+        stampType: cfg.stampType || 'rect',
+        stampConfig: { ...cfg }
+      });
+      pageModel.fabricCanvas.add(img);
+      pageModel.fabricCanvas.setActiveObject(img);
+      pageModel.fabricCanvas.renderAll();
+      if (typeof window.recordAction === 'function') {
+        window.recordAction({ type: 'add', pageIndex: pIdx, object: img, subType: labelName });
+      }
+      if (typeof window.markUnsavedChanges === 'function') window.markUnsavedChanges();
+      auditAction(
+        cfg.stampType === 'circular' ? 'STAMP_CIRCULAR_PLACE' : 'STAMP_RECT_PLACE',
+        `Placed ${labelName} on Page ${pIdx + 1} (${cfg.isTransparent ? 'transparent' : 'filled'} bg)`,
+        pIdx
+      );
+      showStampInspectorContextBar(img, pIdx);
+      toast(`${labelName} placed — drag, resize, format on ribbon, or double-click to edit!`, 'success', 3200);
+    });
+  }
+
+  function placeBusinessStamp(label, color, bg) {
+    const baseCfg = readStampModalConfig();
+    baseCfg.stampType = 'rect';
+    if (label) baseCfg.text = label;
+    if (color) baseCfg.fontColor = color;
+    if (bg) baseCfg.bgColor = bg;
+    placeEditableStamp(baseCfg);
+  }
+
+  function showStampInspectorContextBar(stampObj, pageIndex) {
+    if (!stampObj || !stampObj.isEditableStamp || !stampObj.stampConfig) return;
+    const cfg = stampObj.stampConfig;
+    const kind = cfg.stampType === 'circular' ? 'Circular Stamp' : 'Stamp';
+    showContextBar(
+      'stamps',
+      kind,
+      'Resize freely, format via top ribbon, or customize transparency, border & text here.',
+      'cfb-lav',
+      [
+        {
+          label: 'Edit Text & Fonts...',
+          primary: true,
+          onClick: () => openStampStudioModal(cfg.stampType || 'rect', stampObj, pageIndex)
+        },
+        {
+          label: cfg.isTransparent ? 'BG: Transparent ✓' : 'BG: Solid Fill',
+          onClick: () => {
+            rerenderEditableStampObject(stampObj, { isTransparent: !stampObj.stampConfig.isTransparent });
+            showStampInspectorContextBar(stampObj, pageIndex);
+          }
+        },
+        {
+          label: cfg.showBorder ? 'Border: On ✓' : 'Border: Off (Fonts Only)',
+          onClick: () => {
+            rerenderEditableStampObject(stampObj, { showBorder: !stampObj.stampConfig.showBorder });
+            showStampInspectorContextBar(stampObj, pageIndex);
+          }
+        },
+        {
+          label: 'Circular Stamp',
+          onClick: () => openStampStudioModal('circular')
+        },
+        {
+          label: 'Arrow Callout',
+          onClick: () => startArrowCalloutPlacementMode()
+        }
+      ]
+    );
+  }
+
+  // dynamic Click-to-Point Rubber-Band Arrow Callout Engine
+  function teardownArrowCalloutPlacement() {
+    if (typeof calloutPlacementCleanup === 'function') {
+      try { calloutPlacementCleanup(); } catch (_) {}
+      calloutPlacementCleanup = null;
+    }
+    document.querySelectorAll('.cf-callout-placement-overlay').forEach(el => el.remove());
+  }
+
+  function _getCalloutParts(fc, calloutId) {
+    if (!fc || !calloutId) return {};
+    const objs = fc.getObjects();
+    return {
+      box: objs.find(o => o.isCalloutBox && o.calloutId === calloutId) || null,
+      frame: objs.find(o => o.isCalloutFrame && o.calloutId === calloutId) || null,
+      shaft: objs.find(o => o.isCalloutShaft && o.calloutId === calloutId) || null,
+      head: objs.find(o => o.isCalloutHead && o.calloutId === calloutId) || null,
+      anchor: objs.find(o => o.isCalloutAnchor && o.calloutId === calloutId) || null
+    };
+  }
+
+  function syncCalloutGeometry(fc, calloutId) {
+    const { box, frame, shaft, head, anchor } = _getCalloutParts(fc, calloutId);
+    if (!box || !shaft || !head || !anchor) return;
+    const cfg = box.calloutConfig || { color: '#1d4ed8', arrowWidth: 2, isTransparent: true, bgColor: '#fffbeb' };
+
+    const pad = 7;
+    const bw = (box.width || 140) * (box.scaleX || 1);
+    const bh = (box.height || 26) * (box.scaleY || 1);
+    const fx = (box.left || 0) - pad;
+    const fy = (box.top || 0) - pad;
+    const fw = bw + pad * 2;
+    const fh = bh + pad * 2;
+    const bCx = fx + fw / 2;
+    const bCy = fy + fh / 2;
+
+    if (frame) {
+      frame.set({
+        left: fx,
+        top: fy,
+        width: fw,
+        height: fh,
+        scaleX: 1,
+        scaleY: 1,
+        fill: cfg.isTransparent ? 'rgba(0,0,0,0)' : (cfg.bgColor || '#fffbeb'),
+        stroke: cfg.color || '#1d4ed8',
+        strokeWidth: Math.max(1, Math.min(2.2, (cfg.arrowWidth || 2) * 0.65))
+      });
+      frame.setCoords();
+    }
+
+    const ax = anchor.left || 0;
+    const ay = anchor.top || 0;
+    const dx = ax - bCx;
+    const dy = ay - bCy;
+    const dist = Math.hypot(dx, dy);
+
+    // exact ray-rectangle intersection so arrow shaft starts cleanly at the callout
+    let sx = bCx;
+    let sy = bCy;
+    if (dist > 1) {
+      const halfW = Math.max(1, fw / 2);
+      const halfH = Math.max(1, fh / 2);
+      const tx = Math.abs(dx) > 0.001 ? halfW / Math.abs(dx) : Infinity;
+      const ty = Math.abs(dy) > 0.001 ? halfH / Math.abs(dy) : Infinity;
+      const t = Math.min(tx, ty);
+      sx = bCx + dx * t;
+      sy = bCy + dy * t;
+    }
+
+    // strictly constant thin/chosen arrow strokeWidth - never thickens when dragged
+    const fixedW = Math.max(1, Math.min(6, Number(cfg.arrowWidth) || 2));
+    const headW = Math.max(7, Math.min(18, 5.5 + fixedW * 2.1));
+    const headH = Math.max(9, Math.min(22, 7.5 + fixedW * 2.4));
+
+    const segDx = ax - sx;
+    const segDy = ay - sy;
+    const segDist = Math.hypot(segDx, segDy);
+    const ux = segDist > 0.5 ? segDx / segDist : 0;
+    const uy = segDist > 0.5 ? segDy / segDist : 1;
+
+    // pull shaft endpoint slightly back inside the triangle base so the tip is
+    const shaftEndX = segDist > headH ? (ax - ux * (headH * 0.72)) : ax;
+    const shaftEndY = segDist > headH ? (ay - uy * (headH * 0.72)) : ay;
+    const headCenterX = ax - ux * (headH * 0.48);
+    const headCenterY = ay - uy * (headH * 0.48);
+    const angleDeg = (Math.atan2(segDy, segDx) * 180) / Math.PI + 90;
+
+    shaft.set({
+      x1: sx,
+      y1: sy,
+      x2: shaftEndX,
+      y2: shaftEndY,
+      stroke: cfg.color || '#1d4ed8',
+      strokeWidth: fixedW,
+      scaleX: 1,
+      scaleY: 1
+    });
+    shaft.setCoords();
+
+    head.set({
+      left: headCenterX,
+      top: headCenterY,
+      width: headW,
+      height: headH,
+      angle: angleDeg,
+      fill: cfg.color || '#1d4ed8',
+      scaleX: 1,
+      scaleY: 1
+    });
+    head.setCoords();
+
+    anchor.set({ stroke: cfg.color || '#1d4ed8' });
+    fc.requestRenderAll();
+  }
+
+  function updateCalloutStyle(fc, calloutId, patch = {}) {
+    const { box } = _getCalloutParts(fc, calloutId);
+    if (!box) return;
+    const cfg = { ...(box.calloutConfig || {}), ...patch };
+    box.calloutConfig = cfg;
+    if (patch.color !== undefined) box.set('fill', cfg.color);
+    if (patch.fontFamily !== undefined) box.set('fontFamily', cfg.fontFamily);
+    if (patch.fontSize !== undefined) box.set('fontSize', cfg.fontSize);
+    if (patch.isBold !== undefined) box.set('fontWeight', cfg.isBold ? 'bold' : 'normal');
+    if (patch.isItalic !== undefined) box.set('fontStyle', cfg.isItalic ? 'italic' : 'normal');
+    box.dirty = true;
+    syncCalloutGeometry(fc, calloutId);
+    if (typeof window.markUnsavedChanges === 'function') window.markUnsavedChanges();
+    auditAction('CALLOUT_UPDATE', `Updated arrow callout styling (${Object.keys(patch).join(', ') || 'style'})`);
+  }
+
+  function deleteCalloutById(fc, calloutId) {
+    if (!fc || !calloutId) return false;
+    const linked = fc.getObjects().filter(o => o.calloutId === calloutId);
+    if (!linked.length) return false;
+    linked.forEach(o => fc.remove(o));
+    fc.discardActiveObject();
+    fc.renderAll();
+    if (activeContextMode === 'callout') hideContextBar();
+    auditAction('CALLOUT_DELETE', 'Deleted arrow callout annotation');
+    return true;
+  }
+
+  function showCalloutInspectorContextBar(fc, calloutId) {
+    const { box, anchor } = _getCalloutParts(fc, calloutId);
+    if (!box) return;
+    const cfg = box.calloutConfig || { color: '#1d4ed8', arrowWidth: 2, isTransparent: true, bgColor: '#fffbeb' };
+    if (anchor) {
+      anchor.set({ fill: 'rgba(29, 78, 216, 0.22)', stroke: cfg.color || '#1d4ed8', opacity: 0.95 });
+      fc.requestRenderAll();
+    }
+
+    showContextBar(
+      'callout',
+      'Arrow Callout',
+      'Drag box anywhere (arrow stays pinned & sleek) or drag the target tip ring.',
+      'cfb-blue',
+      [
+        {
+          label: cfg.isTransparent ? 'BG: Transparent ✓' : 'BG: Solid Fill',
+          onClick: () => {
+            updateCalloutStyle(fc, calloutId, { isTransparent: !box.calloutConfig.isTransparent });
+            showCalloutInspectorContextBar(fc, calloutId);
+          }
+        },
+        {
+          label: 'New Callout',
+          primary: true,
+          onClick: () => startArrowCalloutPlacementMode()
+        }
+      ]
+    );
+
+    // inject compact inline Arrow Width & Color controls right into the contextual
+    const actionsEl = document.getElementById('cfb-actions');
+    if (actionsEl) {
+      const stopAll = (ev) => { ev.stopPropagation(); };
+      const widthSel = document.createElement('select');
+      widthSel.className = 'cf-cfb-select';
+      widthSel.title = 'Arrow Thickness (px)';
+      [1, 1.5, 2, 2.5, 3, 4, 5].forEach(w => {
+        const opt = document.createElement('option');
+        opt.value = String(w);
+        opt.textContent = `Arrow ${w}px`;
+        if (Math.abs((cfg.arrowWidth || 2) - w) < 0.05) opt.selected = true;
+        widthSel.appendChild(opt);
+      });
+      ['mousedown', 'pointerdown', 'click'].forEach(evt => widthSel.addEventListener(evt, stopAll));
+      widthSel.addEventListener('change', (ev) => {
+        ev.stopPropagation();
+        updateCalloutStyle(fc, calloutId, { arrowWidth: parseFloat(widthSel.value) || 2 });
+        if (box && fc) { fc.setActiveObject(box); fc.requestRenderAll(); }
+      });
+
+      const colIn = document.createElement('input');
+      colIn.type = 'color';
+      colIn.className = 'cf-cfb-color';
+      colIn.value = cfg.color || '#1d4ed8';
+      colIn.title = 'Arrow & Font Color';
+      ['mousedown', 'pointerdown', 'click'].forEach(evt => colIn.addEventListener(evt, stopAll));
+      colIn.addEventListener('input', (ev) => {
+        ev.stopPropagation();
+        updateCalloutStyle(fc, calloutId, { color: colIn.value });
+      });
+
+      const bgIn = document.createElement('input');
+      bgIn.type = 'color';
+      bgIn.className = 'cf-cfb-color';
+      bgIn.value = cfg.bgColor || '#fffbeb';
+      bgIn.title = 'Callout Box Fill Color (turns off Transparent)';
+      ['mousedown', 'pointerdown', 'click'].forEach(evt => bgIn.addEventListener(evt, stopAll));
+      bgIn.addEventListener('input', (ev) => {
+        ev.stopPropagation();
+        updateCalloutStyle(fc, calloutId, { bgColor: bgIn.value, isTransparent: false });
+        // update BG toggle button text in-place without destroying dropdown/color inputs
+        const bgBtn = Array.from(actionsEl.querySelectorAll('button')).find(b => /BG:/i.test(b.textContent || ''));
+        if (bgBtn) bgBtn.textContent = 'BG: Solid Fill';
+      });
+
+      actionsEl.insertBefore(bgIn, actionsEl.firstChild);
+      actionsEl.insertBefore(colIn, actionsEl.firstChild);
+      actionsEl.insertBefore(widthSel, actionsEl.firstChild);
+    }
+  }
+
+  function createDynamicArrowCalloutAtPoint(pageModel, pageIndex, anchorX, anchorY, opts = {}) {
+    if (!pageModel || !pageModel.fabricCanvas || typeof fabric === 'undefined') return null;
+    const fc = pageModel.fabricCanvas;
+    const cfg = { ...readCalloutModalConfig(), ...opts };
+    const calloutId = `callout_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+    const pw = pageModel.width || 595;
+    const ph = pageModel.height || 842;
+    const boxW = 175;
+    // smartly place callout box near the clicked target point without ever clipping
+    let boxLeft = anchorX + 58;
+    if (boxLeft + boxW + 20 > pw) boxLeft = Math.max(16, anchorX - boxW - 58);
+    let boxTop = anchorY - 56;
+    if (boxTop < 16) boxTop = Math.min(ph - 60, anchorY + 42);
+
+    const frame = new fabric.Rect({
+      left: boxLeft - 7,
+      top: boxTop - 7,
+      width: boxW + 14,
+      height: 36,
+      rx: 6,
+      ry: 6,
+      fill: cfg.isTransparent ? 'rgba(0,0,0,0)' : (cfg.bgColor || '#fffbeb'),
+      stroke: cfg.color || '#1d4ed8',
+      strokeWidth: Math.max(1, Math.min(2.2, (cfg.arrowWidth || 2) * 0.65)),
+      selectable: false,
+      evented: false,
+      isCalloutFrame: true,
+      calloutId
+    });
+
+    const shaft = new fabric.Line([boxLeft, boxTop, anchorX, anchorY], {
+      stroke: cfg.color || '#1d4ed8',
+      strokeWidth: Math.max(1, Math.min(6, Number(cfg.arrowWidth) || 2)),
+      strokeLineCap: 'round',
+      selectable: false,
+      evented: false,
+      isCalloutShaft: true,
+      calloutId
+    });
+
+    const head = new fabric.Triangle({
+      left: anchorX,
+      top: anchorY,
+      width: 10,
+      height: 12,
+      fill: cfg.color || '#1d4ed8',
+      originX: 'center',
+      originY: 'center',
+      selectable: false,
+      evented: false,
+      isCalloutHead: true,
+      calloutId
+    });
+
+    const anchor = new fabric.Circle({
+      left: anchorX,
+      top: anchorY,
+      radius: 5.5,
+      originX: 'center',
+      originY: 'center',
+      fill: 'rgba(29, 78, 216, 0.20)',
+      stroke: cfg.color || '#1d4ed8',
+      strokeWidth: 1.2,
+      opacity: 0.9,
+      hasControls: false,
+      hasBorders: false,
+      hoverCursor: 'move',
+      selectable: true,
+      evented: true,
+      isCalloutAnchor: true,
+      calloutId
+    });
+
+    const box = new fabric.Textbox(cfg.text || 'Callout note — double-click to edit', {
+      left: boxLeft,
+      top: boxTop,
+      width: boxW,
+      fontSize: cfg.fontSize || 12,
+      fontFamily: cfg.fontFamily || 'Inter, Arial, sans-serif',
+      fontWeight: cfg.isBold ? 'bold' : 'normal',
+      fontStyle: cfg.isItalic ? 'italic' : 'normal',
+      fill: cfg.color || '#1d4ed8',
+      backgroundColor: '',
+      padding: 2,
+      selectable: true,
+      evented: true,
+      cornerColor: '#1d4ed8',
+      borderColor: '#1d4ed8',
+      isCalloutBox: true,
+      calloutId,
+      calloutConfig: { ...cfg }
+    });
+
+    // live rubber-band arrow geometry binding: box drag/resize/edit OR anchor drag
+    const onLiveSync = () => syncCalloutGeometry(fc, calloutId);
+    box.on('moving', onLiveSync);
+    box.on('scaling', onLiveSync);
+    box.on('changed', onLiveSync);
+    box.on('modified', onLiveSync);
+    anchor.on('moving', onLiveSync);
+    anchor.on('modified', onLiveSync);
+
+    fc.add(shaft, head, frame, anchor, box);
+    syncCalloutGeometry(fc, calloutId);
+    fc.setActiveObject(box);
+    fc.renderAll();
+
+    if (typeof window.recordAction === 'function') {
+      window.recordAction({
+        type: 'add',
+        pageIndex,
+        objects: [shaft, head, frame, anchor, box],
+        subType: 'arrow_callout'
+      });
+    }
+    if (typeof window.markUnsavedChanges === 'function') window.markUnsavedChanges();
+    auditAction('CALLOUT_PLACE', `Placed Arrow Callout "${String(cfg.text || 'Note').slice(0, 40)}" on Page ${pageIndex + 1}`, pageIndex);
+    showCalloutInspectorContextBar(fc, calloutId);
+    toast('Arrow Callout anchored! Drag the box anywhere — arrow stretches cleanly without thickening.', 'success', 3200);
+    return { calloutId, box, frame, shaft, head, anchor };
+  }
+
+  function startArrowCalloutPlacementMode(customOpts = null) {
+    if (!requireDoc()) return;
+    closeModal('modal-stamps');
+    teardownArrowCalloutPlacement();
+
+    const placementOpts = customOpts ? { ...readCalloutModalConfig(), ...customOpts } : readCalloutModalConfig();
+    const pages = (window.engine && Array.isArray(window.engine.pages)) ? window.engine.pages : [];
+    const overlays = [];
+
+    pages.forEach((pm, pIdx) => {
+      if (!pm || !pm.pageElement) return;
+      const ov = document.createElement('div');
+      ov.className = 'cf-callout-placement-overlay';
+      ov.title = 'Click where the arrow tip should point';
+      ov.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const r = ov.getBoundingClientRect();
+        const clickX = e.clientX - r.left;
+        const clickY = e.clientY - r.top;
+        const sx = (pm.width || 595) / Math.max(1, r.width);
+        const sy = (pm.height || 842) / Math.max(1, r.height);
+        const anchorX = Math.max(6, Math.min((pm.width || 595) - 6, clickX * sx));
+        const anchorY = Math.max(6, Math.min((pm.height || 842) - 6, clickY * sy));
+        teardownArrowCalloutPlacement();
+        createDynamicArrowCalloutAtPoint(pm, pIdx, anchorX, anchorY, placementOpts);
+      });
+      pm.pageElement.appendChild(ov);
+      overlays.push(ov);
+    });
+
+    const onEsc = (e) => {
+      if (e.key === 'Escape') {
+        teardownArrowCalloutPlacement();
+        if (activeContextMode === 'callout') hideContextBar();
+      }
+    };
+    window.addEventListener('keydown', onEsc);
+    calloutPlacementCleanup = () => {
+      window.removeEventListener('keydown', onEsc);
+      overlays.forEach(o => { try { o.remove(); } catch (_) {} });
+    };
+
+    showContextBar(
+      'callout',
+      'Arrow Callout',
+      'Click directly on the text or spot on the page where the arrow should point (Esc to cancel).',
+      'cfb-blue',
+      [
+        {
+          label: 'Cancel',
+          onClick: () => {
+            teardownArrowCalloutPlacement();
+            hideContextBar();
+          }
+        }
+      ]
+    );
+
+    // quick inline arrow width + transparent toggle right in placement bar
+    const actionsEl = document.getElementById('cfb-actions');
+    if (actionsEl) {
+      const widthSel = document.createElement('select');
+      widthSel.className = 'cf-cfb-select';
+      widthSel.title = 'Arrow Thickness (px)';
+      [1, 1.5, 2, 2.5, 3, 4, 5].forEach(w => {
+        const opt = document.createElement('option');
+        opt.value = String(w);
+        opt.textContent = `Arrow ${w}px`;
+        if (Math.abs((placementOpts.arrowWidth || 2) - w) < 0.05) opt.selected = true;
+        widthSel.appendChild(opt);
+      });
+      widthSel.addEventListener('change', () => {
+        placementOpts.arrowWidth = parseFloat(widthSel.value) || 2;
+      });
+      actionsEl.insertBefore(widthSel, actionsEl.firstChild);
+    }
+  }
+
+  function insertArrowCalloutBox(opts = null) {
+    startArrowCalloutPlacementMode(opts);
+  }
+
+  function initStampsStudioModal() {
+    document.querySelectorAll('.cf-stamp-tab').forEach(btn => {
+      btn.addEventListener('click', () => switchStampModalTab(btn.dataset.stampTab || 'rect'));
+    });
+
+    // transparent BG toggle enables/disables BG color picker cleanly
+    const stampTrans = document.getElementById('stamp-bg-transparent');
+    const stampBgIn = document.getElementById('stamp-bg-color');
+    stampTrans?.addEventListener('change', () => {
+      if (stampBgIn) stampBgIn.disabled = !!stampTrans.checked;
+      updateStampLivePreview();
+    });
+
+    const callTrans = document.getElementById('callout-bg-transparent');
+    const callBgIn = document.getElementById('callout-bg-color');
+    callTrans?.addEventListener('change', () => {
+      if (callBgIn) callBgIn.disabled = !!callTrans.checked;
+    });
+
+    // bold / Italic style toggles in modal
+    ['stamp-style-bold', 'stamp-style-italic'].forEach(id => {
+      document.getElementById(id)?.addEventListener('click', (e) => {
+        e.currentTarget.classList.toggle('active');
+        updateStampLivePreview();
+      });
+    });
+    ['callout-style-bold', 'callout-style-italic'].forEach(id => {
+      document.getElementById(id)?.addEventListener('click', (e) => {
+        e.currentTarget.classList.toggle('active');
+      });
+    });
+
+    // live preview updates for every stamp field
+    [
+      'stamp-font-color', 'stamp-bg-color', 'stamp-show-border', 'stamp-font-family',
+      'stamp-font-size', 'stamp-inc-user', 'stamp-inc-date', 'stamp-inc-time',
+      'stamp-custom-text', 'stamp-circ-top', 'stamp-circ-center', 'stamp-circ-bottom'
+    ].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', updateStampLivePreview);
+      el.addEventListener('change', updateStampLivePreview);
+    });
+
+    // preset chips populate label & update preview (double-click places immediately)
+    document.querySelectorAll('.cf-stamp-preset').forEach(btn => {
+      const presetColor = btn.dataset.stampColor || '#1d4ed8';
+      btn.style.color = presetColor;
+      btn.style.borderColor = presetColor;
+      btn.addEventListener('click', () => {
+        const txtIn = document.getElementById('stamp-custom-text');
+        if (txtIn) txtIn.value = btn.dataset.stampText || 'APPROVED';
+        updateStampLivePreview();
+      });
+      btn.addEventListener('dblclick', () => {
+        const txtIn = document.getElementById('stamp-custom-text');
+        if (txtIn) txtIn.value = btn.dataset.stampText || 'APPROVED';
+        const cfg = readStampModalConfig();
+        cfg.stampType = 'rect';
+        if (editingStampTarget && editingStampTarget.obj) {
+          rerenderEditableStampObject(editingStampTarget.obj, cfg);
+          closeModal('modal-stamps');
+          editingStampTarget = null;
+        } else {
+          placeEditableStamp(cfg);
+        }
+      });
+    });
+
+    // primary modal action button
+    document.getElementById('btn-place-custom-stamp')?.addEventListener('click', () => {
+      if (activeStampTab === 'callout') {
+        startArrowCalloutPlacementMode(readCalloutModalConfig());
+        return;
+      }
+      const cfg = readStampModalConfig();
+      if (cfg.stampType === 'rect' && !cfg.text) {
+        toast('Enter stamp text first.', 'warning', 2200);
+        return;
+      }
+      if (cfg.stampType === 'circular' && !cfg.topText && !cfg.centerText && !cfg.bottomText) {
+        toast('Enter text for your circular stamp first.', 'warning', 2200);
+        return;
+      }
+      if (editingStampTarget && editingStampTarget.obj) {
+        rerenderEditableStampObject(editingStampTarget.obj, cfg);
+        const { obj, pageIndex } = editingStampTarget;
+        editingStampTarget = null;
+        closeModal('modal-stamps');
+        showStampInspectorContextBar(obj, pageIndex);
+        toast('Stamp updated!', 'success', 2200);
+      } else {
+        placeEditableStamp(cfg);
+      }
+    });
+
+    document.getElementById('btn-annotate-stamps')?.addEventListener('click', () => openStampStudioModal('rect'));
+    document.getElementById('btn-ww-stamps')?.addEventListener('click', () => openStampStudioModal('rect'));
+    document.getElementById('btn-annotate-circular-stamp')?.addEventListener('click', () => openStampStudioModal('circular'));
+    document.getElementById('btn-annotate-callout')?.addEventListener('click', () => startArrowCalloutPlacementMode());
+    document.getElementById('btn-stamps-launch-callout')?.addEventListener('click', () => startArrowCalloutPlacementMode());
+    document.getElementById('btn-annotate-export-comments')?.addEventListener('click', exportCommentsSummary);
+
+    updateStampLivePreview();
+  }
+
+  function exportCommentsSummary() {
+    if (!requireDoc()) return;
+    const cmap = (typeof window.getPageCommentsMap === 'function' && window.getPageCommentsMap()) || {};
+    const all = [];
+    Object.keys(cmap).sort((a, b) => Number(a) - Number(b)).forEach(pKey => {
+      (cmap[pKey] || []).forEach(c => all.push({ page: Number(pKey) + 1, ...c }));
+    });
+    if (all.length === 0) {
+      toast('No comments found in this document yet.', 'info', 2800);
+      return;
+    }
+    const fname = getDocFilename();
+    const rows = all.map((c, i) => `
+      <tr>
+        <td>${i + 1}</td>
+        <td>Page ${c.page}</td>
+        <td>${escapeHtml(c.author || 'User')}</td>
+        <td>${c.isImportant ? '<strong style="color:#dc2626;">Important</strong>' : 'Standard'}</td>
+        <td>${escapeHtml(c.createdAt || '')}</td>
+        <td>${escapeHtml(c.text || '')}</td>
+      </tr>`).join('');
+    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Comments Summary - ${escapeHtml(fname)}</title>
+      <style>body{font-family:Inter,Segoe UI,Arial,sans-serif;background:#f8fafc;color:#0f172a;padding:28px;font-size:14px}
+      .card{max-width:960px;margin:0 auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:24px}
+      table{width:100%;border-collapse:collapse;margin-top:14px}th,td{border:1px solid #e2e8f0;padding:8px 10px;text-align:left}
+      th{background:#f1f5f9}</style></head><body><div class="card">
+      <h2>Comments Review Summary &mdash; ${escapeHtml(fname)}</h2>
+      <p>Exported: ${escapeHtml(new Date().toLocaleString())} &bull; Total Comments: ${all.length}</p>
+      <table><thead><tr><th>#</th><th>Page</th><th>Author</th><th>Priority</th><th>Timestamp</th><th>Comment</th></tr></thead>
+      <tbody>${rows}</tbody></table></div></body></html>`;
+    const stem = fname.replace(/\.pdf$/i, '');
+    downloadTextFile(html, `${stem}_comments_summary.html`, 'text/html;charset=utf-8');
+    auditAction('ANNOTATE_EXPORT_COMMENTS', `Exported ${all.length} comment(s) to ${stem}_comments_summary.html`, 0);
+    toast(`Exported ${all.length} comment(s) to ${stem}_comments_summary.html`, 'success', 3200);
+  }
+
+  // SPLIT/EXTRACT, WORD/EXCEL/IMAGES EXPORT & IMAGES-TO-PDF
+  function initSplitAndConvertModals() {
+    const modeSel = document.getElementById('split-mode-select');
+    const rangeGrp = document.getElementById('split-range-group');
+    const everyGrp = document.getElementById('split-every-n-group');
+    modeSel?.addEventListener('change', () => {
+      const m = modeSel.value;
+      if (rangeGrp) rangeGrp.style.display = m === 'extract_range' ? 'flex' : 'none';
+      if (everyGrp) everyGrp.style.display = m === 'split_every_n' ? 'flex' : 'none';
+    });
+
+    document.getElementById('btn-run-split-extract')?.addEventListener('click', async () => {
+      if (!requireDoc()) return;
+      try {
+        const { base64 } = await getCurrentPdfBase64AndBuffer();
+        const data = await postJson('/api/split-extract', {
+          pdf_base64: base64,
+          mode: modeSel?.value || 'extract_range',
+          pageRange: document.getElementById('split-page-range')?.value || '1',
+          everyN: parseInt(document.getElementById('split-every-n')?.value || '2', 10) || 2,
+          filename: getDocFilename(),
+          password: getDocPassword()
+        });
+        downloadBase64File(data.fileBase64, data.filename, data.mimeType);
+        closeModal('modal-split-extract');
+        toast(`Downloaded ${data.filename}!`, 'success', 3200);
+      } catch (err) {
+        toast(`Split/Extract error: ${err.message}`, 'error', 4200);
+      }
+    });
+
+    document.getElementById('btn-convert-docx')?.addEventListener('click', async () => {
+      if (!requireDoc()) return;
+      toast('Converting PDF to Word (.docx)...', 'info', 3000);
+      try {
+        const { base64 } = await getCurrentPdfBase64AndBuffer();
+        const data = await postJson('/api/export-docx', { pdf_base64: base64, filename: getDocFilename(), password: getDocPassword() });
+        downloadBase64File(data.fileBase64, data.filename, data.mimeType);
+        toast(`Exported ${data.filename}!`, 'success', 3400);
+      } catch (err) {
+        toast(`Word export error: ${err.message}`, 'error', 4200);
+      }
+    });
+
+    document.getElementById('btn-convert-xlsx')?.addEventListener('click', async () => {
+      if (!requireDoc()) return;
+      toast('Extracting tables & text to Excel (.xlsx)...', 'info', 3000);
+      try {
+        const { base64 } = await getCurrentPdfBase64AndBuffer();
+        const data = await postJson('/api/export-xlsx', { pdf_base64: base64, filename: getDocFilename(), password: getDocPassword() });
+        downloadBase64File(data.fileBase64, data.filename, data.mimeType);
+        toast(`Exported ${data.filename} (${data.tablesFound} table(s), ${data.sheetsCreated} sheet(s))!`, 'success', 3600);
+      } catch (err) {
+        toast(`Excel export error: ${err.message}`, 'error', 4200);
+      }
+    });
+
+    document.getElementById('btn-run-export-images')?.addEventListener('click', async () => {
+      if (!requireDoc()) return;
+      toast('Rendering high-res page images...', 'info', 3000);
+      try {
+        const { base64 } = await getCurrentPdfBase64AndBuffer();
+        const data = await postJson('/api/export-images', {
+          pdf_base64: base64,
+          pageRange: document.getElementById('exp-img-range')?.value || 'all',
+          dpi: parseInt(document.getElementById('exp-img-dpi')?.value || '150', 10) || 150,
+          format: document.getElementById('exp-img-format')?.value || 'png',
+          filename: getDocFilename(),
+          password: getDocPassword()
+        });
+        downloadBase64File(data.fileBase64, data.filename, data.mimeType);
+        closeModal('modal-export-images');
+        toast(`Exported ${data.pageCount} page image(s) as ${data.filename}!`, 'success', 3400);
+      } catch (err) {
+        toast(`Image export error: ${err.message}`, 'error', 4200);
+      }
+    });
+
+    // images to PDF
+    const imgInput = document.getElementById('img2pdf-file-input');
+    const imgListEl = document.getElementById('img2pdf-file-list');
+    const destGroup = document.getElementById('img2pdf-dest-group');
+    const insertModeSel = document.getElementById('img2pdf-insert-mode');
+    const btnRunImg2Pdf = document.getElementById('btn-run-img2pdf');
+
+    const syncImg2PdfDestinationUI = () => {
+      const docOpen = hasOpenDoc();
+      if (destGroup) destGroup.style.display = docOpen ? 'flex' : 'none';
+      if (docOpen && insertModeSel) {
+        const pIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
+        const pm = window.engine && window.engine.pages ? window.engine.pages[pIdx] : null;
+        // auto-select Replace Selected Empty Page when active page is blank/empty, else
+        const isBlankish = !!(pm && (pm.isBlank || !pm.sourcePdfBytes || (pm.pageElement && !pm.pageElement.querySelector('.textLayer span') && (!pm.fabricCanvas || pm.fabricCanvas.getObjects().length === 0))));
+        const repOpt = insertModeSel.querySelector('option[value="replace_current"]');
+        if (repOpt) repOpt.textContent = isBlankish ? `Replace Selected Empty Page (Page ${pIdx + 1})` : `Replace Current Page (Page ${pIdx + 1})`;
+        const afterOpt = insertModeSel.querySelector('option[value="insert_after"]');
+        if (afterOpt) afterOpt.textContent = `Insert After Current Page (After Page ${pIdx + 1})`;
+        insertModeSel.value = isBlankish ? 'replace_current' : 'insert_after';
+      }
+      if (btnRunImg2Pdf) {
+        const modeVal = (docOpen && insertModeSel) ? insertModeSel.value : 'new';
+        btnRunImg2Pdf.textContent = modeVal === 'new' ? 'Create & Open PDF' : 'Insert Into Current PDF';
+      }
+    };
+
+    insertModeSel?.addEventListener('change', () => {
+      if (btnRunImg2Pdf) {
+        btnRunImg2Pdf.textContent = insertModeSel.value === 'new' ? 'Create & Open PDF' : 'Insert Into Current PDF';
+      }
+    });
+
+    // sync destination selector every time the Images-to-PDF modal opens
+    ['btn-convert-images-to-pdf', 'btn-file-images-to-pdf'].forEach(btnId => {
+      document.getElementById(btnId)?.addEventListener('click', () => {
+        setTimeout(syncImg2PdfDestinationUI, 10);
+      });
+    });
+
+    imgInput?.addEventListener('change', () => {
+      const files = Array.from(imgInput.files || []);
+      if (imgListEl) {
+        imgListEl.innerHTML = files.map((f, i) => `<div>${i + 1}. ${escapeHtml(f.name)} (${(f.size / 1024).toFixed(1)} KB)</div>`).join('');
+      }
+    });
+
+    const insertAsTextChk = document.getElementById('img2pdf-insert-as-text');
+    const runOcrChk = document.getElementById('img2pdf-run-ocr');
+    insertAsTextChk?.addEventListener('change', () => {
+      if (insertAsTextChk.checked && runOcrChk) runOcrChk.checked = true;
+    });
+
+    btnRunImg2Pdf?.addEventListener('click', async () => {
+      const files = Array.from(imgInput?.files || []);
+      if (!files.length) {
+        toast('Select one or more image files first.', 'warning', 2500);
+        return;
+      }
+      const docOpen = hasOpenDoc();
+      const insertMode = (docOpen && insertModeSel) ? insertModeSel.value : 'new';
+      const autoDeskew = document.getElementById('img2pdf-auto-deskew') ? !!document.getElementById('img2pdf-auto-deskew').checked : true;
+      const insertAsText = Boolean(insertAsTextChk && insertAsTextChk.checked);
+      const runOcr = insertAsText || (document.getElementById('img2pdf-run-ocr') ? !!document.getElementById('img2pdf-run-ocr').checked : true);
+      const ocrLang = document.getElementById('img2pdf-ocr-lang')?.value || 'eng';
+      const pIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
+
+      if (btnRunImg2Pdf) {
+        btnRunImg2Pdf.disabled = true;
+        btnRunImg2Pdf.textContent = insertAsText
+          ? 'Reconstructing Editable Text, Tables & Graphics...'
+          : (runOcr ? 'Deskewing & Running Smart OCR...' : 'Processing Images...');
+      }
+      try {
+        const images = await Promise.all(files.map(f => new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve({ filename: f.name, dataBase64: r.result });
+          r.onerror = reject;
+          r.readAsDataURL(f);
+        })));
+
+        const payload = {
+          images,
+          fitA4: !!document.getElementById('img2pdf-fit-a4')?.checked,
+          insertMode,
+          targetPageIndex: pIdx,
+          autoDeskew,
+          runOcr,
+          insertAsText,
+          language: ocrLang,
+          password: docOpen ? getDocPassword() : null
+        };
+
+        let prevBuffer = null;
+        if (docOpen && insertMode !== 'new') {
+          const cur = await getCurrentPdfBase64AndBuffer();
+          prevBuffer = cur.buffer;
+          payload.pdf_base64 = cur.base64;
+        }
+
+        const data = await postJson('/api/images-to-pdf', payload);
+        closeModal('modal-images-to-pdf');
+
+        const summaryInfo = data.summaryText || `${data.documentsDetected || files.length} doc(s), ${data.wordsRecognized || 0} words`;
+        const registerReconstructedTables = (basePageIdx) => {
+          if (!Array.isArray(data.reconstructedTables) || data.reconstructedTables.length === 0) return;
+          if (!window.engine || !Array.isArray(window.engine.pages)) return;
+          data.reconstructedTables.forEach((entry, idx) => {
+            const pTarget = basePageIdx + (Number(entry.pageOffset) || 0);
+            const pm = window.engine.pages[pTarget];
+            if (!pm || !entry.tableData) return;
+            if (!Array.isArray(pm.tables)) pm.tables = [];
+            const tId = `ocr_tbl_${Date.now()}_${idx}`;
+            pm.tables.push({
+              id: tId,
+              tableGroupId: tId,
+              rootRecordId: tId,
+              rootPageIndex: pTarget,
+              isContinuation: false,
+              spannedPages: [pTarget],
+              pageIndex: pTarget,
+              data: JSON.parse(JSON.stringify(entry.tableData))
+            });
+          });
+          if (window.InteractiveTableOverlay && typeof window.InteractiveTableOverlay.renderInsertedTableBoundaries === 'function') {
+            window.InteractiveTableOverlay.renderInsertedTableBoundaries();
+          }
+        };
+
+        if (data.mergedIntoExisting && prevBuffer) {
+          await applyMutatedPdf(
+            data.updatedPdfBase64 || data.pdfBase64,
+            prevBuffer,
+            `Inserted ${data.pagesInserted} scanned image page(s) (${summaryInfo})`
+          );
+          registerReconstructedTables(typeof data.insertedAtIndex === 'number' ? data.insertedAtIndex : 0);
+          if (typeof window.scrollToPage === 'function' && typeof data.insertedAtIndex === 'number') {
+            setTimeout(() => window.scrollToPage(data.insertedAtIndex), 150);
+          }
+          toast(`Added to current PDF (${summaryInfo}) — fully editable!`, 'success', 4800);
+        } else {
+          const u8 = base64ToUint8Array(data.pdfBase64);
+          if (typeof window.loadPDFFile === 'function') {
+            await window.loadPDFFile(u8.buffer.slice(0), data.filename || 'images_combined.pdf');
+          }
+          registerReconstructedTables(0);
+          toast(`Created ${data.pageCount}-page PDF (${summaryInfo})!`, 'success', 4500);
+        }
+        if (imgInput) imgInput.value = '';
+        if (imgListEl) imgListEl.innerHTML = '';
+      } catch (err) {
+        toast(`Images-to-PDF error: ${err.message}`, 'error', 4500);
+      } finally {
+        if (btnRunImg2Pdf) {
+          btnRunImg2Pdf.disabled = false;
+          syncImg2PdfDestinationUI();
+        }
+      }
+    });
+  }
+
+  // VISUAL PDF COMPARE (SIDE-BY-SIDE DIFF)
+  let compareResultData = null;
+  let activeChangeIdx = -1;
+
+  function initCompareModal() {
+    const fileInput = document.getElementById('compare-new-file-input');
+    const chooseBtn = document.getElementById('btn-compare-choose-new');
+    const prevBtn = document.getElementById('btn-compare-prev');
+    const nextBtn = document.getElementById('btn-compare-next');
+    const reportBtn = document.getElementById('btn-compare-export-report');
+    const oldPane = document.getElementById('compare-old-pages');
+    const newPane = document.getElementById('compare-new-pages');
+
+    // synchronized scrolling between Old & New panes
+    let syncingScroll = false;
+    let compareJumpLockUntil = 0;
+    const syncScroll = (src, dst) => {
+      if (syncingScroll || Date.now() < compareJumpLockUntil || !src || !dst) return;
+      syncingScroll = true;
+      dst.scrollTop = src.scrollTop;
+      requestAnimationFrame(() => { syncingScroll = false; });
+    };
+    oldPane?.addEventListener('scroll', () => syncScroll(oldPane, newPane));
+    newPane?.addEventListener('scroll', () => syncScroll(newPane, oldPane));
+
+    chooseBtn?.addEventListener('click', () => {
+      if (!requireDoc()) return;
+      if (fileInput) { fileInput.value = ''; fileInput.click(); }
+    });
+
+    fileInput?.addEventListener('change', async () => {
+      const f = fileInput.files && fileInput.files[0];
+      if (!f || !requireDoc()) return;
+      toast('Comparing documents word-by-word and visually...', 'info', 4000);
+      try {
+        const newBuf = await f.arrayBuffer();
+        const { base64: oldB64 } = await getCurrentPdfBase64AndBuffer();
+        const data = await postJson('/api/compare-pdfs', {
+          oldPdfBase64: oldB64,
+          newPdfBase64: arrayBufferToBase64(newBuf),
+          password: getDocPassword()
+        });
+        compareResultData = data;
+        activeChangeIdx = data.changes && data.changes.length ? 0 : -1;
+        renderCompareResults(data, f.name);
+        toast(`Comparison complete: ${data.totalChanges} difference(s) found.`, 'success', 3400);
+      } catch (err) {
+        toast(`Compare error: ${err.message}`, 'error', 4400);
+      }
+    });
+
+    const jumpToChange = (idx) => {
+      if (!compareResultData || !compareResultData.changes || !compareResultData.changes.length) return;
+      const total = compareResultData.changes.length;
+      activeChangeIdx = ((idx % total) + total) % total;
+      const ch = compareResultData.changes[activeChangeIdx];
+      document.querySelectorAll('.cf-compare-change-item').forEach((el, i) => {
+        el.classList.toggle('active', i === activeChangeIdx);
+      });
+      const counter = document.getElementById('compare-change-counter');
+      if (counter) counter.textContent = `${activeChangeIdx + 1} / ${total} changes`;
+
+      const pageMeta = (compareResultData.pages || []).find(p => p.pageIndex === ch.pageIndex);
+      const targetOld = document.getElementById(`cmp-old-page-${ch.pageIndex}`);
+      const targetNew = document.getElementById(`cmp-new-page-${ch.pageIndex}`);
+
+      // pause cross-pane sync briefly so both panes smoothly roll to their exact
+      compareJumpLockUntil = Date.now() + 650;
+      document.querySelectorAll('.cf-diff-active-focus').forEach(el => el.remove());
+
+      const scrollPaneToExactChange = (pane, pageWrap, changeRect, pdfW, pdfH) => {
+        if (!pane || !pageWrap) return;
+        const paneRect = pane.getBoundingClientRect();
+        const wrapRect = pageWrap.getBoundingClientRect();
+        const wrapOffsetInPane = (wrapRect.top - paneRect.top) + pane.scrollTop;
+        let focusOffsetY = 0;
+
+        if (Array.isArray(changeRect) && changeRect.length >= 4 && pdfH > 0) {
+          const img = pageWrap.querySelector('img');
+          const renH = (img && img.clientHeight > 10) ? img.clientHeight : pageWrap.clientHeight;
+          const fracY = Math.max(0, Math.min(1, changeRect[1] / pdfH));
+          focusOffsetY = Math.round(fracY * renH);
+
+          // highlight exact target change box visibly
+          const marker = document.createElement('div');
+          marker.className = 'cf-diff-active-focus';
+          marker.style.cssText = `position:absolute;pointer-events:none;z-index:12;border:2.5px solid #2563eb;border-radius:4px;box-shadow:0 0 0 4px rgba(37,99,235,0.28);background:rgba(37,99,235,0.10);left:${(changeRect[0] / Math.max(1, pdfW)) * 100}%;top:${(changeRect[1] / Math.max(1, pdfH)) * 100}%;width:${Math.max(2, ((changeRect[2] - changeRect[0]) / Math.max(1, pdfW)) * 100)}%;height:${Math.max(1.5, ((changeRect[3] - changeRect[1]) / Math.max(1, pdfH)) * 100)}%;`;
+          pageWrap.appendChild(marker);
+        }
+
+        const desiredTop = Math.max(0, Math.round(wrapOffsetInPane + focusOffsetY - Math.round(pane.clientHeight * 0.30)));
+        pane.scrollTo({ top: desiredTop, behavior: 'smooth' });
+      };
+
+      const oldH = pageMeta ? pageMeta.oldHeight : 842;
+      const oldW = pageMeta ? pageMeta.oldWidth : 595;
+      const newH = pageMeta ? pageMeta.newHeight : 842;
+      const newW = pageMeta ? pageMeta.newWidth : 595;
+      scrollPaneToExactChange(oldPane, targetOld, ch.oldRect || ch.newRect, oldW, oldH);
+      scrollPaneToExactChange(newPane, targetNew, ch.newRect || ch.oldRect, newW, newH);
+    };
+
+    prevBtn?.addEventListener('click', () => jumpToChange(activeChangeIdx - 1));
+    nextBtn?.addEventListener('click', () => jumpToChange(activeChangeIdx + 1));
+
+    reportBtn?.addEventListener('click', () => {
+      if (!compareResultData) return;
+      const rows = (compareResultData.changes || []).map(c => `
+        <tr><td>${c.id}</td><td>Page ${c.pageIndex + 1}</td><td><strong>${escapeHtml(c.kind.toUpperCase())}</strong></td>
+        <td style="color:#b91c1c;">${escapeHtml(c.oldText || '—')}</td>
+        <td style="color:#15803d;">${escapeHtml(c.newText || '—')}</td></tr>`).join('');
+      const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>PDF Comparison Report</title>
+        <style>body{font-family:Inter,Arial,sans-serif;background:#f8fafc;color:#0f172a;padding:24px;font-size:14px}
+        .card{max-width:1000px;margin:0 auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:24px}
+        table{width:100%;border-collapse:collapse;margin-top:14px}th,td{border:1px solid #e2e8f0;padding:8px 10px;text-align:left}
+        th{background:#f1f5f9}</style></head><body><div class="card">
+        <h2>PDF Comparison Summary Report</h2>
+        <p>Original: ${escapeHtml(getDocFilename())} (${compareResultData.oldPageCount} pages) &bull; Revised (${compareResultData.newPageCount} pages) &bull; Total Changes: ${compareResultData.totalChanges}</p>
+        <table><thead><tr><th>#</th><th>Page</th><th>Type</th><th>Removed / Old</th><th>Added / New</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="5">Documents are identical!</td></tr>'}</tbody></table></div></body></html>`;
+      downloadTextFile(html, 'pdf_comparison_report.html', 'text/html;charset=utf-8');
+      toast('Exported pdf_comparison_report.html!', 'success', 2800);
+    });
+
+    function renderCompareResults(data, newName) {
+      const listEl = document.getElementById('compare-changes-list');
+      const counter = document.getElementById('compare-change-counter');
+      if (!oldPane || !newPane || !listEl) return;
+
+      const hdrNew = document.querySelector('#compare-pane-new .cf-compare-pane-hdr');
+      if (hdrNew) hdrNew.textContent = `Revised Document (${newName})`;
+
+      const changes = data.changes || [];
+      if (counter) counter.textContent = `${changes.length} change${changes.length === 1 ? '' : 's'}`;
+      if (prevBtn) prevBtn.disabled = changes.length === 0;
+      if (nextBtn) nextBtn.disabled = changes.length === 0;
+      if (reportBtn) reportBtn.disabled = false;
+
+      oldPane.innerHTML = '';
+      newPane.innerHTML = '';
+      (data.pages || []).forEach(pg => {
+        const buildCard = (side) => {
+          const wrap = document.createElement('div');
+          wrap.className = 'cf-compare-page-wrap';
+          wrap.id = `cmp-${side}-page-${pg.pageIndex}`;
+          const imgSrc = side === 'old' ? pg.oldImage : pg.newImage;
+          const pw = side === 'old' ? pg.oldWidth : pg.newWidth;
+          const ph = side === 'old' ? pg.oldHeight : pg.newHeight;
+          if (!imgSrc) {
+            wrap.innerHTML = `<div style="padding:40px;text-align:center;color:#64748b;font-size:0.82rem;">No Page ${pg.pageIndex + 1} in ${side} document</div>`;
+            return wrap;
+          }
+          const im = document.createElement('img');
+          im.src = imgSrc;
+          im.alt = `Page ${pg.pageIndex + 1}`;
+          wrap.appendChild(im);
+
+          const addBoxes = (rects, cls) => {
+            (rects || []).forEach(r => {
+              const d = document.createElement('div');
+              d.className = `cf-diff-box ${cls}`;
+              d.style.left = `${(r[0] / Math.max(1, pw)) * 100}%`;
+              d.style.top = `${(r[1] / Math.max(1, ph)) * 100}%`;
+              d.style.width = `${((r[2] - r[0]) / Math.max(1, pw)) * 100}%`;
+              d.style.height = `${((r[3] - r[1]) / Math.max(1, ph)) * 100}%`;
+              wrap.appendChild(d);
+            });
+          };
+          if (side === 'old') addBoxes(pg.deletedRects, 'cf-diff-del');
+          else addBoxes(pg.addedRects, 'cf-diff-add');
+          addBoxes(pg.visualRects, 'cf-diff-vis');
+          return wrap;
+        };
+        oldPane.appendChild(buildCard('old'));
+        newPane.appendChild(buildCard('new'));
+      });
+
+      if (changes.length === 0) {
+        listEl.innerHTML = '<div class="cf-sidebar-empty" style="color:#15803d;border-color:#86efac;">Documents are identical (0 differences found).</div>';
+      } else {
+        listEl.innerHTML = '';
+        changes.forEach((ch, idx) => {
+          const item = document.createElement('div');
+          item.className = 'cf-compare-change-item' + (idx === 0 ? ' active' : '');
+          item.innerHTML = `
+            <div style="display:flex;justify-content:space-between;margin-bottom:3px;">
+              <strong>#${ch.id} &bull; ${escapeHtml(ch.kind.toUpperCase())}</strong>
+              <span style="color:#64748b;">P${ch.pageIndex + 1}</span>
+            </div>
+            ${ch.oldText ? `<div style="color:#b91c1c;text-decoration:line-through;">${escapeHtml(ch.oldText)}</div>` : ''}
+            ${ch.newText ? `<div style="color:#15803d;">${escapeHtml(ch.newText)}</div>` : ''}
+          `;
+          item.addEventListener('click', () => jumpToChange(idx));
+          listEl.appendChild(item);
+        });
+      }
+    }
+  }
+
+  // BOOKMARKS (TOC) EDITOR & CLICKABLE HYPERLINK TOOL
+  let bookmarksState = [];
+  let pendingLinkRect = null;
+
+  function renderBookmarksList() {
+    const listEl = document.getElementById('bookmarks-tree-list');
+    const badge = document.getElementById('sidebar-bookmarks-count');
+    if (badge) {
+      badge.textContent = String(bookmarksState.length);
+      badge.style.display = bookmarksState.length > 0 ? 'inline-block' : 'none';
+    }
+    if (!listEl) return;
+    if (!hasOpenDoc()) {
+      listEl.innerHTML = '<div class="cf-sidebar-empty">Open a PDF to view or create clickable Table of Contents bookmarks.</div>';
+      return;
+    }
+    if (bookmarksState.length === 0) {
+      listEl.innerHTML = '<div class="cf-sidebar-empty">No bookmarks yet. Click "+ Add" to bookmark the current page, then click "Save".</div>';
+      return;
+    }
+    listEl.innerHTML = '';
+    bookmarksState.forEach((bm, idx) => {
+      const row = document.createElement('div');
+      row.className = 'cf-bm-item';
+      row.style.marginLeft = `${Math.max(0, (bm.level - 1) * 12)}px`;
+
+      const title = document.createElement('span');
+      title.className = 'cf-bm-title';
+      title.textContent = bm.title;
+      title.title = `Jump to Page ${bm.page}`;
+      title.addEventListener('click', () => {
+        const pm = window.engine && window.engine.pages[bm.page - 1];
+        if (pm && pm.pageElement) {
+          pm.pageElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+
+      const pg = document.createElement('span');
+      pg.className = 'cf-bm-page';
+      pg.textContent = `P${bm.page}`;
+
+      const outBtn = document.createElement('button');
+      outBtn.type = 'button';
+      outBtn.className = 'cf-bm-act';
+      outBtn.title = 'Outdent';
+      outBtn.textContent = '◀';
+      outBtn.addEventListener('click', () => {
+        if (bm.level > 1) { bm.level--; renderBookmarksList(); }
+      });
+
+      const inBtn = document.createElement('button');
+      inBtn.type = 'button';
+      inBtn.className = 'cf-bm-act';
+      inBtn.title = 'Indent (Nest under previous)';
+      inBtn.textContent = '▶';
+      inBtn.addEventListener('click', () => {
+        if (idx > 0 && bm.level < 4) { bm.level++; renderBookmarksList(); }
+      });
+
+      const renBtn = document.createElement('button');
+      renBtn.type = 'button';
+      renBtn.className = 'cf-bm-act';
+      renBtn.title = 'Rename Bookmark';
+      renBtn.textContent = '✎';
+      renBtn.addEventListener('click', () => {
+        const editInp = document.createElement('input');
+        editInp.type = 'text';
+        editInp.className = 'cf-input';
+        editInp.value = bm.title;
+        editInp.style.height = '22px';
+        editInp.style.fontSize = '0.75rem';
+        editInp.style.padding = '1px 5px';
+        const commitRename = () => {
+          const val = editInp.value.trim();
+          if (val) bm.title = val;
+          renderBookmarksList();
+        };
+        editInp.addEventListener('blur', commitRename);
+        editInp.addEventListener('keydown', (ke) => {
+          if (ke.key === 'Enter') { ke.preventDefault(); commitRename(); }
+          if (ke.key === 'Escape') { renderBookmarksList(); }
+        });
+        row.replaceChild(editInp, title);
+        editInp.focus();
+        editInp.select();
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'cf-bm-act danger';
+      delBtn.title = 'Delete Bookmark';
+      delBtn.textContent = '×';
+      delBtn.addEventListener('click', () => {
+        bookmarksState.splice(idx, 1);
+        renderBookmarksList();
+      });
+
+      row.appendChild(title);
+      row.appendChild(pg);
+      row.appendChild(outBtn);
+      row.appendChild(inBtn);
+      row.appendChild(renBtn);
+      row.appendChild(delBtn);
+      listEl.appendChild(row);
+    });
+  }
+
+  async function loadBookmarksFromPdf() {
+    if (!hasOpenDoc()) { bookmarksState = []; renderBookmarksList(); return; }
+    try {
+      const { base64 } = await getCurrentPdfBase64AndBuffer();
+      const data = await postJson('/api/bookmarks/get', { pdf_base64: base64, password: getDocPassword() });
+      bookmarksState = data.bookmarks || [];
+      renderBookmarksList();
+    } catch (_) {
+      bookmarksState = [];
+      renderBookmarksList();
+    }
+  }
+
+  async function saveBookmarksToPdf() {
+    if (!requireDoc()) return;
+    try {
+      const { buffer, base64 } = await getCurrentPdfBase64AndBuffer();
+      const data = await postJson('/api/bookmarks/set', {
+        pdf_base64: base64,
+        bookmarks: bookmarksState,
+        password: getDocPassword()
+      });
+      await applyMutatedPdf(data.updatedPdfBase64, buffer, `Updated PDF Table of Contents (${data.bookmarkCount} bookmark(s))`);
+      toast(`Saved ${data.bookmarkCount} native bookmark(s) into PDF!`, 'success', 3000);
+    } catch (err) {
+      toast(`Bookmarks save error: ${err.message}`, 'error', 4000);
+    }
+  }
+
+  function teardownLinkDrawMode() {
+    document.querySelectorAll('.cf-link-overlay').forEach(el => el.remove());
+  }
+
+  // find the topmost linkable Fabric object under the centre of a drawn link
+  function attachLinkToObjectUnderRect(pending, info) {
+    try {
+      const pm = window.engine && window.engine.pages && window.engine.pages[pending.pageIndex];
+      const fc = pm && pm.fabricCanvas;
+      if (!fc || typeof fabric === 'undefined') return null;
+      const [x0, y0, x1, y1] = pending.rect;
+      const centre = new fabric.Point((x0 + x1) / 2, (y0 + y1) / 2);
+      const skip = (o) => o.isHighlightObject || o.isRedactionObject || o.isUnderlineObject || o.isStrikethroughObject ||
+        o.isCommentMarkup || o.isCommentPin || o.isCommentLine || o.excludeFromExport || o.isTableGuide;
+      const objs = fc.getObjects().slice().reverse();
+      const hit = objs.find(o => o && o.visible !== false && !skip(o) && typeof o.containsPoint === 'function' && o.containsPoint(centre, null, true));
+      if (!hit) return null;
+      const inv = fabric.util.invertTransform(hit.calcTransformMatrix());
+      const w = Math.max(1, hit.width || 1), h = Math.max(1, hit.height || 1);
+      const loc = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => fabric.util.transformPoint(new fabric.Point(x, y), inv));
+      const clamp = (v) => Math.max(0, Math.min(1, v));
+      const us = loc.map(p => clamp(p.x / w + 0.5)), vs = loc.map(p => clamp(p.y / h + 0.5));
+      hit.linkInfo = {
+        type: info.type, target: info.target, drawUnderline: !!info.drawUnderline,
+        relRect: [Math.min(...us), Math.min(...vs), Math.max(...us), Math.max(...vs)]
+      };
+      hit.hoverCursor = 'pointer';
+      // draw live rotated-aware hyperlink underline/outline on canvas so rotating an
+      if (!fc._linkIndicatorRenderBound) {
+        fc._linkIndicatorRenderBound = true;
+        fc.on('after:render', () => {
+          const ctx2 = fc.getContext();
+          if (!ctx2) return;
+          const vpt = fc.viewportTransform || [1, 0, 0, 1, 0, 0];
+          const linked = fc.getObjects().filter(o => o && o.visible !== false && o.linkInfo && o.linkInfo.drawUnderline);
+          if (!linked.length) return;
+          ctx2.save();
+          ctx2.transform(vpt[0], vpt[1], vpt[2], vpt[3], vpt[4], vpt[5]);
+          ctx2.strokeStyle = '#0369a1';
+          ctx2.lineWidth = 1.6;
+          ctx2.setLineDash([4, 2]);
+          linked.forEach(o => {
+            const rr = Array.isArray(o.linkInfo.relRect) && o.linkInfo.relRect.length === 4 ? o.linkInfo.relRect : [0, 0, 1, 1];
+            const ow = o.width || 0, oh = o.height || 0;
+            const mtx = o.calcTransformMatrix();
+            const corners = [[rr[0], rr[1]], [rr[2], rr[1]], [rr[2], rr[3]], [rr[0], rr[3]]].map(([u, v]) =>
+              fabric.util.transformPoint(new fabric.Point((u - 0.5) * ow, (v - 0.5) * oh), mtx));
+            ctx2.beginPath();
+            ctx2.moveTo(corners[0].x, corners[0].y);
+            ctx2.lineTo(corners[1].x, corners[1].y);
+            ctx2.lineTo(corners[2].x, corners[2].y);
+            ctx2.lineTo(corners[3].x, corners[3].y);
+            ctx2.closePath();
+            ctx2.stroke();
+          });
+          ctx2.restore();
+        });
+      }
+      fc.requestRenderAll();
+      if (typeof window.hasUnsavedChanges !== 'undefined') window.hasUnsavedChanges = true;
+      return hit;
+    } catch (e) {
+      console.warn('attachLinkToObjectUnderRect', e);
+      return null;
+    }
+  }
+
+  // follow a link stored on a Fabric object (Ctrl/Cmd+Click test)
+  function followObjectLinkAt(e, wrap, pIdx) {
+    const pm = window.engine && window.engine.pages && window.engine.pages[pIdx];
+    const fc = pm && pm.fabricCanvas;
+    if (!fc || typeof fabric === 'undefined') return false;
+    const ptr = fc.getPointer(e);
+    const pt = new fabric.Point(ptr.x, ptr.y);
+    const objs = fc.getObjects().slice().reverse();
+    const hit = objs.find(o => o && o.linkInfo && o.containsPoint(pt, null, true));
+    if (!hit) return false;
+    const li = hit.linkInfo;
+    if (li.type === 'goto') {
+      const idx = Math.max(0, Math.min(window.engine.pages.length - 1, (parseInt(li.target, 10) || 1) - 1));
+      const tp = window.engine.pages[idx];
+      if (tp && tp.pageElement) tp.pageElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      toast(`Jumped to Page ${idx + 1}`, 'success', 1800);
+    } else {
+      window.open(li.target, '_blank', 'noopener,noreferrer');
+      toast(`Opened link: ${li.target}`, 'info', 2000);
+    }
+    return true;
+  }
+
+  async function startAddLinkMode() {
+    if (!requireDoc()) return;
+    // if an interactive table is currently open, commit it first so any table cell
+    if (window.InteractiveTableOverlay && window.InteractiveTableOverlay.activeTable && typeof window.InteractiveTableOverlay.commitActiveTable === 'function') {
+      try { await window.InteractiveTableOverlay.commitActiveTable(); } catch (_) {}
+    }
+    teardownLinkDrawMode();
+    const pages = window.engine.pages || [];
+    pages.forEach((pm, pIdx) => {
+      if (!pm || !pm.pageElement) return;
+      const ov = document.createElement('div');
+      ov.className = 'cf-link-overlay';
+      const box = document.createElement('div');
+      box.className = 'cf-link-box';
+      box.style.display = 'none';
+      ov.appendChild(box);
+      pm.pageElement.appendChild(ov);
+
+      let sx = 0, sy = 0, down = false;
+      ov.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const r = ov.getBoundingClientRect();
+        sx = e.clientX - r.left;
+        sy = e.clientY - r.top;
+        down = true;
+        box.style.display = 'block';
+        box.style.left = `${sx}px`;
+        box.style.top = `${sy}px`;
+        box.style.width = '2px';
+        box.style.height = '2px';
+      });
+      ov.addEventListener('mousemove', (e) => {
+        if (!down) return;
+        const r = ov.getBoundingClientRect();
+        const cx = Math.max(0, Math.min(r.width, e.clientX - r.left));
+        const cy = Math.max(0, Math.min(r.height, e.clientY - r.top));
+        box.style.left = `${Math.min(sx, cx)}px`;
+        box.style.top = `${Math.min(sy, cy)}px`;
+        box.style.width = `${Math.max(4, Math.abs(cx - sx))}px`;
+        box.style.height = `${Math.max(4, Math.abs(cy - sy))}px`;
+      });
+      ov.addEventListener('mouseup', (e) => {
+        if (!down) return;
+        down = false;
+        const r = ov.getBoundingClientRect();
+        const cx = Math.max(0, Math.min(r.width, e.clientX - r.left));
+        const cy = Math.max(0, Math.min(r.height, e.clientY - r.top));
+        const x0 = Math.min(sx, cx), y0 = Math.min(sy, cy);
+        const x1 = Math.max(sx, cx), y1 = Math.max(sy, cy);
+        if (x1 - x0 < 8 || y1 - y0 < 6) {
+          toast('Drag a slightly larger rectangle for the clickable link area.', 'info', 2400);
+          return;
+        }
+        const scaleX = (pm.width || 595) / Math.max(1, r.width);
+        const scaleY = (pm.height || 842) / Math.max(1, r.height);
+        pendingLinkRect = {
+          pageIndex: pIdx,
+          rect: [x0 * scaleX, y0 * scaleY, x1 * scaleX, y1 * scaleY]
+        };
+        teardownLinkDrawMode();
+        if (activeContextMode === 'link') hideContextBar();
+        const pgIn = document.getElementById('link-page-input');
+        if (pgIn) pgIn.max = String(pages.length);
+        openModal('modal-add-link');
+      });
+    });
+
+    showContextBar(
+      'link',
+      'Add Link',
+      'Click and drag a box over any text or image to attach a clickable URL or Page Jump.',
+      'cfb-blue',
+      [{ label: 'Cancel Link Tool', onClick: () => hideContextBar() }]
+    );
+  }
+
+  function initLinksModal() {
+    const typeSel = document.getElementById('link-type-select');
+    const uriGrp = document.getElementById('link-uri-group');
+    const gotoGrp = document.getElementById('link-goto-group');
+    typeSel?.addEventListener('change', () => {
+      const isGoto = typeSel.value === 'goto';
+      if (uriGrp) uriGrp.style.display = isGoto ? 'none' : 'flex';
+      if (gotoGrp) gotoGrp.style.display = isGoto ? 'flex' : 'none';
+    });
+
+    document.getElementById('btn-confirm-add-link')?.addEventListener('click', async () => {
+      if (!requireDoc() || !pendingLinkRect) return;
+      const linkType = typeSel?.value || 'uri';
+      const target = linkType === 'goto'
+        ? parseInt(document.getElementById('link-page-input')?.value || '1', 10)
+        : (document.getElementById('link-uri-input')?.value || '').trim();
+      if (!target) {
+        toast('Please enter a link URL or target page number.', 'warning', 2500);
+        return;
+      }
+      try {
+        // attach the link to the object under the drawn box so the
+        const attachedObj = attachLinkToObjectUnderRect(pendingLinkRect, { type: linkType, target, drawUnderline: !!document.getElementById('link-draw-underline')?.checked });
+        if (attachedObj) {
+          const linkPageNo = (pendingLinkRect.pageIndex || 0) + 1;
+          pendingLinkRect = null;
+          closeModal('modal-add-link');
+          toast('Link attached to the object - it follows the object when moved or rotated. Ctrl+Click to test.', 'success', 3600);
+          try { auditAction('HYPERLINK_ADD', `Attached ${linkType === 'goto' ? 'page-jump' : 'URL'} link (${target}) to ${attachedObj.type || 'object'} on Page ${linkPageNo}`, linkPageNo - 1); } catch (_) {}
+          return;
+        }
+        const { buffer, base64 } = await getCurrentPdfBase64AndBuffer();
+        const data = await postJson('/api/links/add', {
+          pdf_base64: base64,
+          pageIndex: pendingLinkRect.pageIndex,
+          rect: pendingLinkRect.rect,
+          linkType,
+          target,
+          drawUnderline: !!document.getElementById('link-draw-underline')?.checked,
+          password: getDocPassword()
+        });
+        await applyMutatedPdf(data.updatedPdfBase64, buffer, `Inserted ${linkType === 'goto' ? 'Page Jump' : 'Hyperlink'} on Page ${pendingLinkRect.pageIndex + 1}`);
+        pendingLinkRect = null;
+        closeModal('modal-add-link');
+        toast('Clickable PDF hyperlink saved!', 'success', 3000);
+      } catch (err) {
+        toast(`Link error: ${err.message}`, 'error', 4000);
+      }
+    });
+  }
+
+  // ONE-CLICK FLATTEN PDF & PRIVACY METADATA SANITIZER
+  async function openFlattenSanitizeModal() {
+    if (!requireDoc()) return;
+    openModal('modal-flatten-sanitize');
+    const det = document.getElementById('sanitize-meta-details');
+    if (det) det.textContent = 'Auditing document privacy metadata, forms, comments & hidden streams...';
+    try {
+      const { base64 } = await getCurrentPdfBase64AndBuffer();
+      const info = await postJson('/api/inspect-metadata', { pdf_base64: base64, password: getDocPassword() });
+      const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = String(val); };
+      setTxt('audit-meta-count', info.metadataFieldCount + (info.hasXmpMetadata ? '+XMP' : ''));
+      setTxt('audit-annot-count', info.annotationCount);
+      setTxt('audit-form-count', info.formFieldCount);
+      setTxt('audit-attach-count', `${info.attachmentCount} / ${info.javascriptSignals}`);
+
+      if (det) {
+        const pairs = Object.entries(info.metadata || {});
+        if (pairs.length === 0 && !info.hasXmpMetadata) {
+          det.innerHTML = '<span style="color:#15803d;font-weight:600;">No exposed author/creator metadata detected.</span>';
+        } else {
+          det.innerHTML = pairs.map(([k, v]) => `<div><strong>${escapeHtml(k)}:</strong> ${escapeHtml(String(v).slice(0, 120))}</div>`).join('') +
+            (info.hasXmpMetadata ? '<div><strong>XMP XML:</strong> Embedded XMP metadata stream present</div>' : '');
+        }
+      }
+    } catch (err) {
+      if (det) det.textContent = `Audit failed: ${err.message}`;
+    }
+  }
+
+  function initFlattenSanitizeModal() {
+    document.getElementById('btn-run-flatten-sanitize')?.addEventListener('click', async () => {
+      if (!requireDoc()) return;
+      toast('Flattening layers & sanitizing privacy metadata...', 'info', 3000);
+      try {
+        const { buffer, base64 } = await getCurrentPdfBase64AndBuffer();
+        const opts = {
+          flattenAnnotations: !!document.getElementById('san-flatten-annots')?.checked,
+          flattenForms: !!document.getElementById('san-flatten-forms')?.checked,
+          stripMetadata: !!document.getElementById('san-strip-meta')?.checked,
+          stripAttachments: !!document.getElementById('san-strip-attach')?.checked,
+          stripJavaScript: !!document.getElementById('san-strip-js')?.checked
+        };
+        const data = await postJson('/api/flatten-sanitize', {
+          pdf_base64: base64,
+          options: opts,
+          password: getDocPassword()
+        });
+        clearAcroFormOverlays();
+        if (activeContextMode === 'forms') hideContextBar();
+        await applyMutatedPdf(data.updatedPdfBase64, buffer, 'Flattened PDF & Sanitized Privacy Metadata');
+        closeModal('modal-flatten-sanitize');
+        toast(`Sanitized cleanly! ${(data.summary || []).join(' • ')}`, 'success', 4200);
+      } catch (err) {
+        toast(`Sanitize error: ${err.message}`, 'error', 4200);
+      }
+    });
+  }
+
+  // FIND & REPLACE (Ctrl+F), PRO READING MODES & BATCH STUDIO
+  let searchHits = []; // [{ pageIndex, el, spanEl, occurrenceOnPage }]
+  let activeHitIdx = -1;
+
+  function clearSearchHighlights() {
+    document.querySelectorAll('.cf-search-hit').forEach(el => el.remove());
+    searchHits = [];
+    activeHitIdx = -1;
+    const cnt = document.getElementById('fr-counter');
+    if (cnt) cnt.textContent = '0 / 0';
+  }
+
+  function runDocumentFind() {
+    clearSearchHighlights();
+    const q = (document.getElementById('fr-find-input')?.value || '').trim();
+    if (!q || !hasOpenDoc()) return;
+    const matchCase = !!document.getElementById('fr-match-case')?.checked;
+    const needle = matchCase ? q : q.toLowerCase();
+
+    (window.engine.pages || []).forEach((pm, pIdx) => {
+      if (!pm || !pm.pageElement) return;
+      const textLayer = pm.pageElement.querySelector('.textLayer');
+      if (!textLayer) return;
+      const pageRect = pm.pageElement.getBoundingClientRect();
+      let occOnPage = 0;
+
+      textLayer.querySelectorAll('span').forEach(span => {
+        const raw = span.textContent || '';
+        const hay = matchCase ? raw : raw.toLowerCase();
+        if (!hay || !hay.includes(needle)) return;
+
+        let pos = hay.indexOf(needle);
+        while (pos !== -1) {
+          let rect = null;
+          try {
+            const node = span.firstChild;
+            if (node && node.nodeType === 3) {
+              const range = document.createRange();
+              range.setStart(node, pos);
+              range.setEnd(node, Math.min(raw.length, pos + q.length));
+              rect = range.getBoundingClientRect();
+            }
+          } catch (_) {}
+          if (!rect || rect.width < 2) rect = span.getBoundingClientRect();
+          if (rect && rect.width > 1 && rect.height > 1) {
+            const hl = document.createElement('div');
+            hl.className = 'cf-search-hit';
+            hl.style.left = `${rect.left - pageRect.left}px`;
+            hl.style.top = `${rect.top - pageRect.top}px`;
+            hl.style.width = `${rect.width}px`;
+            hl.style.height = `${rect.height}px`;
+            pm.pageElement.appendChild(hl);
+            searchHits.push({ pageIndex: pIdx, el: hl, occurrenceOnPage: occOnPage });
+            occOnPage++;
+          }
+          pos = hay.indexOf(needle, pos + needle.length);
+        }
+      });
+    });
+
+    if (searchHits.length > 0) {
+      focusSearchHit(0);
+    } else {
+      const cnt = document.getElementById('fr-counter');
+      if (cnt) cnt.textContent = '0 / 0';
+    }
+  }
+
+  function focusSearchHit(idx) {
+    if (!searchHits.length) return;
+    activeHitIdx = ((idx % searchHits.length) + searchHits.length) % searchHits.length;
+    searchHits.forEach((h, i) => h.el.classList.toggle('active', i === activeHitIdx));
+    const hit = searchHits[activeHitIdx];
+    hit.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const cnt = document.getElementById('fr-counter');
+    if (cnt) cnt.textContent = `${activeHitIdx + 1} / ${searchHits.length}`;
+  }
+
+  function openFindReplaceBar() {
+    if (!requireDoc()) return;
+    const bar = document.getElementById('find-replace-bar');
+    const inp = document.getElementById('fr-find-input');
+    if (bar) bar.style.display = 'flex';
+    if (inp) { inp.focus(); inp.select(); }
+    if (inp && inp.value.trim()) runDocumentFind();
+  }
+
+  function closeFindReplaceBar() {
+    const bar = document.getElementById('find-replace-bar');
+    if (bar) bar.style.display = 'none';
+    clearSearchHighlights();
+  }
+
+  async function runNativeSearchReplace(replaceAll = false) {
+    if (!requireDoc()) return;
+    const findText = document.getElementById('fr-find-input')?.value || '';
+    const replaceText = document.getElementById('fr-replace-input')?.value || '';
+    const matchCase = !!document.getElementById('fr-match-case')?.checked;
+    if (!findText) {
+      toast('Enter text to find first.', 'warning', 2200);
+      return;
+    }
+    try {
+      const { buffer, base64 } = await getCurrentPdfBase64AndBuffer();
+      const payload = {
+        pdf_base64: base64,
+        findText,
+        replaceText,
+        matchCase,
+        password: getDocPassword()
+      };
+      if (!replaceAll && activeHitIdx >= 0 && searchHits[activeHitIdx]) {
+        payload.targetPage = searchHits[activeHitIdx].pageIndex;
+        payload.targetOccurrence = searchHits[activeHitIdx].occurrenceOnPage;
+      }
+      const data = await postJson('/api/search-replace-pdf', payload);
+      if (data.replacementsCount > 0) {
+        await applyMutatedPdf(data.updatedPdfBase64, buffer, `Replaced "${findText}" -> "${replaceText}" (${data.replacementsCount}x)`);
+        toast(`Replaced ${data.replacementsCount} match(es)!`, 'success', 2800);
+        setTimeout(() => runDocumentFind(), 120);
+      } else {
+        toast(`No native PDF matches found for "${findText}".`, 'info', 2600);
+      }
+    } catch (err) {
+      toast(`Replace error: ${err.message}`, 'error', 4000);
+    }
+  }
+
+  function initFindReplaceAndViewModes() {
+    document.getElementById('btn-quick-find')?.addEventListener('click', openFindReplaceBar);
+    document.getElementById('btn-menu-find-replace')?.addEventListener('click', openFindReplaceBar);
+    document.getElementById('fr-close-btn')?.addEventListener('click', closeFindReplaceBar);
+    document.getElementById('fr-find-input')?.addEventListener('input', runDocumentFind);
+    document.getElementById('fr-match-case')?.addEventListener('change', runDocumentFind);
+    document.getElementById('fr-prev-btn')?.addEventListener('click', () => focusSearchHit(activeHitIdx - 1));
+    document.getElementById('fr-next-btn')?.addEventListener('click', () => focusSearchHit(activeHitIdx + 1));
+    document.getElementById('fr-find-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        focusSearchHit(e.shiftKey ? activeHitIdx - 1 : activeHitIdx + 1);
+      } else if (e.key === 'Escape') {
+        closeFindReplaceBar();
+      }
+    });
+    document.getElementById('fr-replace-one-btn')?.addEventListener('click', () => runNativeSearchReplace(false));
+    document.getElementById('fr-replace-all-btn')?.addEventListener('click', () => runNativeSearchReplace(true));
+
+    // ctrl+F global shortcut
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
+        if (hasOpenDoc()) {
+          e.preventDefault();
+          openFindReplaceBar();
+        }
+      } else if (e.key === 'Escape') {
+        const bar = document.getElementById('find-replace-bar');
+        if (bar && bar.style.display !== 'none') closeFindReplaceBar();
+        if (activeContextMode === 'crop' || activeContextMode === 'link') hideContextBar();
+      }
+    });
+
+    // pro Reading Modes (View dropdown)
+    const btnSingle = document.getElementById('btn-view-single');
+    const btnTwo = document.getElementById('btn-view-two-page');
+    const btnComfort = document.getElementById('btn-view-comfort');
+
+    // fit both pages of the book spread inside the available viewport
+    let preSpreadZoomPct = null;
+    const fitSpreadZoom = () => {
+      try {
+        const vp = document.getElementById('viewport');
+        const pm = window.engine && window.engine.pages && window.engine.pages[0];
+        if (!vp || !pm || typeof window._setZoomLevel !== 'function') return;
+        const sidePad = window.innerWidth < 768 ? 16 : 56;
+        const gap = 20;
+        const availW = Math.max(240, vp.clientWidth - sidePad - gap);
+        const pageW = pm.width || 595.28;
+        const z = Math.max(0.25, Math.min(2.0, Math.floor((availW / (2 * pageW)) * 100) / 100));
+        window._setZoomLevel(z);
+        vp.scrollLeft = 0;
+      } catch (e) { console.warn('fitSpreadZoom', e); }
+    };
+    window.addEventListener('resize', () => {
+      if (document.body.classList.contains('view-two-page')) {
+        clearTimeout(window.__spreadFitT);
+        window.__spreadFitT = setTimeout(fitSpreadZoom, 180);
+      }
+    });
+
+    btnSingle?.addEventListener('click', () => {
+      const wasSpread = document.body.classList.contains('view-two-page');
+      document.body.classList.remove('view-two-page');
+      if (wasSpread && preSpreadZoomPct && typeof window._setZoomLevel === 'function') {
+        window._setZoomLevel(preSpreadZoomPct / 100);
+        preSpreadZoomPct = null;
+      }
+      btnSingle.classList.add('active');
+      btnTwo?.classList.remove('active');
+      auditAction('VIEW_MODE_CHANGE', 'Switched layout to Single Page Scroll', 0);
+      toast('Switched to Single Page Scroll view', 'info', 1800);
+    });
+    btnTwo?.addEventListener('click', () => {
+      if (!hasOpenDoc()) { toast('Open a PDF first', 'warning', 2000); return; }
+      if (!document.body.classList.contains('view-two-page')) {
+        const zi = document.getElementById('zoom-input');
+        const pct = zi ? parseFloat(String(zi.value).replace('%', '')) : NaN;
+        preSpreadZoomPct = isFinite(pct) && pct > 0 ? pct : 100;
+      }
+      document.body.classList.add('view-two-page');
+      setTimeout(fitSpreadZoom, 60);
+      btnTwo.classList.add('active');
+      btnSingle?.classList.remove('active');
+      auditAction('VIEW_MODE_CHANGE', 'Switched layout to Two-Page Book Spread', 0);
+      toast('Switched to Two-Page Book Spread view', 'info', 1800);
+    });
+    btnComfort?.addEventListener('click', () => {
+      const on = document.body.classList.toggle('view-comfort-mode');
+      btnComfort.classList.toggle('active', on);
+      auditAction('VIEW_MODE_CHANGE', on ? 'Enabled Eye-Comfort Dark Reading mode' : 'Restored Standard Light Reading mode', 0);
+      toast(on ? 'Eye-Comfort Dark Reading mode enabled' : 'Standard Light Reading mode restored', 'info', 1800);
+    });
+  }
+
+  function initBatchStudioModal() {
+    const fileIn = document.getElementById('batch-files-input');
+    const sumEl = document.getElementById('batch-files-summary');
+    const opSel = document.getElementById('batch-operation');
+    const extraWrap = document.getElementById('batch-extra-wrap');
+    const extraLbl = document.getElementById('batch-extra-label');
+    const extraIn = document.getElementById('batch-extra-input');
+
+    opSel?.addEventListener('change', () => {
+      const op = opSel.value;
+      if (op === 'compress') {
+        if (extraWrap) extraWrap.style.display = 'flex';
+        if (extraLbl) extraLbl.textContent = 'Compression Quality';
+        if (extraIn) extraIn.value = 'medium';
+      } else if (op === 'watermark') {
+        if (extraWrap) extraWrap.style.display = 'flex';
+        if (extraLbl) extraLbl.textContent = 'Watermark Text';
+        if (extraIn) extraIn.value = 'CONFIDENTIAL';
+      } else if (op === 'headers') {
+        if (extraWrap) extraWrap.style.display = 'flex';
+        if (extraLbl) extraLbl.textContent = 'Footer Pattern';
+        if (extraIn) extraIn.value = 'Page {page} of {total}';
+      } else {
+        if (extraWrap) extraWrap.style.display = 'none';
+      }
+    });
+
+    fileIn?.addEventListener('change', () => {
+      const files = Array.from(fileIn.files || []);
+      if (sumEl) {
+        sumEl.innerHTML = files.map((f, i) => `<div>${i + 1}. ${escapeHtml(f.name)} (${(f.size / 1024).toFixed(1)} KB)</div>`).join('');
+      }
+    });
+
+    document.getElementById('btn-run-batch-studio')?.addEventListener('click', async () => {
+      const files = Array.from(fileIn?.files || []);
+      if (!files.length) {
+        toast('Select one or more PDF files first.', 'warning', 2600);
+        return;
+      }
+      const btn = document.getElementById('btn-run-batch-studio');
+      if (btn) { btn.disabled = true; btn.textContent = 'Processing Batch...'; }
+      toast(`Running batch operation across ${files.length} PDF(s)...`, 'info', 4000);
+      try {
+        const payloadFiles = await Promise.all(files.map(async f => ({
+          filename: f.name,
+          pdfBase64: arrayBufferToBase64(await f.arrayBuffer())
+        })));
+        const op = opSel?.value || 'compress';
+        const val = extraIn?.value || '';
+        const options = op === 'watermark'
+          ? { text: val || 'CONFIDENTIAL' }
+          : (op === 'headers' ? { bottomCenter: val || 'Page {page} of {total}' }
+            : (op === 'compress' ? { quality: val || 'medium' } : { stripMetadata: true, flattenAnnotations: true, flattenForms: true }));
+
+        const data = await postJson('/api/batch-process', { files: payloadFiles, operation: op, options });
+        const box = document.getElementById('batch-results-box');
+        if (box) {
+          box.innerHTML = (data.results || []).map(r =>
+            `<div><strong>${escapeHtml(r.filename)}</strong>: <span style="color:${r.success ? '#15803d' : '#dc2626'}">${escapeHtml(r.message)}</span></div>`
+          ).join('');
+          box.style.display = 'flex';
+        }
+        downloadBase64File(data.zipBase64, data.zipFilename, 'application/zip');
+        toast(`Batch complete! Downloaded ${data.zipFilename}`, 'success', 4000);
+      } catch (err) {
+        toast(`Batch error: ${err.message}`, 'error', 4400);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Process All & Download ZIP'; }
+      }
+    });
+  }
+
+  // ENHANCE QUALITY SUITE (ERRORS, FONT SMOOTHING, IMAGES, UNIFORMITY)
+  let enhancePassCount = 0;
+
+  function _resolveDocFontStackForUniformity(rawFont, cleanFont) {
+    const targetLow = String(cleanFont || rawFont || 'Helvetica').toLowerCase().trim();
+    const docGroup = document.getElementById('optgroup-document-fonts');
+    if (docGroup) {
+      const opts = Array.from(docGroup.querySelectorAll('option'));
+      const hit = opts.find(o => {
+        const ov = (o.value || '').toLowerCase();
+        const ot = (o.textContent || '').toLowerCase();
+        return targetLow && (ov.includes(targetLow) || ot.includes(targetLow));
+      });
+      if (hit) return hit.value;
+    }
+    const sel = document.getElementById('tool-font-family');
+    if (sel) {
+      const hit = Array.from(sel.options).find(o =>
+        targetLow && ((o.value || '').toLowerCase().includes(targetLow) || (o.textContent || '').toLowerCase().includes(targetLow))
+      );
+      if (hit) return hit.value;
+    }
+    if (targetLow.includes('times') || targetLow.includes('serif') || targetLow.includes('georgia') || targetLow.includes('cambria')) {
+      return `'${cleanFont || 'Times New Roman'}', 'Times New Roman', Times, serif`;
+    }
+    if (targetLow.includes('courier') || targetLow.includes('mono') || targetLow.includes('consolas')) {
+      return `'${cleanFont || 'Courier New'}', 'Courier New', Courier, monospace`;
+    }
+    return cleanFont ? `'${cleanFont}', Helvetica, Arial, sans-serif` : 'Helvetica, Arial, sans-serif';
+  }
+
+  function _captureUniformityObjectSnapshot(obj, pageIndex) {
+    if (!obj) return null;
+    if (obj.type === 'textbox' || obj.type === 'i-text' || obj.type === 'text') {
+      return {
+        kind: 'text',
+        pageIndex,
+        obj,
+        fontFamily: obj.fontFamily,
+        fontSize: obj.fontSize,
+        fontWeight: obj.fontWeight,
+        fontStyle: obj.fontStyle,
+        fill: obj.fill,
+        charSpacing: obj.charSpacing || 0,
+        lineHeight: obj.lineHeight || 1.16,
+        styles: JSON.parse(JSON.stringify(obj.styles || {}))
+      };
+    }
+    if (obj.type === 'rect') {
+      return {
+        kind: 'rect',
+        pageIndex,
+        obj,
+        stroke: obj.stroke,
+        strokeWidth: obj.strokeWidth,
+        rx: obj.rx || 0,
+        ry: obj.ry || 0
+      };
+    }
+    if (obj.type === 'image') {
+      let src = null;
+      try { src = typeof obj.getSrc === 'function' ? obj.getSrc() : (obj._element && obj._element.src); } catch (_) {}
+      return { kind: 'image', pageIndex, obj, src };
+    }
+    return null;
+  }
+
+  async function restoreUniformitySnapshots(snaps) {
+    if (!Array.isArray(snaps) || snaps.length === 0) return;
+    const touchedCanvases = new Set();
+    for (const sn of snaps) {
+      if (!sn || !sn.obj) continue;
+      const obj = sn.obj;
+      const fc = obj.canvas || (window.engine && window.engine.pages && window.engine.pages[sn.pageIndex] && window.engine.pages[sn.pageIndex].fabricCanvas);
+      if (sn.kind === 'text') {
+        obj.set({
+          fontFamily: sn.fontFamily,
+          fontSize: sn.fontSize,
+          fontWeight: sn.fontWeight,
+          fontStyle: sn.fontStyle,
+          fill: sn.fill,
+          charSpacing: sn.charSpacing || 0,
+          lineHeight: sn.lineHeight || 1.16
+        });
+        obj.styles = JSON.parse(JSON.stringify(sn.styles || {}));
+        obj.dirty = true;
+        if (typeof obj.initDimensions === 'function') obj.initDimensions();
+        obj.setCoords();
+        if (fc) touchedCanvases.add(fc);
+      } else if (sn.kind === 'rect') {
+        obj.set({ stroke: sn.stroke, strokeWidth: sn.strokeWidth, rx: sn.rx || 0, ry: sn.ry || 0 });
+        obj.dirty = true;
+        obj.setCoords();
+        if (fc) touchedCanvases.add(fc);
+      } else if (sn.kind === 'image' && sn.src && typeof obj.setSrc === 'function') {
+        await new Promise((resolve) => {
+          obj.setSrc(sn.src, () => {
+            obj.dirty = true;
+            obj.setCoords();
+            if (fc) touchedCanvases.add(fc);
+            resolve();
+          });
+        });
+      }
+    }
+    touchedCanvases.forEach(fc => { try { fc.renderAll(); } catch (_) {} });
+  }
+
+  async function _harmonizeInsertedImageToPageTone(imgObj, pageBgRgb) {
+    const el = imgObj && imgObj._element;
+    if (!el || !el.width || !el.height || typeof imgObj.setSrc !== 'function') return false;
+    try {
+      const c = document.createElement('canvas');
+      c.width = el.naturalWidth || el.width;
+      c.height = el.naturalHeight || el.height;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return false;
+      ctx.drawImage(el, 0, 0, c.width, c.height);
+      const idata = ctx.getImageData(0, 0, c.width, c.height);
+      const d = idata.data;
+      const [tr, tg, tb] = Array.isArray(pageBgRgb) && pageBgRgb.length === 3 ? pageBgRgb : [255, 255, 255];
+      // gently white-balance near-white background pixels toward page tone + subtle
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] < 20) continue;
+        const luma = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        if (luma >= 218) {
+          d[i] = Math.round(d[i] * 0.35 + tr * 0.65);
+          d[i + 1] = Math.round(d[i + 1] * 0.35 + tg * 0.65);
+          d[i + 2] = Math.round(d[i + 2] * 0.35 + tb * 0.65);
+        } else {
+          // mild contrast clarity boost on midtones/darks
+          d[i] = Math.max(0, Math.min(255, Math.round((d[i] - 128) * 1.07 + 128)));
+          d[i + 1] = Math.max(0, Math.min(255, Math.round((d[i + 1] - 128) * 1.07 + 128)));
+          d[i + 2] = Math.max(0, Math.min(255, Math.round((d[i + 2] - 128) * 1.07 + 128)));
+        }
+      }
+      ctx.putImageData(idata, 0, 0);
+      const dataUrl = c.toDataURL('image/png');
+      await new Promise((resolve) => {
+        imgObj.setSrc(dataUrl, () => {
+          imgObj.dirty = true;
+          imgObj.setCoords();
+          resolve();
+        });
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function applyDocumentUniformityToOverlays(profile) {
+    const pages = (window.engine && Array.isArray(window.engine.pages)) ? window.engine.pages : [];
+    const domFontStack = _resolveDocFontStackForUniformity(profile.rawPdfFont, profile.cleanFont);
+    const domSize = Math.max(6, Math.min(48, Number(profile.fontSize) || 11));
+    const domColor = profile.color || '#111827';
+    const domWeight = profile.isBold ? 'bold' : 'normal';
+    const domStyle = profile.isItalic ? 'italic' : 'normal';
+    const domLH = Math.max(1.05, Math.min(1.8, Number(profile.lineHeight) || 1.18));
+    const domStrokeW = Math.max(0.75, Math.min(3.5, Number(profile.strokeWidth) || 1.25));
+    const domStrokeCol = profile.strokeColor || '#334155';
+
+    const fontSel = document.getElementById('tool-font-family');
+    if (fontSel) {
+      const existing = Array.from(fontSel.options).find(o => o.value === domFontStack);
+      if (existing) {
+        fontSel.value = existing.value;
+      } else {
+        const opt = document.createElement('option');
+        opt.value = domFontStack;
+        opt.textContent = `${profile.cleanFont || 'Document Font'} (Uniform)`;
+        const dg = document.getElementById('optgroup-document-fonts');
+        if (dg) dg.appendChild(opt);
+        else fontSel.appendChild(opt);
+        fontSel.value = domFontStack;
+      }
+      fontSel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    const sizeIn = document.getElementById('tool-font-size');
+    if (sizeIn) {
+      sizeIn.value = String(Math.round(domSize));
+      sizeIn.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    const prevSnapshots = [];
+    const newSnapshots = [];
+    let textCount = 0;
+    let rectCount = 0;
+    let imgCount = 0;
+    const failures = [];
+
+    for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+      const pm = pages[pIdx];
+      const fc = pm && pm.fabricCanvas;
+      if (!fc) continue;
+      let pageChanged = false;
+      const objs = fc.getObjects();
+
+      for (const obj of objs) {
+        if (!obj || obj.isWatermark || obj.isPdfImageSelection || obj.isSelectionBox || obj._isTemp) continue;
+        if (obj.isHighlightObject || obj.isRedactionObject || obj.isPdfAnnotation || obj.isCommentMarkup) continue;
+        if (obj.isCalloutBox || obj.isCalloutFrame || obj.isCalloutShaft || obj.isCalloutHead || obj.isCalloutAnchor) continue;
+        if (obj.isEditableStamp || obj.isVectorSignature || obj.isVectorFormMark || obj.isFormDot || obj.isFormDateMark) continue;
+
+        // harmonize inserted TextBoxes
+        if (obj.type === 'textbox' || obj.type === 'i-text' || obj.type === 'text') {
+          try {
+            const prev = _captureUniformityObjectSnapshot(obj, pIdx);
+            if (prev) prevSnapshots.push(prev);
+            const curSz = (obj.fontSize || 14) * (obj.scaleY || 1);
+            const targetSz = curSz > 24 ? Math.round(curSz) : Math.round((domSize / (obj.scaleY || 1)) * 2) / 2;
+            obj.set({
+              fontFamily: domFontStack,
+              fontSize: Math.max(6, targetSz),
+              fontWeight: curSz > 24 ? (obj.fontWeight || 'bold') : domWeight,
+              fontStyle: domStyle,
+              fill: domColor,
+              lineHeight: domLH
+            });
+            if (obj.styles && typeof obj.styles === 'object') {
+              Object.keys(obj.styles).forEach(lk => {
+                const lObj = obj.styles[lk];
+                if (!lObj) return;
+                Object.keys(lObj).forEach(ck => {
+                  const st = lObj[ck];
+                  if (!st) return;
+                  delete st.fontFamily;
+                  delete st.fontSize;
+                  if (!st.isRedactionObject) delete st.fill;
+                });
+              });
+            }
+            obj.dirty = true;
+            if (typeof obj.initDimensions === 'function') obj.initDimensions();
+            obj.setCoords();
+            const next = _captureUniformityObjectSnapshot(obj, pIdx);
+            if (next) newSnapshots.push(next);
+            textCount++;
+            pageChanged = true;
+          } catch (exT) {
+            failures.push(`Text box on Page ${pIdx + 1}: ${exT.message}`);
+          }
+        }
+        // harmonize inserted Rectangles / Shapes
+        else if (obj.type === 'rect') {
+          try {
+            const prev = _captureUniformityObjectSnapshot(obj, pIdx);
+            if (prev) prevSnapshots.push(prev);
+            obj.set({
+              stroke: domStrokeCol,
+              strokeWidth: domStrokeW
+            });
+            obj.dirty = true;
+            obj.setCoords();
+            const next = _captureUniformityObjectSnapshot(obj, pIdx);
+            if (next) newSnapshots.push(next);
+            rectCount++;
+            pageChanged = true;
+          } catch (exR) {
+            failures.push(`Shape on Page ${pIdx + 1}: ${exR.message}`);
+          }
+        }
+        // harmonize user-inserted Images (exclude promoted native PDF images)
+        else if (obj.type === 'image' && !obj.isPromotedPdfImage) {
+          try {
+            const prev = _captureUniformityObjectSnapshot(obj, pIdx);
+            const okImg = await _harmonizeInsertedImageToPageTone(obj, profile.pageBgRgb);
+            if (okImg) {
+              if (prev) prevSnapshots.push(prev);
+              const next = _captureUniformityObjectSnapshot(obj, pIdx);
+              if (next) newSnapshots.push(next);
+              imgCount++;
+              pageChanged = true;
+            }
+          } catch (exI) {
+            failures.push(`Inserted image on Page ${pIdx + 1}: ${exI.message}`);
+          }
+        }
+      }
+      if (pageChanged) fc.renderAll();
+    }
+
+    const totalHarmonized = textCount + rectCount + imgCount;
+    const summary = totalHarmonized > 0
+      ? `Matched document style (${profile.cleanFont} ${domSize}pt ${domColor}, stroke ${domStrokeW}pt) across ${textCount} text box(es), ${rectCount} shape(s), ${imgCount} inserted image(s) & synced editor defaults.`
+      : `Profiled document style (${profile.cleanFont} ${domSize}pt ${domColor}, stroke ${domStrokeW}pt) and synced editor defaults for new text/shapes.`;
+
+    return {
+      status: failures.length === 0 ? 'success' : 'partial',
+      percent: failures.length === 0 ? 100 : Math.max(50, Math.round(100 * totalHarmonized / Math.max(1, totalHarmonized + failures.length))),
+      textCount,
+      rectCount,
+      imgCount,
+      failures,
+      summary,
+      prevSnapshots,
+      newSnapshots
+    };
+  }
+
+  function initEnhanceQualityModal() {
+    const openBtn = document.getElementById('btn-enhance-quality');
+    const runBtn = document.getElementById('btn-run-enhance-quality');
+    const undoBtn = document.getElementById('btn-eq-undo-last');
+    const progWrap = document.getElementById('eq-progress-wrap');
+    const progLabel = document.getElementById('eq-progress-label');
+    const progPct = document.getElementById('eq-progress-pct');
+    const progFill = document.getElementById('eq-progress-fill');
+    const reportBox = document.getElementById('eq-report-box');
+    const reportTitle = document.getElementById('eq-report-title');
+    const overallPill = document.getElementById('eq-overall-pill');
+    const reportRows = document.getElementById('eq-report-rows');
+    const passBadge = document.getElementById('eq-pass-badge');
+
+    const setProgress = (pct, label) => {
+      if (progWrap) progWrap.style.display = 'flex';
+      const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      if (progFill) progFill.style.width = `${clamped}%`;
+      if (progPct) progPct.textContent = `${clamped}%`;
+      if (progLabel && label) progLabel.textContent = label;
+    };
+
+    const appendReportRow = (title, status, pct, summary, failures = []) => {
+      if (!reportRows) return;
+      if (reportBox) reportBox.style.display = 'flex';
+      const row = document.createElement('div');
+      row.className = `eq-report-row ${status === 'failed' ? 'failed' : (status === 'partial' ? 'partial' : '')}`;
+      const badgeTxt = status === 'failed' ? 'Failed' : (status === 'partial' ? 'Partial' : 'Success');
+      const failHtml = (Array.isArray(failures) && failures.length > 0)
+        ? `<div class="eq-row-fail">Issues: ${escapeHtml(failures.slice(0, 3).join(' • '))}</div>`
+        : '';
+      row.innerHTML = `
+        <div class="eq-row-head">
+          <span>${escapeHtml(title)}</span>
+          <span class="eq-row-pct">${badgeTxt} &bull; ${Math.round(pct)}%</span>
+        </div>
+        <div class="eq-row-summary">${escapeHtml(summary)}</div>
+        ${failHtml}
+      `;
+      reportRows.appendChild(row);
+    };
+
+    const eqPageScopeSel = document.getElementById('eq-page-scope');
+    const eqPageRangeInp = document.getElementById('eq-page-range');
+    eqPageScopeSel?.addEventListener('change', () => {
+      if (eqPageRangeInp) eqPageRangeInp.style.display = eqPageScopeSel.value === 'custom' ? 'inline-block' : 'none';
+    });
+
+    openBtn?.addEventListener('click', () => {
+      if (!requireDoc()) return;
+      if (eqPageScopeSel && eqPageRangeInp) {
+        eqPageRangeInp.style.display = eqPageScopeSel.value === 'custom' ? 'inline-block' : 'none';
+      }
+      openModal('modal-enhance-quality');
+    });
+
+    undoBtn?.addEventListener('click', async () => {
+      if (typeof window.undo === 'function' && !undoBtn.disabled) {
+        undoBtn.disabled = true;
+        const origTxt = undoBtn.textContent;
+        undoBtn.textContent = 'Undoing...';
+        try {
+          await window.undo();
+          enhancePassCount = Math.max(0, enhancePassCount - 1);
+          if (passBadge) {
+            if (enhancePassCount > 0) {
+              passBadge.textContent = `Pass #${enhancePassCount}`;
+              passBadge.style.display = 'inline-flex';
+            } else {
+              passBadge.style.display = 'none';
+            }
+          }
+          toast('Reverted last Enhancement pass cleanly!', 'info', 2600);
+          if (enhancePassCount === 0) undoBtn.style.display = 'none';
+        } finally {
+          undoBtn.disabled = false;
+          undoBtn.textContent = origTxt || 'Undo Last Pass';
+        }
+      }
+    });
+
+    runBtn?.addEventListener('click', async () => {
+      if (!requireDoc()) return;
+      const doErrors = Boolean(document.getElementById('eq-chk-errors')?.checked);
+      const doFonts = Boolean(document.getElementById('eq-chk-fonts')?.checked);
+      const doImages = Boolean(document.getElementById('eq-chk-images')?.checked);
+      const doUniformity = Boolean(document.getElementById('eq-chk-uniformity')?.checked);
+
+      const selectedStages = [];
+      if (doErrors) selectedStages.push({ id: 'review_errors', label: 'a. Review Document for Errors & Repair' });
+      if (doFonts) selectedStages.push({ id: 'smoothen_fonts', label: 'b. Smoothen Fonts & Sharpen Text' });
+      if (doImages) selectedStages.push({ id: 'enhance_images', label: 'c. Image Enhancements' });
+      if (doUniformity) {
+        selectedStages.push({ id: 'uniformity_profile', label: 'd. Document Uniformity' });
+        const moveTbl = Boolean(document.getElementById('eq-sub-move-tables')?.checked);
+        const moveImg = Boolean(document.getElementById('eq-sub-move-images')?.checked);
+        const fixSpc = Boolean(document.getElementById('eq-sub-fix-spacing')?.checked);
+        if (moveTbl || moveImg || fixSpc) {
+          selectedStages.push({ id: 'uniformity_layout', label: 'd2. Uniformity Layout & Spacing' });
+        }
+      }
+
+      if (selectedStages.length === 0) {
+        toast('Select at least one enhancement option first.', 'warning', 2600);
+        return;
+      }
+
+      const strength = document.querySelector('input[name="eq-strength"]:checked')?.value || 'balanced';
+      const scopeVal = eqPageScopeSel ? eqPageScopeSel.value : 'all';
+      const eqPageRange = scopeVal === 'custom' ? ((eqPageRangeInp?.value || '').trim() || 'all') : scopeVal;
+      const activeCurIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
+      const options = {
+        strength,
+        pageRange: eqPageRange,
+        currentPageIndex: activeCurIdx,
+        addOcrLayer: Boolean(document.getElementById('eq-sub-ocr-layer')?.checked),
+        bgCleanup: Boolean(document.getElementById('eq-sub-bg-cleanup')?.checked),
+        upscaleDenoise: Boolean(document.getElementById('eq-sub-upscale-denoise')?.checked),
+        deskewCrop: Boolean(document.getElementById('eq-sub-deskew-crop')?.checked),
+        tableAlign: document.getElementById('eq-sub-move-tables')?.checked ? (document.getElementById('eq-sub-table-align')?.value || 'center') : '',
+        imageAlign: document.getElementById('eq-sub-move-images')?.checked ? (document.getElementById('eq-sub-image-align')?.value || 'center') : '',
+        fixTextSpacing: Boolean(document.getElementById('eq-sub-fix-spacing')?.checked),
+        language: document.getElementById('ocr-language')?.value || 'eng'
+      };
+
+      if (runBtn) { runBtn.disabled = true; runBtn.textContent = 'Enhancing...'; }
+      if (undoBtn) undoBtn.style.display = 'none';
+      if (reportRows) reportRows.innerHTML = '';
+      if (reportBox) reportBox.style.display = 'none';
+
+      setProgress(5, 'Reading active PDF document...');
+
+      const stageResults = [];
+      let pdfMutated = false;
+      let uniformityProfile = null;
+      let prevBuffer = null;
+      let workingB64 = null;
+
+      try {
+        const snap = await getCurrentPdfBase64AndBuffer();
+        if (!snap || !snap.base64) throw new Error('Unable to read current PDF document.');
+        prevBuffer = snap.buffer;
+        workingB64 = snap.base64;
+
+        const totalSteps = selectedStages.length;
+        for (let idx = 0; idx < totalSteps; idx++) {
+          const st = selectedStages[idx];
+          const basePct = 8 + Math.round((idx / totalSteps) * 82);
+          setProgress(basePct, `Step ${idx + 1}/${totalSteps}: ${st.label}...`);
+          try {
+            const data = await postJson('/api/enhance-pdf', {
+              pdf_base64: workingB64,
+              stage: st.id,
+              options,
+              password: getDocPassword()
+            });
+            if (data.updatedPdfBase64) {
+              workingB64 = data.updatedPdfBase64;
+              pdfMutated = true;
+            }
+            if (st.id === 'uniformity_profile') {
+              uniformityProfile = data.profile || null;
+            } else {
+              const resObj = {
+                id: st.id,
+                label: st.label,
+                status: data.status || 'success',
+                percent: typeof data.percent === 'number' ? data.percent : 100,
+                summary: data.summary || 'Completed',
+                failures: data.failures || []
+              };
+              stageResults.push(resObj);
+              appendReportRow(resObj.label, resObj.status, resObj.percent, resObj.summary, resObj.failures);
+            }
+          } catch (stErr) {
+            const failObj = {
+              id: st.id,
+              label: st.label,
+              status: 'failed',
+              percent: 0,
+              summary: 'Stage failed to complete.',
+              failures: [stErr.message || 'Unknown error']
+            };
+            stageResults.push(failObj);
+            appendReportRow(failObj.label, 'failed', 0, failObj.summary, failObj.failures);
+          }
+          setProgress(8 + Math.round(((idx + 1) / totalSteps) * 82), `Completed ${st.label}`);
+        }
+
+        // apply updated PDF bytes into viewer first
+        let newBufForUndo = prevBuffer ? prevBuffer.slice(0) : null;
+        if (pdfMutated && workingB64) {
+          setProgress(93, 'Rendering enhanced pages...');
+          const u8 = base64ToUint8Array(workingB64);
+          newBufForUndo = u8.buffer.slice(0);
+          if (typeof window.clearImageSelection === 'function') {
+            try { window.clearImageSelection(); } catch (_) {}
+          }
+          if (window.engine && Array.isArray(window.engine.pages)) {
+            window.engine.pages.forEach(p => {
+              if (p && p.fabricCanvas) {
+                p.fabricCanvas.getObjects().filter(o => o.isPromotedPdfImage || o.isPdfImageSelection).forEach(o => p.fabricCanvas.remove(o));
+                p.fabricCanvas.discardActiveObject();
+              }
+            });
+          }
+          if (window.engine && typeof window.engine.applyNewPdfBytes === 'function') {
+            await window.engine.applyNewPdfBytes(newBufForUndo);
+          }
+          if (window.engine && typeof window.engine.extractImageRects === 'function') {
+            try { await window.engine.extractImageRects(newBufForUndo); } catch (_) {}
+          }
+          if (window.InlineTextEditor && window.InlineTextEditor.pageSpansCache) {
+            window.InlineTextEditor.pageSpansCache = {};
+          }
+          if (window.inlineTextEditor && typeof window.inlineTextEditor.clearPageCache === 'function') {
+            window.inlineTextEditor.clearPageCache();
+          }
+          if (typeof window.renderAllPages === 'function') {
+            await window.renderAllPages(true);
+          }
+          if (typeof window.renderThumbnails === 'function') {
+            await window.renderThumbnails();
+          }
+        }
+
+        // apply Document Uniformity harmonization to overlay TextBoxes, Rectangles &
+        let prevOverlaySnaps = [];
+        let newOverlaySnaps = [];
+        if (doUniformity && uniformityProfile) {
+          setProgress(97, 'Applying Document Uniformity across overlays...');
+          const uniRes = await applyDocumentUniformityToOverlays(uniformityProfile);
+          prevOverlaySnaps = uniRes.prevSnapshots || [];
+          newOverlaySnaps = uniRes.newSnapshots || [];
+          stageResults.push({
+            id: 'uniformity',
+            label: 'd. Document Uniformity',
+            status: uniRes.status,
+            percent: uniRes.percent,
+            summary: uniRes.summary,
+            failures: uniRes.failures || []
+          });
+          appendReportRow('d. Document Uniformity', uniRes.status, uniRes.percent, uniRes.summary, uniRes.failures);
+        }
+
+        enhancePassCount += 1;
+        const avgPct = stageResults.length > 0
+          ? Math.round(stageResults.reduce((acc, r) => acc + (Number(r.percent) || 0), 0) / stageResults.length)
+          : 100;
+        const anyFailed = stageResults.some(r => r.status === 'failed');
+        const allFailed = stageResults.length > 0 && stageResults.every(r => r.status === 'failed');
+        const overallState = allFailed ? 'failed' : (anyFailed || avgPct < 100 ? 'partial' : 'success');
+
+        setProgress(100, `Enhancement Pass #${enhancePassCount} completed (${avgPct}% success)`);
+        if (passBadge) {
+          passBadge.textContent = `Pass #${enhancePassCount}`;
+          passBadge.style.display = 'inline-flex';
+        }
+        if (reportTitle) reportTitle.textContent = `Enhancement Report — Pass #${enhancePassCount} (${strength})`;
+        if (overallPill) {
+          overallPill.className = `eq-overall-pill ${overallState === 'failed' ? 'failed' : (overallState === 'partial' ? 'partial' : '')}`;
+          overallPill.textContent = `${avgPct}% ${overallState === 'failed' ? 'Failed' : (overallState === 'partial' ? 'Partial' : 'Success')}`;
+        }
+
+        // record ONE atomic Undo/Redo entry covering both PDF byte upgrades and
+        if ((pdfMutated || prevOverlaySnaps.length > 0) && typeof window.recordAction === 'function') {
+          window.recordAction({
+            type: 'PDF_BYTES_MUTATION',
+            description: `Enhance Quality Pass #${enhancePassCount} (${avgPct}% success)`,
+            pageIndex: typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0,
+            prevPdfBytes: pdfMutated && prevBuffer ? prevBuffer.slice(0) : null,
+            newPdfBytes: pdfMutated && newBufForUndo ? newBufForUndo.slice(0) : null,
+            prevOverlaySnapshots: prevOverlaySnaps,
+            newOverlaySnapshots: newOverlaySnaps
+          });
+          if (typeof window.markUnsavedChanges === 'function') window.markUnsavedChanges();
+          if (undoBtn) undoBtn.style.display = 'inline-flex';
+        }
+
+        // audit Ledger consolidated entry
+        const summaryLine = stageResults.map(r => `${r.id}:${r.percent}%`).join(', ');
+        auditAction(
+          'ENHANCE_QUALITY',
+          `Enhance Quality Pass #${enhancePassCount} (${strength}) -> ${avgPct}% overall [${summaryLine}]`,
+          0
+        );
+        if (typeof window.logServerAction === 'function') {
+          window.logServerAction('ENHANCE_QUALITY', `Pass #${enhancePassCount} (${avgPct}%): ${summaryLine}`, overallState === 'failed' ? 'ERROR' : 'SUCCESS');
+        }
+        toast(`Enhance Quality Pass #${enhancePassCount} finished (${avgPct}% success)!`, overallState === 'failed' ? 'error' : 'success', 3600);
+      } catch (err) {
+        setProgress(100, `Error: ${err.message}`);
+        appendReportRow('Enhancement Pipeline', 'failed', 0, 'Pipeline could not finish.', [err.message]);
+        toast(`Enhance Quality error: ${err.message}`, 'error', 4200);
+      } finally {
+        if (runBtn) {
+          runBtn.disabled = false;
+          runBtn.textContent = enhancePassCount > 0 ? 'Enhance Further (Run Again)' : 'Run Enhancement';
+        }
+      }
+    });
+  }
+
+  // universal Smooth Drag-and-Move for all Modal Dialogs & Floating Contextual Bar
+  function initDraggablePopups() {
+    document.querySelectorAll('.modal-overlay .modal-card').forEach(card => {
+      const header = card.querySelector('.cf-modal-header, .modal-header');
+      if (!header || header._dragBound) return;
+      header._dragBound = true;
+      header.classList.add('cf-draggable-header');
+      header.title = 'Drag to move this window anywhere over the workspace';
+
+      header.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        if (e.target.closest('button, input, select, textarea, a, label')) return;
+        e.preventDefault();
+        const rect = card.getBoundingClientRect();
+        // convert to viewport-fixed coordinates on first drag so it moves freely
+        card.style.position = 'fixed';
+        card.style.margin = '0';
+        card.style.left = `${Math.round(rect.left)}px`;
+        card.style.top = `${Math.round(rect.top)}px`;
+        card.style.transform = 'none';
+        card.classList.add('cf-modal-dragged');
+
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const origLeft = rect.left;
+        const origTop = rect.top;
+
+        const onMove = (mv) => {
+          const vw = window.innerWidth;
+          const vh = window.innerHeight;
+          const cw = card.offsetWidth || rect.width;
+          const nextLeft = Math.max(8 - cw + 120, Math.min(vw - 120, origLeft + (mv.clientX - startX)));
+          const nextTop = Math.max(6, Math.min(vh - 54, origTop + (mv.clientY - startY)));
+          card.style.left = `${Math.round(nextLeft)}px`;
+          card.style.top = `${Math.round(nextTop)}px`;
+        };
+        const onUp = () => {
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      });
+    });
+
+    // freely draggable so it never blocks document text
+    const cfb = document.getElementById('contextual-feature-bar');
+    if (cfb && !cfb._dragBound) {
+      cfb._dragBound = true;
+      cfb.title = 'Drag empty area or badge to move bar out of the way (double-click badge to re-dock)';
+      // prevent clicks/selects inside contextual bar
+      cfb.addEventListener('click', (e) => e.stopPropagation());
+      cfb.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        if (e.button !== 0) return;
+        if (e.target.closest('button, input, select, textarea, a')) return;
+        e.preventDefault();
+        const rect = cfb.getBoundingClientRect();
+        cfb.style.position = 'fixed';
+        cfb.style.left = `${Math.round(rect.left)}px`;
+        cfb.style.top = `${Math.round(rect.top)}px`;
+        cfb.style.width = `${Math.min(window.innerWidth - 24, Math.max(420, Math.round(rect.width)))}px`;
+        cfb.style.right = 'auto';
+        cfb.classList.add('cfb-floating-dragged');
+
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const origLeft = rect.left;
+        const origTop = rect.top;
+        const onMove = (mv) => {
+          const vw = window.innerWidth;
+          const vh = window.innerHeight;
+          const nl = Math.max(8, Math.min(vw - 160, origLeft + (mv.clientX - startX)));
+          const nt = Math.max(44, Math.min(vh - 46, origTop + (mv.clientY - startY)));
+          cfb.style.left = `${Math.round(nl)}px`;
+          cfb.style.top = `${Math.round(nt)}px`;
+        };
+        const onUp = () => {
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      });
+      const badge = document.getElementById('cfb-badge');
+      if (badge) {
+        badge.style.cursor = 'move';
+        badge.addEventListener('dblclick', () => {
+          cfb.style.position = '';
+          cfb.style.left = '';
+          cfb.style.top = '';
+          cfb.style.width = '';
+          cfb.style.right = '';
+          cfb.classList.remove('cfb-floating-dragged');
+        });
+      }
+    }
+  }
+
+  // SHAPES LIBRARY, PAGE BACKGROUND, FONT +/-, BULLETS, EMOJI
+  function initProEnhancementsAndShortcuts() {
+    document.getElementById('btn-insert-shapes-library')?.addEventListener('click', () => {
+      if (!requireDoc()) return;
+      openModal('modal-shapes-library');
+    });
+    document.getElementById('shapes-library-grid')?.addEventListener('click', (e) => {
+      const tile = e.target.closest('.shape-tile');
+      if (!tile || !requireDoc()) return;
+      const shapeKind = tile.dataset.shape || 'rect';
+      closeModal('modal-shapes-library');
+      const pIdx = (typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0);
+      const pm = window.engine && window.engine.pages && window.engine.pages[pIdx];
+      const fc = pm && pm.fabricCanvas;
+      if (!fc) return;
+      const strokeCol = (typeof window.getActiveColor === 'function' ? window.getActiveColor() : '#2563eb') || '#2563eb';
+      const strokeW = Math.max(1, (typeof window.getActiveStrokeWidth === 'function' ? window.getActiveStrokeWidth() : 2) || 2);
+      const cx = Math.max(60, Math.round((pm.width || 595) * 0.35));
+      const cy = Math.max(80, Math.round((pm.height || 842) * 0.25));
+      const common = {
+        left: cx, top: cy, stroke: strokeCol, strokeWidth: strokeW, fill: 'transparent',
+        selectable: true, evented: true, cornerStyle: 'circle', cornerColor: '#2563eb'
+      };
+      let obj = null;
+      if (shapeKind === 'rect') {
+        obj = new fabric.Rect({ ...common, width: 150, height: 80 });
+      } else if (shapeKind === 'roundrect') {
+        obj = new fabric.Rect({ ...common, width: 150, height: 80, rx: 14, ry: 14 });
+      } else if (shapeKind === 'circle') {
+        obj = new fabric.Ellipse({ ...common, rx: 65, ry: 45 });
+      } else if (shapeKind === 'triangle') {
+        obj = new fabric.Triangle({ ...common, width: 120, height: 105 });
+      } else if (shapeKind === 'arrow') {
+        obj = new fabric.Polygon([
+          { x: 0, y: 20 }, { x: 85, y: 20 }, { x: 85, y: 0 },
+          { x: 135, y: 35 }, { x: 85, y: 70 }, { x: 85, y: 50 }, { x: 0, y: 50 }
+        ], { ...common });
+      } else if (shapeKind === 'star') {
+        const pts = [];
+        for (let k = 0; k < 10; k++) {
+          const rad = (k % 2 === 0) ? 55 : 24;
+          const ang = (Math.PI / 5) * k - Math.PI / 2;
+          pts.push({ x: 55 + rad * Math.cos(ang), y: 55 + rad * Math.sin(ang) });
+        }
+        obj = new fabric.Polygon(pts, { ...common });
+      } else if (shapeKind === 'diamond') {
+        obj = new fabric.Polygon([
+          { x: 60, y: 0 }, { x: 120, y: 45 }, { x: 60, y: 90 }, { x: 0, y: 45 }
+        ], { ...common });
+      } else if (shapeKind === 'line') {
+        obj = new fabric.Line([cx, cy, cx + 160, cy], { stroke: strokeCol, strokeWidth: Math.max(2, strokeW), selectable: true, evented: true });
+      }
+      if (obj) {
+        obj.isCustomShape = true;
+        obj.shapeKind = shapeKind;
+        fc.add(obj);
+        fc.setActiveObject(obj);
+        fc.renderAll();
+        if (typeof window.recordAction === 'function') {
+          window.recordAction({ type: 'add', pageIndex: pIdx, object: obj, subType: `Shape (${shapeKind})` });
+        }
+        if (typeof window.markUnsavedChanges === 'function') window.markUnsavedChanges();
+        if (typeof window.handleObjectSelection === 'function') window.handleObjectSelection(pm, obj);
+        auditAction('INSERT_SHAPE', `Inserted ${shapeKind} shape on Page ${pIdx + 1}`, pIdx);
+        toast(`Inserted ${shapeKind} shape — drag corners to resize or top handle to tilt.`, 'success', 2400);
+      }
+    });
+
+    const pgBgScope = document.getElementById('page-bg-scope');
+    const pgBgRange = document.getElementById('page-bg-range');
+    const pgBgInput = document.getElementById('page-bg-color-input');
+    document.getElementById('btn-pages-bg-color')?.addEventListener('click', () => {
+      if (!requireDoc()) return;
+      const curIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
+      const curOpt = pgBgScope?.querySelector('option[value="current"]');
+      if (curOpt) curOpt.textContent = `Current Page Only (Page ${curIdx + 1})`;
+      openModal('modal-page-bg');
+    });
+    pgBgScope?.addEventListener('change', () => {
+      if (pgBgRange) pgBgRange.style.display = pgBgScope.value === 'custom' ? 'block' : 'none';
+    });
+    document.querySelectorAll('.pg-bg-swatch').forEach(sw => {
+      sw.addEventListener('click', () => {
+        if (pgBgInput && sw.dataset.bg) pgBgInput.value = sw.dataset.bg;
+      });
+    });
+    document.getElementById('btn-apply-page-bg')?.addEventListener('click', async () => {
+      if (!requireDoc()) return;
+      const color = pgBgInput?.value || '#fffbeb';
+      const scope = pgBgScope?.value || 'current';
+      const pageRange = scope === 'custom' ? ((pgBgRange?.value || '').trim() || 'current') : scope;
+      const curIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
+      const btn = document.getElementById('btn-apply-page-bg');
+      if (btn) { btn.disabled = true; btn.textContent = 'Applying...'; }
+      try {
+        const snap = await getCurrentPdfBase64AndBuffer();
+        const data = await postJson('/api/page-background', {
+          pdf_base64: snap.base64,
+          color,
+          pageRange,
+          currentPageIndex: curIdx,
+          password: getDocPassword()
+        });
+        if (data.updatedPdfBase64) {
+          await applyMutatedPdf(data.updatedPdfBase64, snap.buffer, `Page Background (${color})`);
+          closeModal('modal-page-bg');
+          toast(`Applied background ${color} to ${data.pagesUpdated || 1} page(s)!`, 'success', 2600);
+        }
+      } catch (err) {
+        toast(`Page background failed: ${err.message}`, 'error', 3500);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Apply Background'; }
+      }
+    });
+
+    const stepFontSize = (delta) => {
+      // if user selected native PDF text directly, mutate its font size directly
+      if (typeof window.stepSelectedNativeTextFontSize === 'function' && window.stepSelectedNativeTextFontSize(delta)) {
+        return;
+      }
+      const szIn = document.getElementById('tool-font-size');
+      if (!szIn) return;
+      const cur = parseInt(szIn.value, 10) || 14;
+      const next = Math.max(4, Math.min(200, cur + delta));
+      szIn.value = String(next);
+      szIn.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const btnFsUp = document.getElementById('btn-font-size-up');
+    const btnFsDn = document.getElementById('btn-font-size-down');
+    // prevent mousedown focus-steal from collapsing the user's selected PDF text
+    btnFsUp?.addEventListener('mousedown', (e) => e.preventDefault());
+    btnFsDn?.addEventListener('mousedown', (e) => e.preventDefault());
+    btnFsUp?.addEventListener('click', () => stepFontSize(1));
+    btnFsDn?.addEventListener('click', () => stepFontSize(-1));
+
+    const bulletSel = document.getElementById('bullet-library-select');
+    const BULLET_STRIP_RE = /^\s*(?:[•○■★➤✓\-*]|\d+\.)\s+/;
+    const applyBulletToText = (raw, sym) => {
+      const lines = String(raw || '').split('\n');
+      return lines.map(ln => {
+        const clean = ln.replace(BULLET_STRIP_RE, '');
+        if (!clean.trim() || sym === 'none') return clean;
+        return `${sym} ${clean}`;
+      }).join('\n');
+    };
+    bulletSel?.addEventListener('change', async () => {
+      const sym = bulletSel.value;
+      bulletSel.value = '';
+      if (!sym) return;
+      // case A: Active interactive table cell
+      if (window.InteractiveTableOverlay && window.InteractiveTableOverlay.activeTable && window.InteractiveTableOverlay._activeFocusedCell) {
+        const cell = window.InteractiveTableOverlay._activeFocusedCell;
+        cell.innerText = applyBulletToText(cell.innerText || '', sym);
+        toast(sym === 'none' ? 'Removed bullets from table cell' : `Applied "${sym}" bullets to table cell`, 'success', 1800);
+        return;
+      }
+      // case B: Active inline text editor
+      if (window.InlineTextEditor && window.InlineTextEditor.activeEditor && window.InlineTextEditor.activeEditor.inputEl) {
+        const el = window.InlineTextEditor.activeEditor.inputEl;
+        el.innerText = applyBulletToText(el.innerText || '', sym);
+        toast(sym === 'none' ? 'Removed bullets' : `Applied "${sym}" bullets`, 'success', 1800);
+        return;
+      }
+      // case C: Active Fabric TextBox
+      let activeTb = null;
+      let activePm = null;
+      if (window.engine && Array.isArray(window.engine.pages)) {
+        for (const pm of window.engine.pages) {
+          const obj = pm && pm.fabricCanvas && pm.fabricCanvas.getActiveObject();
+          if (obj && (obj.type === 'textbox' || obj.type === 'i-text' || obj.type === 'text')) {
+            activeTb = obj;
+            activePm = pm;
+            break;
+          }
+        }
+      }
+      if (activeTb && activePm) {
+        const prevTxt = activeTb.text || '';
+        const nextTxt = applyBulletToText(prevTxt, sym);
+        activeTb.set('text', nextTxt);
+        activeTb.dirty = true;
+        if (typeof activeTb.initDimensions === 'function') activeTb.initDimensions();
+        activePm.fabricCanvas.renderAll();
+        if (typeof window.recordAction === 'function') {
+          window.recordAction({
+            type: 'modify',
+            pageIndex: window.engine.pages.indexOf(activePm),
+            object: activeTb,
+            prevData: { text: prevTxt },
+            newData: { text: nextTxt }
+          });
+        }
+        toast(sym === 'none' ? 'Removed bullets' : `Applied "${sym}" bullets`, 'success', 1800);
+      } else if (typeof window._applyBulletToSelectedNativeText === 'function') {
+        const appliedNative = await window._applyBulletToSelectedNativeText(sym);
+        if (appliedNative) return;
+        if (requireDoc() && sym !== 'none') {
+          const pIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
+          const pm = window.engine.pages[pIdx];
+          if (pm && pm.fabricCanvas) {
+            const tb = new fabric.Textbox(`${sym} `, {
+              left: 72, top: 120, width: 280,
+              fontSize: (typeof window.getActiveFontSize === 'function' ? window.getActiveFontSize() : 14) || 14,
+              fontFamily: (typeof window.getActiveFontFamily === 'function' ? window.getActiveFontFamily() : 'Inter, sans-serif'),
+              fill: (typeof window.getActiveColor === 'function' ? window.getActiveColor() : '#000000'),
+              selectable: true, evented: true, editable: true
+            });
+            pm.fabricCanvas.add(tb);
+            pm.fabricCanvas.setActiveObject(tb);
+            tb.enterEditing();
+            pm.fabricCanvas.renderAll();
+          }
+        }
+      }
+    });
+
+    const EMOJIS = ['✅', '❌', '⭐', '👍', '⚠️', '📌', '🔥', '💡', '❤️', '🎉', '📄', '✏️', '🔒', '📞', '📧', '📅', '⏰', '🏆', '➡️', '✔️'];
+    const emojiBtn = document.getElementById('btn-insert-emoji');
+    const emojiPop = document.getElementById('emoji-picker-popover');
+    if (emojiPop && !emojiPop._populated) {
+      emojiPop._populated = true;
+      EMOJIS.forEach(em => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'emoji-tile-btn';
+        b.textContent = em;
+        b.title = `Insert ${em}`;
+        b.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          emojiPop.style.display = 'none';
+          if (!requireDoc()) return;
+          const pIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
+          const pm = window.engine.pages[pIdx];
+          if (!pm || !pm.fabricCanvas) return;
+          const fc = pm.fabricCanvas;
+          // if editing a TextBox, insert emoji inline; otherwise insert a crisp resizable
+          const active = fc.getActiveObject();
+          if (active && active.isEditing && typeof active.insertChars === 'function') {
+            active.insertChars(em);
+            fc.renderAll();
+            return;
+          }
+          // render crisp high-DPI emoji PNG so it displays identically in all PDF viewers
+          const c = document.createElement('canvas');
+          c.width = 128; c.height = 128;
+          const ctx = c.getContext('2d');
+          ctx.font = '96px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(em, 64, 68);
+          fabric.Image.fromURL(c.toDataURL('image/png'), (img) => {
+            img.set({
+              left: Math.round((pm.width || 595) * 0.42),
+              top: Math.round((pm.height || 842) * 0.28),
+              scaleX: 0.35, scaleY: 0.35,
+              selectable: true, evented: true, cornerStyle: 'circle', cornerColor: '#2563eb'
+            });
+            img.isEmojiObject = true;
+            img.emojiChar = em;
+            fc.add(img);
+            fc.setActiveObject(img);
+            fc.renderAll();
+            if (typeof window.recordAction === 'function') {
+              window.recordAction({ type: 'add', pageIndex: pIdx, object: img, subType: `Emoji (${em})` });
+            }
+            if (typeof window.markUnsavedChanges === 'function') window.markUnsavedChanges();
+            if (typeof window.handleObjectSelection === 'function') window.handleObjectSelection(pm, img);
+            auditAction('INSERT_EMOJI', `Inserted emoji ${em} on Page ${pIdx + 1}`, pIdx);
+            toast(`Inserted ${em} — drag corners to increase or reduce size!`, 'success', 2200);
+          });
+        });
+        emojiPop.appendChild(b);
+      });
+    }
+    emojiBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!emojiPop) return;
+      if (emojiPop.style.display === 'grid') {
+        emojiPop.style.display = 'none';
+      } else {
+        const r = emojiBtn.getBoundingClientRect();
+        emojiPop.style.left = `${Math.max(8, Math.min(window.innerWidth - 220, r.left))}px`;
+        emojiPop.style.top = `${r.bottom + 6}px`;
+        emojiPop.style.display = 'grid';
+      }
+    });
+    document.addEventListener('click', (e) => {
+      if (emojiPop && emojiPop.style.display !== 'none' && !emojiPop.contains(e.target) && e.target !== emojiBtn) {
+        emojiPop.style.display = 'none';
+      }
+    });
+
+    document.getElementById('pages-container')?.addEventListener('click', async (e) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const wrap = e.target.closest('.page-wrapper');
+      if (!wrap || !window.engine || !window.engine.pages) return;
+      const pIdx = parseInt(wrap.dataset.pageIndex, 10);
+      try {
+        if (followObjectLinkAt(e, wrap, pIdx)) { e.preventDefault(); e.stopPropagation(); return; }
+      } catch (_) {}
+      const pm = window.engine.pages[pIdx];
+      if (!pm || !pm.sourcePdfBytes) return;
+      try {
+        const pdfjsPage = await window.engine.getPDFJSPage(pm);
+        if (!pdfjsPage) return;
+        const annots = await pdfjsPage.getAnnotations();
+        const links = (annots || []).filter(a => a && a.subtype === 'Link' && a.rect);
+        if (!links.length) return;
+        const rect = wrap.getBoundingClientRect();
+        const z = window.currentZoom || 1;
+        const clickX = (e.clientX - rect.left) / z;
+        const clickY = (e.clientY - rect.top) / z;
+        const ph = pm.height || 842;
+        for (const lnk of links) {
+          const [x0, y0, x1, y1] = lnk.rect;
+          const topY = ph - y1;
+          const botY = ph - y0;
+          if (clickX >= x0 - 4 && clickX <= x1 + 4 && clickY >= topY - 4 && clickY <= botY + 4) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (lnk.url) {
+              window.open(lnk.url, '_blank', 'noopener,noreferrer');
+              toast(`Opened link: ${lnk.url}`, 'info', 2000);
+            } else if (lnk.dest && window.engine.pdfjsDoc) {
+              const destArr = Array.isArray(lnk.dest) ? lnk.dest : await window.engine.pdfjsDoc.getDestination(lnk.dest);
+              if (destArr && destArr[0]) {
+                const targetIdx = await window.engine.pdfjsDoc.getPageIndex(destArr[0]);
+                const targetPm = window.engine.pages[targetIdx];
+                if (targetPm && targetPm.pageElement) {
+                  targetPm.pageElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  toast(`Jumped to Page ${targetIdx + 1}`, 'success', 1800);
+                }
+              }
+            }
+            return;
+          }
+        }
+      } catch (_) {}
+    });
+
+    document.addEventListener('keydown', (e) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const key = (e.key || '').toLowerCase();
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+      const isTextInput = tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable);
+
+      // find / Replace (Ctrl+F, Ctrl+H)
+      if (mod && key === 'f') {
+        e.preventDefault();
+        openFindReplaceBar(false);
+        return;
+      }
+      if (mod && key === 'h') {
+        e.preventDefault();
+        openFindReplaceBar(true);
+        return;
+      }
+      // file shortcuts: Ctrl+N, Ctrl+O, Ctrl+S / Ctrl+Shift+S, Ctrl+P, Ctrl+W
+      if (mod && key === 'n' && !e.shiftKey) {
+        e.preventDefault();
+        document.getElementById('btn-add-blank-page')?.click();
+        return;
+      }
+      if (mod && key === 'o') {
+        e.preventDefault();
+        document.getElementById('pdf-file-input')?.click();
+        return;
+      }
+      if (mod && key === 's') {
+        e.preventDefault();
+        if (e.shiftKey) document.getElementById('btn-save-as')?.click();
+        else document.getElementById('btn-export-pdf')?.click();
+        return;
+      }
+      if (mod && key === 'p') {
+        e.preventDefault();
+        window.print();
+        return;
+      }
+      if (mod && key === 'w') {
+        if (hasOpenDoc()) {
+          e.preventDefault();
+          document.getElementById('btn-close-pdf')?.click();
+          return;
+        }
+      }
+      if (mod && (key === 'g' || (e.shiftKey && key === 'n'))) {
+        e.preventDefault();
+        if (!requireDoc()) return;
+        const maxP = window.engine.pages.length;
+        const ans = window.prompt(`Go to page (1 - ${maxP}):`, String((typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0) + 1));
+        const num = parseInt(ans, 10);
+        if (num >= 1 && num <= maxP && window.engine.pages[num - 1]?.pageElement) {
+          window.engine.pages[num - 1].pageElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        return;
+      }
+      // paste as plain text: Ctrl+Shift+V
+      if (mod && e.shiftKey && key === 'v') {
+        if (!isTextInput && typeof window._performEditPaste === 'function') {
+          e.preventDefault();
+          window._performEditPaste();
+          return;
+        }
+      }
+      // zoom: Ctrl + / - / 0
+      if (mod && (e.key === '+' || e.key === '=')) {
+        e.preventDefault();
+        document.getElementById('btn-zoom-in')?.click();
+        return;
+      }
+      if (mod && e.key === '-') {
+        e.preventDefault();
+        document.getElementById('btn-zoom-out')?.click();
+        return;
+      }
+      if (mod && key === '0') {
+        e.preventDefault();
+        if (typeof window._setZoomLevel === 'function') window._setZoomLevel(1.0);
+        return;
+      }
+      // font size step: Ctrl+] / Ctrl+[
+      if (mod && e.key === ']') {
+        e.preventDefault();
+        stepFontSize(1);
+        return;
+      }
+      if (mod && e.key === '[') {
+        e.preventDefault();
+        stepFontSize(-1);
+        return;
+      }
+      // skip object/alignment/duplicate/nudge shortcuts while typing inside
+      if (isTextInput) return;
+
+      // formatting: Ctrl+L / E / R (Align Left / Center / Right)
+      if (mod && (key === 'l' || key === 'e' || key === 'r')) {
+        if (typeof window._handleAlignmentClick === 'function') {
+          e.preventDefault();
+          window._handleAlignmentClick(key === 'l' ? 'left' : (key === 'e' ? 'center' : 'right'));
+          return;
+        }
+      }
+      // duplicate selected object: Ctrl+D
+      if (mod && key === 'd') {
+        let activeObj = null, activePm = null;
+        if (window.engine && Array.isArray(window.engine.pages)) {
+          for (const pm of window.engine.pages) {
+            const o = pm?.fabricCanvas?.getActiveObject();
+            if (o && !o.isEditing && !o.isTextAnchoredMarkup) { activeObj = o; activePm = pm; break; }
+          }
+        }
+        if (activeObj && activePm) {
+          e.preventDefault();
+          activeObj.clone((cloned) => {
+            cloned.set({ left: (activeObj.left || 0) + 18, top: (activeObj.top || 0) + 18 });
+            activePm.fabricCanvas.add(cloned);
+            activePm.fabricCanvas.setActiveObject(cloned);
+            activePm.fabricCanvas.renderAll();
+            if (typeof window.recordAction === 'function') {
+              window.recordAction({ type: 'add', pageIndex: window.engine.pages.indexOf(activePm), object: cloned, subType: 'Duplicate' });
+            }
+            if (typeof window.markUnsavedChanges === 'function') window.markUnsavedChanges();
+            toast('Duplicated selected object (Ctrl+D)', 'success', 1500);
+          });
+          return;
+        }
+      }
+      // pageUp / PageDown & Home / End page navigation (keys_v1.txt)
+      if (e.key === 'PageDown' || e.key === 'PageUp') {
+        const vp = document.getElementById('viewport');
+        if (vp && hasOpenDoc()) {
+          e.preventDefault();
+          const delta = Math.max(300, Math.round(vp.clientHeight * 0.88));
+          vp.scrollBy({ top: e.key === 'PageDown' ? delta : -delta, behavior: 'smooth' });
+          return;
+        }
+      }
+      if ((e.key === 'Home' || e.key === 'End') && hasOpenDoc()) {
+        const vp = document.getElementById('viewport');
+        if (vp && !document.getSelection()?.toString()) {
+          e.preventDefault();
+          vp.scrollTo({ top: e.key === 'Home' ? 0 : vp.scrollHeight, behavior: 'smooth' });
+          return;
+        }
+      }
+      // arrow keys: Nudge selected object by 1px (Shift+Arrow = 10px)
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        let activeObj = null, activePm = null;
+        if (window.engine && Array.isArray(window.engine.pages)) {
+          for (const pm of window.engine.pages) {
+            const o = pm?.fabricCanvas?.getActiveObject();
+            if (o && !o.isEditing && !o.lockMovementX && !o.lockMovementY) { activeObj = o; activePm = pm; break; }
+          }
+        }
+        if (activeObj && activePm) {
+          e.preventDefault();
+          const step = e.shiftKey ? 10 : 1;
+          const prevL = activeObj.left || 0, prevT = activeObj.top || 0;
+          if (e.key === 'ArrowLeft') activeObj.set('left', prevL - step);
+          if (e.key === 'ArrowRight') activeObj.set('left', prevL + step);
+          if (e.key === 'ArrowUp') activeObj.set('top', prevT - step);
+          if (e.key === 'ArrowDown') activeObj.set('top', prevT + step);
+          activeObj.setCoords();
+          activePm.fabricCanvas.renderAll();
+          return;
+        }
+      }
+    });
+  }
+
+  // INITIALIZATION & MENU WIRING
+  document.addEventListener('DOMContentLoaded', () => {
+    initDraggablePopups();
+    // sidebar 3-tab switcher
+    document.querySelectorAll('.sidebar-tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchSidebarTab(btn.dataset.sidebarTab || 'pages'));
+    });
+
+    // modal close buttons & backdrop dismissal
+    document.querySelectorAll('[data-close-modal]').forEach(btn => {
+      btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
+    });
+    document.querySelectorAll('.modal-overlay').forEach(ov => {
+      if (['modal-ocr', 'modal-signature-vault', 'modal-headers-footers', 'modal-crop-deskew', 'modal-stamps',
+        'modal-split-extract', 'modal-export-images', 'modal-images-to-pdf', 'modal-compare-pdfs',
+        'modal-add-link', 'modal-flatten-sanitize', 'modal-batch-studio'].includes(ov.id)) {
+        ov.addEventListener('click', (e) => { if (e.target === ov) closeModal(ov.id); });
+      }
+    });
+
+    document.getElementById('cfb-close')?.addEventListener('click', hideContextBar);
+
+    // OCR & Extract Text
+    document.getElementById('btn-convert-ocr')?.addEventListener('click', () => { if (requireDoc()) openModal('modal-ocr'); });
+    document.getElementById('btn-run-ocr')?.addEventListener('click', () => runOcrAction());
+    document.getElementById('btn-ocr-copy-text')?.addEventListener('click', () => {
+      const t = document.getElementById('ocr-extracted-preview')?.value || '';
+      if (t && navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {});
+      toast('Copied OCR text to clipboard!', 'success', 2000);
+    });
+    document.getElementById('btn-convert-extract-text')?.addEventListener('click', runExtractAllText);
+
+    // fill & Sign, Signature Vault & AcroForms
+    initSignatureCreatorModal();
+    renderSignatureVaultSidebar();
+    document.getElementById('btn-insert-fill-sign')?.addEventListener('click', () => { if (requireDoc()) showFillSignContextBar(); });
+    document.getElementById('btn-ww-sign')?.addEventListener('click', () => {
+      if (!requireDoc()) return;
+      if (activeContextMode === 'fill_sign') {
+        hideContextBar();
+      } else {
+        if (typeof window.setActiveTool === 'function') window.setActiveTool(null);
+        showFillSignContextBar();
+      }
+    });
+    document.getElementById('btn-sidebar-new-sig')?.addEventListener('click', () => openModal('modal-signature-vault'));
+    document.getElementById('btn-insert-acroforms')?.addEventListener('click', () => activateAcroFormMode(false));
+    document.querySelectorAll('.cf-quick-mark-btn').forEach(b => {
+      b.addEventListener('click', () => placeQuickFormMark(b.dataset.quickMark || '✓'));
+    });
+
+    // headers, Footers & Bates
+    initHeadersFootersModal();
+    document.getElementById('btn-insert-headers-footers')?.addEventListener('click', () => { if (requireDoc()) openModal('modal-headers-footers'); });
+
+    // crop & Auto-Deskew
+    document.getElementById('btn-pages-crop')?.addEventListener('click', () => { if (requireDoc()) openModal('modal-crop-deskew'); });
+    document.getElementById('btn-pages-deskew')?.addEventListener('click', () => runDeskewAction('all'));
+    document.getElementById('btn-start-visual-crop')?.addEventListener('click', startVisualCropMode);
+    document.getElementById('btn-crop-auto-trim')?.addEventListener('click', () => runCropAction({ pageRange: document.getElementById('crop-page-range')?.value || 'all', autoTrim: true }));
+    document.getElementById('btn-run-deskew')?.addEventListener('click', () => runDeskewAction(document.getElementById('crop-page-range')?.value || 'all'));
+    document.getElementById('btn-crop-apply-margins')?.addEventListener('click', () => {
+      runCropAction({
+        pageRange: document.getElementById('crop-page-range')?.value || 'all',
+        margins: {
+          top: parseFloat(document.getElementById('crop-m-top')?.value || '0') || 0,
+          right: parseFloat(document.getElementById('crop-m-right')?.value || '0') || 0,
+          bottom: parseFloat(document.getElementById('crop-m-bottom')?.value || '0') || 0,
+          left: parseFloat(document.getElementById('crop-m-left')?.value || '0') || 0
+        }
+      });
+    });
+
+    // stamps Studio, Dynamic Arrow Callout & Export Comments Summary
+    initStampsStudioModal();
+
+    // split/Extract, Export DOCX/XLSX/Images, Images-to-PDF
+    initSplitAndConvertModals();
+    document.getElementById('btn-pages-split-extract')?.addEventListener('click', () => { if (requireDoc()) openModal('modal-split-extract'); });
+    document.getElementById('btn-convert-images')?.addEventListener('click', () => { if (requireDoc()) openModal('modal-export-images'); });
+    document.getElementById('btn-convert-images-to-pdf')?.addEventListener('click', () => openModal('modal-images-to-pdf'));
+    document.getElementById('btn-file-images-to-pdf')?.addEventListener('click', () => openModal('modal-images-to-pdf'));
+
+    // visual PDF Compare
+    initCompareModal();
+    document.getElementById('btn-annotate-compare')?.addEventListener('click', () => { if (requireDoc()) openModal('modal-compare-pdfs'); });
+
+    // bookmarks & Hyperlinks
+    initLinksModal();
+    document.getElementById('btn-pages-bookmarks')?.addEventListener('click', () => {
+      if (!requireDoc()) return;
+      switchSidebarTab('bookmarks');
+      loadBookmarksFromPdf();
+    });
+    const addBookmarkFromInput = () => {
+      if (!requireDoc()) return;
+      const pageNum = (typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0) + 1;
+      const inp = document.getElementById('bookmark-new-title-input');
+      const rawTitle = (inp ? inp.value : '').trim();
+      const title = rawTitle || `Section (Page ${pageNum})`;
+      bookmarksState.push({ level: 1, title, page: pageNum });
+      if (inp) inp.value = '';
+      renderBookmarksList();
+    };
+    document.getElementById('btn-bookmark-add')?.addEventListener('click', addBookmarkFromInput);
+    document.getElementById('bookmark-new-title-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); addBookmarkFromInput(); }
+    });
+    document.getElementById('btn-bookmark-save-pdf')?.addEventListener('click', saveBookmarksToPdf);
+    document.getElementById('btn-insert-hyperlink')?.addEventListener('click', startAddLinkMode);
+
+    // flatten & Sanitize
+    initFlattenSanitizeModal();
+    document.getElementById('btn-protect-flatten-sanitize')?.addEventListener('click', openFlattenSanitizeModal);
+
+    // find & Replace, View Modes & Batch Studio
+    initFindReplaceAndViewModes();
+    initBatchStudioModal();
+    document.getElementById('btn-file-batch-studio')?.addEventListener('click', () => openModal('modal-batch-studio'));
+    document.getElementById('btn-convert-batch-studio')?.addEventListener('click', () => openModal('modal-batch-studio'));
+
+    // enhance Quality Suite
+    initEnhanceQualityModal();
+
+    // shapes Library, Page Background, Font +/-, Bullets, Emoji, Shortcuts &
+    initProEnhancementsAndShortcuts();
+  });
+
+  window.CommercialFeatures = {
+    onDocumentLoaded() {
+      hideContextBar();
+      clearSearchHighlights();
+      clearAcroFormOverlays();
+      detectDocumentIntelligence();
+      if (window.MobileCompat && typeof window.MobileCompat.autoFitToViewport === 'function') {
+        setTimeout(() => window.MobileCompat.autoFitToViewport(), 120);
+      }
+    },
+    onDocumentClosed() {
+      enhancePassCount = 0;
+      const pb = document.getElementById('eq-pass-badge');
+      if (pb) pb.style.display = 'none';
+      const rb = document.getElementById('eq-report-box');
+      if (rb) rb.style.display = 'none';
+      const pw = document.getElementById('eq-progress-wrap');
+      if (pw) pw.style.display = 'none';
+      const btnRun = document.getElementById('btn-run-enhance-quality');
+      if (btnRun) btnRun.textContent = 'Run Enhancement';
+      hideContextBar();
+      closeFindReplaceBar();
+      clearAcroFormOverlays();
+      bookmarksState = [];
+      renderBookmarksList();
+      switchSidebarTab('pages');
+    },
+    refreshAfterPdfMutation() {
+      loadBookmarksFromPdf();
+      if (activeFormFields.length > 0 && activeContextMode === 'forms') {
+        activateAcroFormMode(true);
+      }
+    },
+    showContextBar,
+    hideContextBar,
+    syncToolPillStates: syncCommercialToolPillStates,
+    openFindReplaceBar,
+    activateAcroFormMode,
+    runOcrAction,
+    runCropAction,
+    runDeskewAction,
+    placeBusinessStamp,
+    placeEditableStamp,
+    openStampStudioModal,
+    rerenderEditableStampObject,
+    showStampInspectorContextBar,
+    insertArrowCalloutBox,
+    startArrowCalloutPlacementMode,
+    createDynamicArrowCalloutAtPoint,
+    syncCalloutGeometry,
+    updateCalloutStyle,
+    deleteCalloutById,
+    showCalloutInspectorContextBar,
+    onObjectSelected(pageModel, selectedObj) {
+      if (!selectedObj || !pageModel || !pageModel.fabricCanvas) return;
+      const pIdx = (window.engine && window.engine.pages) ? window.engine.pages.indexOf(pageModel) : 0;
+      if (selectedObj.isEditableStamp && selectedObj.stampConfig) {
+        showStampInspectorContextBar(selectedObj, Math.max(0, pIdx));
+      } else if ((selectedObj.isCalloutBox || selectedObj.isCalloutAnchor) && selectedObj.calloutId) {
+        showCalloutInspectorContextBar(pageModel.fabricCanvas, selectedObj.calloutId);
+      }
+    },
+    onSelectionCleared() {
+      // if focus just moved to a control inside #contextual-feature-bar
+      const cfbEl = document.getElementById('contextual-feature-bar');
+      if (cfbEl && document.activeElement && cfbEl.contains(document.activeElement)) {
+        return;
+      }
+      // fade callout anchor rings cleanly when deselected so document stays clean
+      if (window.engine && Array.isArray(window.engine.pages)) {
+        window.engine.pages.forEach(pm => {
+          if (!pm || !pm.fabricCanvas) return;
+          let changed = false;
+          pm.fabricCanvas.getObjects().forEach(o => {
+            if (o.isCalloutAnchor && o.opacity !== 0.12) {
+              o.set({ opacity: 0.12 });
+              changed = true;
+            }
+          });
+          if (changed) pm.fabricCanvas.requestRenderAll();
+        });
+      }
+      if (activeContextMode === 'stamps' || activeContextMode === 'callout') {
+        if (!calloutPlacementCleanup) hideContextBar();
+      }
+    },
+    loadBookmarksFromPdf,
+    saveBookmarksToPdf,
+    restoreUniformitySnapshots
+  };
+})();

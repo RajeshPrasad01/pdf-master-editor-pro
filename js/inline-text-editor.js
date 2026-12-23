@@ -1,0 +1,3325 @@
+// inline-text-editor.js
+
+(function (window) {
+  'use strict';
+
+  class InlineTextEditorManager {
+    constructor() {
+      this.isActive = false;
+      this.pageSpansCache = {}; // pageIndex -> { spans: [], lines: [], blocks: [], fonts: [] }
+      this.activeEditor = null;
+      this.pendingUpdates = [];
+      this.loadedFontFaces = new Set();
+      this.lastActiveRange = null;
+      this.lastActiveRangeTimestamp = 0;
+      this._preActivationSelection = null;
+      this._fontCheckCache = {};
+      this._isCommitting = false;
+      this._activeCommitPromise = null;
+      this._isReflowing = false;
+      this.hoveredLine = null;
+      this.lastFocusedLine = null;
+      this._pointerDownPos = null;
+      this.currentZoom = 1;
+      this.initialized = false;
+    }
+
+    init() {
+      if (this.initialized) return;
+      this.initialized = true;
+
+      // track non-collapsed text selections made in either PDF.js textLayer or inline
+      document.addEventListener('selectionchange', () => {
+        const sel = window.getSelection();
+        if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+        const range = sel.getRangeAt(0);
+        const common = range.commonAncestorContainer;
+        const ancestorEl = common.nodeType === Node.ELEMENT_NODE ? common : common.parentElement;
+        if (ancestorEl && (ancestorEl.closest('.inline-text-overlay-layer') || ancestorEl.closest('.textLayer'))) {
+          this.lastActiveRange = range.cloneRange();
+          this.lastActiveRangeTimestamp = Date.now();
+        }
+      });
+
+      // clicking outside the active inline editor commits if user modified
+      document.addEventListener('mousedown', (e) => {
+        if (!this.activeEditor) return;
+        const target = e.target;
+        if (!target) return;
+
+        // allow clicks inside the active editor, its drag handle, its Apply/Cancel bar
+        if (
+          (this.activeEditor.inputEl && this.activeEditor.inputEl.contains(target)) ||
+          (this.activeEditor.dragHandleEl && this.activeEditor.dragHandleEl.contains(target)) ||
+          (this.activeEditor.actionBarEl && this.activeEditor.actionBarEl.contains(target)) ||
+          target.closest('.inline-text-action-bar') ||
+          target.closest('.inline-text-drag-handle') ||
+          target.closest('.inline-text-input-box') ||
+          target.closest('#secondary-toolbar') ||
+          target.closest('.secondary-toolbar') ||
+          target.closest('.winword-format-bar') ||
+          target.closest('.pro-slim-header') ||
+          target.closest('.pro-dropdown-panel') ||
+          target.closest('#contextual-feature-bar') ||
+          target.closest('#modal-font-fallback')
+        ) {
+          return;
+        }
+
+        // check whether the user actually edited the text or formatting
+        const ed = this.activeEditor;
+        const curTxt = (ed.inputEl ? (ed.inputEl.innerText || ed.inputEl.textContent || '') : '').replace(/\r/g, '').replace(/\u00a0/g, ' ');
+        const sp = ed.span || {};
+        const origBold = Boolean(sp.isBold || (sp.fontWeight && sp.fontWeight >= 600));
+        const origItalic = Boolean(sp.isItalic || sp.fontStyle === 'italic');
+        const origU = Boolean(sp.textDecoration && sp.textDecoration.includes('underline'));
+        const origS = Boolean(sp.textDecoration && sp.textDecoration.includes('line-through'));
+        const st = ed.editStyle || {};
+        const hasEdits = (
+          curTxt !== ed.originalSelectedText ||
+          Boolean(st.isBold) !== origBold ||
+          Boolean(st.isItalic) !== origItalic ||
+          Boolean(st.underline) !== origU ||
+          Boolean(st.strikethrough) !== origS ||
+          ed.hasMoved ||
+          Math.abs((st.fontSize || 12) - this.sanitizeMetric(sp.size, 12)) > 0.25 ||
+          String(st.color || '').toLowerCase() !== String(sp.color || '#000000').toLowerCase() ||
+          String(st.fontFamily || '').toLowerCase() !== String(sp.font || 'Helvetica').toLowerCase()
+        );
+
+        // suppress the immediately following mouseup so closing/committing an editor
+        this._suppressNextMouseUpUntil = Date.now() + 350;
+        if (hasEdits) {
+          this.commitActiveEditor();
+        } else {
+          // clicking outside without edits cancels cleanly and restores original PDF text
+          this.cancelActiveEditor();
+        }
+      }, true);
+
+      // escape key always cancels active editor cleanly; Shift+Enter in Edit Text
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && this.activeEditor) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          this.cancelActiveEditor();
+          return;
+        }
+        if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && this.isActive && !this.activeEditor) {
+          const tgt = this.hoveredLine || this.lastFocusedLine;
+          if (tgt && tgt.lineBbox) {
+            e.preventDefault();
+            e.stopPropagation();
+            this.pushDownAtActiveLine(16);
+          }
+        }
+      }, true);
+
+      this.setupToolbarListeners();
+    }
+
+    getActiveSelectionRange() {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+        return sel.getRangeAt(0).cloneRange();
+      }
+      if (this.lastActiveRange && (Date.now() - (this.lastActiveRangeTimestamp || 0) < 6000)) {
+        return this.lastActiveRange;
+      }
+      return null;
+    }
+
+    // capture any native text selection from PDF.js textLayer right before entering
+    capturePreActivationSelection() {
+      const sel = window.getSelection();
+      let range = null;
+      if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+        range = sel.getRangeAt(0);
+      } else if (this.lastActiveRange && (Date.now() - this.lastActiveRangeTimestamp < 4000)) {
+        range = this.lastActiveRange;
+      }
+      if (!range) {
+        this._preActivationSelection = null;
+        return;
+      }
+      const text = range.toString();
+      if (!text || !text.trim()) {
+        this._preActivationSelection = null;
+        return;
+      }
+      const node = range.startContainer;
+      const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+      const pageWrapper = el ? el.closest('.page-wrapper') : null;
+      if (!pageWrapper) {
+        this._preActivationSelection = null;
+        return;
+      }
+      const rect = range.getBoundingClientRect();
+      const wrapRect = pageWrapper.getBoundingClientRect();
+      const pageIndex = this._getPageIndexForWrapper(pageWrapper);
+      if (pageIndex < 0 || rect.width <= 0 || rect.height <= 0) {
+        this._preActivationSelection = null;
+        return;
+      }
+      const zoom = window.currentZoom || this.currentZoom || 1;
+      const style = window.getComputedStyle(pageWrapper);
+      const padLeft = parseFloat(style.paddingLeft) || 0;
+      const padTop = parseFloat(style.paddingTop) || 0;
+      this._preActivationSelection = {
+        text,
+        pageIndex,
+        pdfRect: [
+          (rect.left - wrapRect.left - padLeft) / zoom,
+          (rect.top - wrapRect.top - padTop) / zoom,
+          (rect.right - wrapRect.left - padLeft) / zoom,
+          (rect.bottom - wrapRect.top - padTop) / zoom
+        ]
+      };
+    }
+
+    _getPageIndexForWrapper(pageWrapper) {
+      if (!pageWrapper || !window.engine || !Array.isArray(window.engine.pages)) return -1;
+      const idxAttr = pageWrapper.dataset ? parseInt(pageWrapper.dataset.pageIndex, 10) : NaN;
+      if (!isNaN(idxAttr) && idxAttr >= 0 && idxAttr < window.engine.pages.length) return idxAttr;
+      const id = pageWrapper.id || '';
+      return window.engine.pages.findIndex(p => p && (`wrapper_${p.id}` === id || p.pageElement === pageWrapper));
+    }
+
+    // liquidates all in-memory editor states, caches, ranges, and DOM overlays
+    liquidateState() {
+      this.cancelActiveEditor();
+      this.pageSpansCache = {};
+      this.lastActiveRange = null;
+      this.lastActiveRangeTimestamp = 0;
+      this._preActivationSelection = null;
+      this.pendingUpdates = [];
+      this.isActive = false;
+      this._isCommitting = false;
+      this._activeCommitPromise = null;
+      this._isReflowing = false;
+      this.hoveredLine = null;
+      this.lastFocusedLine = null;
+      const btn = document.getElementById('tool-edit-text');
+      if (btn) btn.classList.remove('active');
+      document.querySelectorAll('.page-wrapper.edit-text-mode').forEach(pw => pw.classList.remove('edit-text-mode'));
+      document.querySelectorAll('.inline-text-overlay-layer').forEach(layer => {
+        layer.innerHTML = '';
+        layer.classList.remove('active');
+        layer.style.setProperty('pointer-events', 'none', 'important');
+      });
+      this._evictAllEditorElements();
+    }
+
+    _evictAllEditorElements() {
+      document.querySelectorAll(
+        '.inline-text-drag-handle, .inline-text-mask-box, .inline-text-input-box, .inline-text-action-bar'
+      ).forEach(el => {
+        try {
+          el.style.setProperty('pointer-events', 'none', 'important');
+          el.remove();
+        } catch (e) {}
+      });
+    }
+
+    setupToolbarListeners() {
+      const toolFontFam = document.getElementById('tool-font-family');
+      const toolFontSize = document.getElementById('tool-font-size');
+      const btnBold = document.getElementById('btn-bold');
+      const btnItalic = document.getElementById('btn-italic');
+      const btnUnderline = document.getElementById('btn-underline');
+      const btnStrike = document.getElementById('btn-strikethrough');
+
+      const applyStyleToActiveInput = (cssProp, cssValue, execCmd, execVal) => {
+        if (!this.activeEditor || !this.activeEditor.inputEl) return;
+        const inputEl = this.activeEditor.inputEl;
+        inputEl.focus();
+        const sel = window.getSelection ? window.getSelection() : null;
+        const hasSubSel = sel && !sel.isCollapsed &&
+          inputEl.contains(sel.anchorNode) && inputEl.contains(sel.focusNode);
+        const fullText = (inputEl.innerText || inputEl.textContent || '').trim();
+        const selText = sel ? sel.toString().trim() : '';
+        const isPartial = hasSubSel && selText.length > 0 && selText.length < fullText.length;
+
+        if (isPartial && execCmd) {
+          try {
+            document.execCommand(execCmd, false, execVal);
+            if (execCmd === 'fontSize') {
+              inputEl.querySelectorAll('font[size]').forEach(fontEl => {
+                fontEl.style.fontSize = cssValue;
+                fontEl.removeAttribute('size');
+              });
+            }
+          } catch (e) {
+            inputEl.style[cssProp] = cssValue;
+          }
+        } else {
+          inputEl.style[cssProp] = cssValue;
+          inputEl.querySelectorAll('*').forEach(child => {
+            child.style[cssProp] = cssValue;
+            if (cssProp === 'fontSize') child.removeAttribute('size');
+          });
+        }
+        this._syncEditorDimensions();
+      };
+
+      this._applyStyleToActiveInput = applyStyleToActiveInput;
+
+      // keep focus inside active inline editor when clicking formatting buttons
+      [btnBold, btnItalic, btnUnderline, btnStrike].forEach(b => {
+        if (!b) return;
+        b.addEventListener('mousedown', (e) => {
+          if (this.activeEditor && this.activeEditor.inputEl) {
+            e.preventDefault();
+          }
+        });
+      });
+
+      if (toolFontFam) {
+        toolFontFam.addEventListener('change', (e) => {
+          if (!this.activeEditor || !this.activeEditor.inputEl) return;
+          e.stopImmediatePropagation();
+          this.applyFormattingCommand('fontFamily', e.target.value);
+        });
+      }
+
+      if (toolFontSize) {
+        const handleSize = (e) => {
+          if (!this.activeEditor || !this.activeEditor.inputEl) return;
+          e.stopImmediatePropagation();
+          this.applyFormattingCommand('fontSize', e.target.value);
+        };
+        toolFontSize.addEventListener('change', handleSize);
+        toolFontSize.addEventListener('input', handleSize);
+      }
+
+      if (btnBold) {
+        btnBold.addEventListener('click', (e) => {
+          if (!this.activeEditor || !this.activeEditor.inputEl) return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const cur = this.activeEditor.editStyle.isBold;
+          this.applyFormattingCommand('bold', !cur);
+        });
+      }
+
+      if (btnItalic) {
+        btnItalic.addEventListener('click', (e) => {
+          if (!this.activeEditor || !this.activeEditor.inputEl) return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const cur = this.activeEditor.editStyle.isItalic;
+          this.applyFormattingCommand('italic', !cur);
+        });
+      }
+
+      if (btnUnderline) {
+        btnUnderline.addEventListener('click', (e) => {
+          if (!this.activeEditor || !this.activeEditor.inputEl) return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const cur = this.activeEditor.editStyle.underline;
+          this.applyFormattingCommand('underline', !cur);
+        });
+      }
+
+      if (btnStrike) {
+        btnStrike.addEventListener('click', (e) => {
+          if (!this.activeEditor || !this.activeEditor.inputEl) return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const cur = this.activeEditor.editStyle.strikethrough;
+          this.applyFormattingCommand('strikethrough', !cur);
+        });
+      }
+
+      document.querySelectorAll('.color-swatch, #tool-color').forEach(el => {
+        el.addEventListener('click', (e) => {
+          if (!this.activeEditor || !this.activeEditor.inputEl) return;
+          const color = el.dataset.color || el.value;
+          if (color) {
+            e.stopImmediatePropagation();
+            this.applyFormattingCommand('color', color);
+          }
+        });
+        if (el.id === 'tool-color') {
+          el.addEventListener('input', (e) => {
+            if (!this.activeEditor || !this.activeEditor.inputEl) return;
+            e.stopImmediatePropagation();
+            this.applyFormattingCommand('color', e.target.value);
+          });
+        }
+      });
+    }
+
+    _updateTextDecorationOnInput() {
+      if (!this.activeEditor || !this.activeEditor.inputEl) return;
+      const st = this.activeEditor.editStyle;
+      const tokens = [];
+      if (st.underline) tokens.push('underline');
+      if (st.strikethrough) tokens.push('line-through');
+      const dec = tokens.length ? tokens.join(' ') : 'none';
+      this.activeEditor.inputEl.style.textDecoration = dec;
+      this.activeEditor.inputEl.querySelectorAll('*').forEach(ch => {
+        ch.style.textDecoration = dec;
+      });
+    }
+
+    applyFormattingCommand(cmd, val) {
+      if (!this.activeEditor || !this.activeEditor.inputEl) return;
+      const inputEl = this.activeEditor.inputEl;
+      const st = this.activeEditor.editStyle;
+      const zoom = this.activeEditor.zoom || window.currentZoom || 1;
+      const applyStyle = this._applyStyleToActiveInput || ((p, v) => { inputEl.style[p] = v; });
+
+      if (cmd === 'fontSize') {
+        const ptSize = parseFloat(val);
+        if (!ptSize || isNaN(ptSize) || ptSize < 4) return;
+        st.fontSize = ptSize;
+        const pxSize = Math.max(4, Math.round(ptSize * zoom * 100) / 100);
+        applyStyle('fontSize', `${pxSize}px`, 'fontSize', '7');
+        inputEl.style.fontSize = `${pxSize}px`;
+        const el = document.getElementById('tool-font-size');
+        if (el && document.activeElement !== el) el.value = String(Math.round(ptSize));
+      } else if (cmd === 'fontFamily') {
+        const primaryName = String(val || 'Helvetica').split(',')[0].replace(/['"]/g, '').trim();
+        st.fontFamily = primaryName;
+        st.fontCss = val;
+        applyStyle('fontFamily', val, 'fontName', primaryName);
+        inputEl.style.fontFamily = val;
+      } else if (cmd === 'color' || cmd === 'fill') {
+        st.color = val;
+        applyStyle('color', val, 'foreColor', val);
+        inputEl.style.color = val;
+      } else if (cmd === 'bold' || cmd === 'fontWeight') {
+        const isBold = val === 'bold' || val === true || Number(val) >= 600;
+        st.isBold = isBold;
+        const w = isBold ? '700' : '400';
+        applyStyle('fontWeight', w, 'bold', null);
+        inputEl.style.fontWeight = w;
+        const btn = document.getElementById('btn-bold');
+        if (btn) btn.classList.toggle('active', isBold);
+      } else if (cmd === 'italic' || cmd === 'fontStyle') {
+        const isItalic = val === 'italic' || val === true;
+        st.isItalic = isItalic;
+        const fs = isItalic ? 'italic' : 'normal';
+        applyStyle('fontStyle', fs, 'italic', null);
+        inputEl.style.fontStyle = fs;
+        const btn = document.getElementById('btn-italic');
+        if (btn) btn.classList.toggle('active', isItalic);
+      } else if (cmd === 'underline') {
+        const isU = val === 'underline' || val === true;
+        st.underline = isU;
+        this._updateTextDecorationOnInput();
+        const btn = document.getElementById('btn-underline');
+        if (btn) btn.classList.toggle('active', isU);
+      } else if (cmd === 'strikethrough' || cmd === 'linethrough') {
+        const isS = val === 'line-through' || val === 'strikethrough' || val === true;
+        st.strikethrough = isS;
+        this._updateTextDecorationOnInput();
+        const btn = document.getElementById('btn-strikethrough');
+        if (btn) btn.classList.toggle('active', isS);
+      }
+      this._syncEditorDimensions();
+    }
+
+    toggleActive() {
+      this.setActive(!this.isActive);
+    }
+
+    setActive(active) {
+      const wantActive = Boolean(active);
+      const btn = document.getElementById('tool-edit-text');
+      if (btn) {
+        btn.classList.toggle('active', wantActive);
+      }
+
+      if (wantActive && !this.isActive) {
+        // capture any pre-selected text from PDF.js textLayer before turning on Edit
+        this.capturePreActivationSelection();
+      }
+
+      if (this.isActive === wantActive) {
+        // even if already inactive, ensure no orphan boxes remain
+        if (!wantActive) {
+          this.cancelActiveEditor();
+          this._evictAllEditorElements();
+        }
+        return;
+      }
+
+      this.isActive = wantActive;
+
+      // deactivating Edit Text mode always cancels any uncommitted editor & restores
+      if (!this.isActive) {
+        this.cancelActiveEditor();
+        this._evictAllEditorElements();
+        document.querySelectorAll('.page-wrapper.edit-text-mode').forEach(pw => {
+          pw.classList.remove('edit-text-mode');
+        });
+        document.querySelectorAll('.inline-text-overlay-layer').forEach(layer => {
+          layer.classList.remove('active');
+          layer.style.setProperty('pointer-events', 'none', 'important');
+          layer.querySelectorAll('.inline-text-block-box, .inline-text-line-box, .inline-text-span-box, .inline-text-run').forEach(box => {
+            box.style.setProperty('pointer-events', 'none', 'important');
+          });
+        });
+        this._preActivationSelection = null;
+        if (typeof window.showToast === 'function') {
+          window.showToast('Edit Text mode exited', 'info', 1800);
+        }
+        return;
+      }
+
+      // activating Edit Text mode
+      document.querySelectorAll('.page-wrapper').forEach(pw => {
+        pw.classList.add('edit-text-mode');
+      });
+      document.querySelectorAll('.inline-text-overlay-layer').forEach(layer => {
+        layer.classList.add('active');
+        layer.style.setProperty('pointer-events', 'auto', 'important');
+      });
+
+      if (typeof window.showToast === 'function') {
+        window.showToast('Edit Text active: Click text to edit (Enter = New line, Ctrl+Enter / ✓ Apply = Save, Shift+Enter = Push down, Esc = Cancel)', 'info', 3600);
+      }
+
+      this.refreshAllPageOverlays().then(() => {
+        if (!this.isActive) return;
+        // if the user already selected text before clicking "Edit Text", open strictly
+        if (this._preActivationSelection) {
+          const pre = this._preActivationSelection;
+          this._preActivationSelection = null;
+          this._openFromPreSelection(pre);
+        }
+      });
+    }
+
+    _openFromPreSelection(pre) {
+      if (!pre || !pre.text || !pre.text.trim()) return;
+      const pageData = this.pageSpansCache[pre.pageIndex];
+      const pageModel = window.engine && window.engine.pages ? window.engine.pages[pre.pageIndex] : null;
+      const pageWrapper = pageModel ? (pageModel.pageElement || document.getElementById(`wrapper_${pageModel.id}`)) : null;
+      if (!pageData || !pageWrapper) return;
+
+      const [rx0, ry0, rx1, ry1] = pre.pdfRect;
+      const cx = (rx0 + rx1) / 2;
+      const cy = (ry0 + ry1) / 2;
+      const searchStr = pre.text.trim();
+
+      // find span whose bbox contains/overlaps the selection center and contains the
+      let bestSpan = null;
+      let bestDist = Infinity;
+      for (const sp of (pageData.spans || [])) {
+        const [x0, y0, x1, y1] = sp.bbox || [0, 0, 0, 0];
+        const overlapsY = cy >= y0 - 4 && cy <= y1 + 4;
+        const overlapsX = rx1 >= x0 - 4 && rx0 <= x1 + 4;
+        if (overlapsY && overlapsX && sp.text && sp.text.includes(searchStr)) {
+          const dist = Math.hypot(((x0 + x1) / 2) - cx, ((y0 + y1) / 2) - cy);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestSpan = sp;
+          }
+        }
+      }
+
+      if (bestSpan) {
+        const idx = bestSpan.text.indexOf(searchStr);
+        if (idx !== -1) {
+          const zoom = window.currentZoom || this.currentZoom || 1;
+          const subBbox = this._computeSubSpanBbox(bestSpan, idx, idx + searchStr.length, pre.pdfRect);
+          this.openEditorForSubstring({
+            span: bestSpan,
+            charStart: idx,
+            charEnd: idx + searchStr.length,
+            selectedText: searchStr,
+            subBbox,
+            pageIndex: pre.pageIndex,
+            pageWrapper,
+            zoom
+          });
+        }
+      }
+    }
+
+    async _parseJsonResponseSafe(res, opLabel = 'request') {
+      const ct = (res && res.headers && res.headers.get('content-type')) ? res.headers.get('content-type').toLowerCase() : '';
+      if (ct.includes('application/json')) {
+        return await res.json();
+      }
+      const rawText = await res.text().catch(() => '');
+      const status = res ? res.status : 0;
+      const hint = status === 504 ? 'Server gateway timeout (504)'
+        : status === 502 || status === 503 ? `Server temporarily busy (${status})`
+        : status === 429 ? 'Rate limit reached (429) — please retry momentarily'
+        : status === 413 ? 'PDF payload exceeded upload size limit (413)'
+        : `Server returned non-JSON response (HTTP ${status || 'error'})`;
+      throw new Error(`${hint} during ${opLabel}`);
+    }
+
+    _getVisiblePageIndices(bufferPages = 1) {
+      if (!window.engine || !window.engine.pages) return [];
+      const total = window.engine.pages.length;
+      if (total <= 6) {
+        return Array.from({ length: total }, (_, idx) => idx);
+      }
+      const vpEl = document.getElementById('viewport');
+      const vpRect = vpEl ? vpEl.getBoundingClientRect() : { top: 0, bottom: window.innerHeight || 900 };
+      const visible = new Set();
+      for (let i = 0; i < total; i++) {
+        const pm = window.engine.pages[i];
+        const pw = pm && (pm.pageElement || document.getElementById(`wrapper_${pm.id}`));
+        if (!pw) continue;
+        const r = pw.getBoundingClientRect();
+        if (r.bottom >= vpRect.top - 150 && r.top <= vpRect.bottom + 150) {
+          for (let b = Math.max(0, i - bufferPages); b <= Math.min(total - 1, i + bufferPages); b++) {
+            visible.add(b);
+          }
+        }
+      }
+      if (visible.size === 0) {
+        const act = typeof window.activePageIndex === 'number' ? window.activePageIndex : 0;
+        for (let b = Math.max(0, act - bufferPages); b <= Math.min(total - 1, act + bufferPages); b++) {
+          visible.add(b);
+        }
+      }
+      return Array.from(visible).sort((a, b) => a - b);
+    }
+
+    _bindLazyOverlayScroll() {
+      if (this._lazyOverlayScrollBound) return;
+      const vpEl = document.getElementById('viewport');
+      if (!vpEl) return;
+      this._lazyOverlayScrollBound = true;
+      let scrollTimer = null;
+      vpEl.addEventListener('scroll', () => {
+        if (!this.isActive) return;
+        if (scrollTimer) clearTimeout(scrollTimer);
+        scrollTimer = setTimeout(() => {
+          if (this.isActive) {
+            this.refreshAllPageOverlays().catch(() => {});
+          }
+        }, 180);
+      }, { passive: true });
+    }
+
+    async refreshAllPageOverlays() {
+      if (!window.engine || !window.engine.pages) return;
+      const zoom = window.currentZoom || 1;
+      this.currentZoom = zoom;
+      this._bindLazyOverlayScroll();
+      // viewport-lazy extraction: never flood the server with 171 sequential requests
+      const targetIndices = this._getVisiblePageIndices(1);
+      for (const i of targetIndices) {
+        if (!this.isActive) return;
+        const pageModel = window.engine.pages[i];
+        if (pageModel && !pageModel.isBlank) {
+          await this.renderPageOverlay(pageModel, i, zoom);
+        }
+      }
+    }
+
+    async fetchPageSpans(pageIndex, pageModel) {
+      if (this.pageSpansCache[pageIndex]) {
+        return this.pageSpansCache[pageIndex];
+      }
+      if (!pageModel || !pageModel.sourcePdfBytes) {
+        return { spans: [], lines: [], blocks: [], fonts: [] };
+      }
+      if (!this._inFlightSpanFetches) this._inFlightSpanFetches = new Map();
+      if (this._inFlightSpanFetches.has(pageIndex)) {
+        return this._inFlightSpanFetches.get(pageIndex);
+      }
+
+      const fetchTask = (async () => {
+        try {
+          const password = (window.engine && window.engine.docSecurity && window.engine.docSecurity.currentPassword) || null;
+          // single-Page Transfer: extract ~0.35MB 1-page slice instead of uploading 11.9MB
+          let uploadBuf = pageModel.sourcePdfBytes;
+          let reqPageIdx = pageModel.originalPageIndex !== undefined ? pageModel.originalPageIndex : pageIndex;
+          if (!password && window.engine && window.engine.pages && window.engine.pages.length > 1
+              && typeof window.engine.extractSinglePageBytes === 'function') {
+            const sliceBuf = await window.engine.extractSinglePageBytes(pageIndex);
+            if (sliceBuf) {
+              uploadBuf = sliceBuf;
+              reqPageIdx = 0;
+            }
+          }
+          const b64Pdf = this.arrayBufferToBase64(uploadBuf);
+          const apiUrl = (typeof window._getApiEndpoint === 'function')
+            ? window._getApiEndpoint('/api/extract-page-text')
+            : '/api/extract-page-text';
+
+          let data = null;
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const res = await fetch(apiUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                pdfBase64: b64Pdf,
+                pageIndex: reqPageIdx,
+                password
+              })
+            });
+            if ((res.status === 429 || res.status === 503) && attempt === 0) {
+              await new Promise(r => setTimeout(r, 900));
+              continue;
+            }
+            data = await this._parseJsonResponseSafe(res, `extracting text spans on Page ${pageIndex + 1}`);
+            break;
+          }
+
+          if (!data || !data.success) {
+            console.warn('Failed to extract text spans for page', pageIndex, data && data.error);
+            return { spans: [], lines: [], blocks: [], fonts: [] };
+          }
+
+          if (data.fonts) {
+            await this.bindFonts(data.fonts);
+          }
+
+          const pageLayoutData = {
+            spans: data.spans || [],
+            lines: data.lines || [],
+            blocks: data.blocks || data.paragraphs || [],
+            fonts: data.fonts || []
+          };
+
+          if (window.useEditorStore && typeof window.useEditorStore.setBaselineLayout === 'function') {
+            window.useEditorStore.setBaselineLayout(pageIndex, pageLayoutData);
+          }
+
+          this.pageSpansCache[pageIndex] = pageLayoutData;
+          return pageLayoutData;
+        } catch (err) {
+          console.error('Error fetching page text spans:', err);
+          if (typeof window.logServerAction === 'function') {
+            window.logServerAction('TEXT_SPAN_EXTRACT_ERROR', `Page ${pageIndex + 1}: ${err.message}`, 'ERROR');
+          }
+          return { spans: [], lines: [], blocks: [], fonts: [] };
+        } finally {
+          this._inFlightSpanFetches.delete(pageIndex);
+        }
+      })();
+
+      this._inFlightSpanFetches.set(pageIndex, fetchTask);
+      return fetchTask;
+    }
+
+    sanitizeMetric(val, fallback = 0) {
+      if (typeof val !== 'number' || isNaN(val) || !isFinite(val)) return fallback;
+      return val;
+    }
+
+    isValidWebFont(dataUri) {
+      if (!dataUri || typeof dataUri !== 'string') return false;
+      const commaIdx = dataUri.indexOf(',');
+      if (commaIdx === -1) return false;
+      try {
+        const b64Header = dataUri.slice(commaIdx + 1, commaIdx + 2500);
+        const binStr = atob(b64Header);
+        if (binStr.length < 12) return false;
+        const sig = binStr.slice(0, 4);
+        if (sig === '\x00\x01\x00\x00' || sig === 'true' || sig === 'OTTO') {
+          const numTables = (binStr.charCodeAt(4) << 8) | binStr.charCodeAt(5);
+          if (binStr.length < 12 + numTables * 16) return false;
+          let hasOS2 = false, hasCmap = false, hasHead = false;
+          for (let i = 0; i < numTables; i++) {
+            const off = 12 + i * 16;
+            const tag = binStr.slice(off, off + 4);
+            if (tag === 'OS/2') hasOS2 = true;
+            else if (tag === 'cmap') hasCmap = true;
+            else if (tag === 'head') hasHead = true;
+          }
+          return hasOS2 && hasCmap && hasHead;
+        }
+        if (sig === 'wOFF') {
+          const numTables = (binStr.charCodeAt(12) << 8) | binStr.charCodeAt(13);
+          if (binStr.length < 44 + numTables * 20) return false;
+          for (let i = 0; i < numTables; i++) {
+            if (binStr.slice(44 + i * 20, 48 + i * 20) === 'OS/2') return true;
+          }
+          return false;
+        }
+        return sig === 'wOF2';
+      } catch (e) {
+        return false;
+      }
+    }
+
+    async bindFonts(fonts) {
+      if (!fonts || typeof fonts !== 'object') return;
+      const list = Array.isArray(fonts) ? fonts : Object.values(fonts);
+      for (const fontInfo of list) {
+        if (!fontInfo || !fontInfo.dataUri || !this.isValidWebFont(fontInfo.dataUri)) continue;
+        const rawFamily = fontInfo.cleanFontFamily || fontInfo.cleanName ||
+          (fontInfo.fontName ? fontInfo.fontName.replace(/^.*?[+#]/, '') : 'font');
+        const cleanFamily = rawFamily.replace(/[^a-zA-Z0-9_-]/g, '');
+        if (!cleanFamily) continue;
+        const fontFaceFamily = `pdf-font-${cleanFamily}`;
+        if (this.loadedFontFaces.has(fontFaceFamily)) continue;
+        try {
+          if (window.FontFace) {
+            const fontFace = new FontFace(fontFaceFamily, `url("${fontInfo.dataUri}")`);
+            await fontFace.load();
+            document.fonts.add(fontFace);
+            this.loadedFontFaces.add(fontFaceFamily);
+          }
+        } catch (e) {
+          // safe fallback to system fonts
+        }
+      }
+    }
+
+    getFontCSS(span) {
+      if (!span) return 'Helvetica, Arial, sans-serif';
+      const rawFont = span._userFont || span.font || 'Helvetica';
+      const cleanName = String(rawFont).split('+').pop().replace(/[-_](Regular|Bold|Italic|Oblique|BoldItalic|MT|PS).*$/i, '').trim();
+      const safeClean = cleanName.replace(/[^a-zA-Z0-9_-]/g, '');
+      const pdfFace = `pdf-font-${safeClean}`;
+      const fallback = span.fallbackFamily ||
+        (span.isMono ? "'Courier New', Courier, monospace" :
+          span.isSerif ? "'Times New Roman', Times, Georgia, serif" :
+            "'Helvetica Neue', Helvetica, Arial, sans-serif");
+      if (safeClean && this.loadedFontFaces.has(pdfFace)) {
+        return `"${pdfFace}", "${cleanName}", ${fallback}`;
+      }
+      if (cleanName && !/^[A-Za-z]{1,2}\d+$/.test(cleanName)) {
+        return `"${cleanName}", ${fallback}`;
+      }
+      return fallback;
+    }
+
+    // renders selectable line/run hitboxes over a page
+    async renderPageOverlay(pageModel, pageIndex, zoom) {
+      const pageWrapper = pageModel.pageElement || document.getElementById(`wrapper_${pageModel.id}`);
+      if (!pageWrapper) return;
+      this.currentZoom = zoom;
+
+      let overlay = pageWrapper.querySelector('.inline-text-overlay-layer');
+      if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.className = 'inline-text-overlay-layer';
+        pageWrapper.appendChild(overlay);
+      }
+
+      overlay.classList.toggle('active', this.isActive);
+      overlay.style.setProperty('pointer-events', this.isActive ? 'auto' : 'none', 'important');
+
+      if (pageModel.isBlank) {
+        overlay.innerHTML = '';
+        return;
+      }
+
+      let pageData = null;
+      if (window.useEditorStore && typeof window.useEditorStore.getResolvedPageSpans === 'function') {
+        const fromStore = window.useEditorStore.getResolvedPageSpans(pageIndex);
+        if (fromStore && fromStore.spans && fromStore.spans.length > 0) {
+          pageData = fromStore;
+        }
+      }
+      if (!pageData) {
+        pageData = await this.fetchPageSpans(pageIndex, pageModel);
+      }
+
+      const spans = pageData.spans || [];
+      const lines = pageData.lines || [];
+
+      overlay.innerHTML = '';
+      overlay.dataset.pageIndex = String(pageIndex);
+
+      const style = window.getComputedStyle(pageWrapper);
+      const padLeft = parseFloat(style.paddingLeft) || 0;
+      const padTop = parseFloat(style.paddingTop) || 0;
+
+      // render every span at its exact PDF bbox so multi-column layouts, tables &
+      const renderSpanList = (spans && spans.length > 0) ? spans : lines.flatMap(l => l.spans || []);
+      for (const span of renderSpanList) {
+        if (!span || !span.text || !String(span.text).trim()) continue;
+        const sBbox = span.bbox || [0, 0, 100, 16];
+        const sb0 = this.sanitizeMetric(sBbox[0], 0);
+        const sb1 = this.sanitizeMetric(sBbox[1], 0);
+        const sb2 = this.sanitizeMetric(sBbox[2], sb0 + 40);
+        const sb3 = this.sanitizeMetric(sBbox[3], sb1 + 14);
+        const boxW = Math.max(6, Math.round((sb2 - sb0) * zoom));
+        const boxH = Math.max(8, Math.round((sb3 - sb1) * zoom));
+
+        const lineBox = document.createElement('div');
+        lineBox.className = 'inline-text-line-box';
+        lineBox._lineData = { bbox: [sb0, sb1, sb2, sb3] };
+        lineBox.dataset.spanId = span.structuralPathId || span.spanId || '';
+        lineBox.dataset.pageIndex = String(pageIndex);
+        lineBox.style.left = `${Math.round(sb0 * zoom) + padLeft}px`;
+        lineBox.style.top = `${Math.round(sb1 * zoom) + padTop}px`;
+        lineBox.style.width = `${boxW}px`;
+        lineBox.style.height = `${boxH}px`;
+        lineBox.style.lineHeight = `${boxH}px`;
+        lineBox.style.overflow = 'visible';
+
+        const runSpan = document.createElement('span');
+        runSpan.className = 'inline-text-run';
+        runSpan.dataset.spanId = span.structuralPathId || span.spanId || '';
+        runSpan.dataset.pageIndex = String(pageIndex);
+        runSpan._spanData = span;
+        runSpan.textContent = span.text || '';
+        runSpan.style.fontFamily = this.getFontCSS(span);
+        const spanSizePt = this.sanitizeMetric(span.size, 12);
+        runSpan.style.fontSize = `${(spanSizePt * zoom).toFixed(2)}px`;
+        runSpan.style.fontWeight = span.fontWeight ? String(span.fontWeight) : (span.isBold ? '700' : '400');
+        runSpan.style.fontStyle = span.fontStyle || (span.isItalic ? 'italic' : 'normal');
+        const spanLs = this.sanitizeMetric(span.letterSpacing, 0);
+        const spanWs = this.sanitizeMetric(span.wordSpacing, 0);
+        if (spanLs) runSpan.style.letterSpacing = `${(spanLs * zoom).toFixed(3)}px`;
+        if (spanWs) runSpan.style.wordSpacing = `${(spanWs * zoom).toFixed(3)}px`;
+
+        lineBox.appendChild(runSpan);
+        lineBox.addEventListener('mouseenter', () => {
+          if (!this.isActive) return;
+          lineBox.classList.add('flow-hover-target');
+          this.hoveredLine = {
+            pageIndex,
+            span,
+            lineBbox: [sb0, sb1, sb2, sb3]
+          };
+        });
+        lineBox.addEventListener('mouseleave', () => {
+          lineBox.classList.remove('flow-hover-target');
+          if (this.hoveredLine && this.hoveredLine.span === span) {
+            this.hoveredLine = null;
+          }
+        });
+        overlay.appendChild(lineBox);
+      }
+
+      // bind overlay-level selection interaction ONCE per overlay element
+      if (!overlay._selectionBound) {
+        overlay._selectionBound = true;
+        this._bindOverlaySelectionEvents(overlay, pageWrapper);
+      }
+    }
+
+    _isRectNearPointerDrag(rect, downPos, upX, upY, tolerancePx = 42) {
+      if (!rect || (rect.width === 0 && rect.height === 0)) return false;
+      const minX = (downPos ? Math.min(downPos.x, upX) : upX) - tolerancePx;
+      const maxX = (downPos ? Math.max(downPos.x, upX) : upX) + tolerancePx;
+      const minY = (downPos ? Math.min(downPos.y, upY) : upY) - tolerancePx;
+      const maxY = (downPos ? Math.max(downPos.y, upY) : upY) + tolerancePx;
+      return !(rect.right < minX || rect.left > maxX || rect.bottom < minY || rect.top > maxY);
+    }
+
+    _bindOverlaySelectionEvents(overlay, pageWrapper) {
+      overlay.addEventListener('mousedown', (e) => {
+        if (!this.isActive || e.button !== 0) return;
+        this._pointerDownPos = { x: e.clientX, y: e.clientY, time: Date.now() };
+        // clear any stale previous browser selection so a click on empty space can
+        if (!this.activeEditor) {
+          const sel = window.getSelection();
+          if (sel && sel.rangeCount > 0) {
+            try { sel.removeAllRanges(); } catch (_) {}
+          }
+        }
+      });
+
+      overlay.addEventListener('mouseup', (e) => {
+        if (!this.isActive || e.button !== 0) return;
+        if (this._isCommitting || (this._suppressNextMouseUpUntil && Date.now() < this._suppressNextMouseUpUntil)) {
+          return;
+        }
+        if (this.activeEditor && this.activeEditor.inputEl && this.activeEditor.inputEl.contains(e.target)) {
+          return;
+        }
+        const pageIndex = parseInt(overlay.dataset.pageIndex, 10);
+        if (isNaN(pageIndex) || pageIndex < 0) return;
+        const downSnapshot = this._pointerDownPos ? { ...this._pointerDownPos } : { x: e.clientX, y: e.clientY };
+        const upX = e.clientX;
+        const upY = e.clientY;
+
+        // defer 1 tick so browser finalizes Selection range on drag or double-click
+        setTimeout(() => {
+          if (!this.isActive) return;
+          if (this.activeEditor || this._isCommitting) return;
+
+          const dist = Math.hypot(upX - downSnapshot.x, upY - downSnapshot.y);
+          const sel = window.getSelection();
+          if (dist > 5 && sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+            const range = sel.getRangeAt(0);
+            const common = range.commonAncestorContainer;
+            const ancestorEl = common.nodeType === Node.ELEMENT_NODE ? common : common.parentElement;
+            if (ancestorEl && overlay.contains(ancestorEl)) {
+              const rRect = range.getBoundingClientRect();
+              // strict proximity guard: reject browser-snapped ranges far away from where the
+              if (this._isRectNearPointerDrag(rRect, downSnapshot, upX, upY, 45)) {
+                const opened = this.openEditorForSelectionRange(range, pageIndex, pageWrapper);
+                if (opened) return;
+              } else {
+                try { sel.removeAllRanges(); } catch (_) {}
+              }
+            }
+          }
+
+          // collapsed single click: strictly hit-test only the exact word directly under
+          if (dist <= 8) {
+            this._openWordAtClientPoint(upX, upY, pageIndex, pageWrapper, overlay);
+          }
+        }, 10);
+      });
+
+      overlay.addEventListener('dblclick', (e) => {
+        if (!this.isActive || this._isCommitting) return;
+        if (this.activeEditor && this.activeEditor.inputEl && this.activeEditor.inputEl.contains(e.target)) {
+          return;
+        }
+        e.stopPropagation();
+        const pageIndex = parseInt(overlay.dataset.pageIndex, 10);
+        if (isNaN(pageIndex) || pageIndex < 0) return;
+
+        if (this.activeEditor) {
+          this.cancelActiveEditor();
+        }
+        this._openWordAtClientPoint(e.clientX, e.clientY, pageIndex, pageWrapper, overlay);
+      });
+    }
+
+    // strictly hit-tests only the text span directly under within a tight tolerance
+    _openWordAtClientPoint(clientX, clientY, pageIndex, pageWrapper, overlay) {
+      // check newly inserted Fabric Textbox / IText objects sitting on top of the PDF
+      try {
+        const pm = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
+        const fc = pm && pm.fabricCanvas ? pm.fabricCanvas : null;
+        const upperCanvas = pageWrapper ? pageWrapper.querySelector('.upper-canvas') : null;
+        if (fc && upperCanvas) {
+          const z = window.currentZoom || this.currentZoom || 1;
+          const uRect = upperCanvas.getBoundingClientRect();
+          const ptX = (clientX - uRect.left) / z;
+          const ptY = (clientY - uRect.top) / z;
+          const objs = fc.getObjects().slice().reverse();
+          for (const obj of objs) {
+            if (!obj || obj.visible === false) continue;
+            const t = String(obj.type || '').toLowerCase();
+            if (t !== 'textbox' && t !== 'i-text' && t !== 'text') continue;
+            if (!String(obj.text || '').trim()) continue;
+            const ow = (typeof obj.getScaledWidth === 'function') ? obj.getScaledWidth() : (obj.width || 60);
+            const oh = (typeof obj.getScaledHeight === 'function') ? obj.getScaledHeight() : (obj.height || 20);
+            let ox0 = Number(obj.left || 0);
+            let oy0 = Number(obj.top || 0);
+            if (obj.originX === 'center') ox0 -= ow / 2;
+            else if (obj.originX === 'right') ox0 -= ow;
+            if (obj.originY === 'center') oy0 -= oh / 2;
+            else if (obj.originY === 'bottom') oy0 -= oh;
+            if (ptX >= ox0 - 8 && ptX <= ox0 + ow + 8 && ptY >= oy0 - 8 && ptY <= oy0 + oh + 8) {
+              return this._openEditorForFabricText(obj, pageIndex, pageWrapper, z, [ox0, oy0, ox0 + ow, oy0 + oh]);
+            }
+          }
+        }
+      } catch (e) {}
+
+      // ( App-Inserted Table Auto-Open)
+      try {
+        const pm = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
+        if (pm && Array.isArray(pm.tables) && pm.tables.length > 0 && window.InteractiveTableOverlay
+            && typeof window.InteractiveTableOverlay.reopenCommittedTable === 'function') {
+          const z = window.currentZoom || this.currentZoom || 1;
+          const wRect = pageWrapper.getBoundingClientRect();
+          const st = window.getComputedStyle(pageWrapper);
+          const ptX = (clientX - wRect.left - (parseFloat(st.paddingLeft) || 0)) / z;
+          const ptY = (clientY - wRect.top - (parseFloat(st.paddingTop) || 0)) / z;
+          for (let tIdx = pm.tables.length - 1; tIdx >= 0; tIdx--) {
+            const tblRec = pm.tables[tIdx];
+            const tb = tblRec && tblRec.data && tblRec.data.bounds;
+            if (!tb) continue;
+            if (ptX >= tb.x0 - 4 && ptX <= tb.x0 + tb.w + 4 && ptY >= tb.y0 - 4 && ptY <= tb.y0 + tb.h + 4) {
+              // identify exact clicked cell to place cursor cleanly inside the rich table
+              const cols = (tblRec.data && tblRec.data.columns) || [];
+              let hitCol = 0;
+              let accX = tb.x0;
+              for (let ci = 0; ci < cols.length; ci++) {
+                const cw = Number(cols[ci].width || 100);
+                if (ptX <= accX + cw) { hitCol = ci; break; }
+                accX += cw;
+                hitCol = ci;
+              }
+              const hasHdr = cols.some(c => Boolean(c.header));
+              const hdrH = hasHdr ? Number(tblRec.data.headerHeight || 26) : 0;
+              let hitRow = -1; // 1 = header row, 0..N = body row
+              if (!hasHdr || ptY >= tb.y0 + hdrH) {
+                const rows = (tblRec.data && tblRec.data.rows) || [];
+                const defRh = Math.max(20, (tb.h - hdrH) / Math.max(1, rows.length));
+                let accY = tb.y0 + hdrH;
+                hitRow = 0;
+                for (let ri = 0; ri < rows.length; ri++) {
+                  const rh = Number(rows[ri].height || defRh);
+                  if (ptY <= accY + rh) { hitRow = ri; break; }
+                  accY += rh;
+                  hitRow = ri;
+                }
+              }
+              window.InteractiveTableOverlay.reopenCommittedTable(pm, tblRec, tIdx, {
+                focusCell: { row: hitRow, col: hitCol },
+                openedFromEditText: true
+              });
+              return true;
+            }
+          }
+        }
+      } catch (eTblOpen) {
+        console.warn('[EditText -> Table Option B] auto-open notice:', eTblOpen);
+      }
+
+      const HIT_PAD = 5;
+      const runs = Array.from(overlay.querySelectorAll('.inline-text-run'));
+      let bestRun = null;
+      let bestDist = Infinity;
+
+      // (exact): the run whose OWN rendered rect contains the pointer wins outright
+      {
+        let exact = null;
+        let exactD = Infinity;
+        for (const rEl of runs) {
+          if (!rEl._spanData || !(rEl._spanData.text || '').trim()) continue;
+          const rr = rEl.getBoundingClientRect();
+          if (rr.width < 1 || rr.height < 1) continue;
+          if (clientX >= rr.left - 1 && clientX <= rr.right + 1 && clientY >= rr.top - 1 && clientY <= rr.bottom + 1) {
+            const d = Math.hypot(clientX - (rr.left + rr.right) / 2, clientY - (rr.top + rr.bottom) / 2);
+            if (d < exactD) { exactD = d; exact = rEl; }
+          }
+        }
+        if (exact) { bestRun = exact; bestDist = -1; }
+      }
+
+      for (const rEl of runs) {
+        if (bestDist === -1) break;
+        if (!rEl._spanData || !(rEl._spanData.text || '').trim()) continue;
+        // check both the positioned parent lineBox AND the rendered runSpan rect
+        const parentRect = rEl.parentElement ? rEl.parentElement.getBoundingClientRect() : null;
+        const runRect = rEl.getBoundingClientRect();
+        const minL = Math.min(runRect.left, parentRect ? parentRect.left : runRect.left) - HIT_PAD;
+        const maxR = Math.max(runRect.right, parentRect ? parentRect.right : runRect.right) + HIT_PAD;
+        const minT = Math.min(runRect.top, parentRect ? parentRect.top : runRect.top) - HIT_PAD;
+        const maxB = Math.max(runRect.bottom, parentRect ? parentRect.bottom : runRect.bottom) + HIT_PAD;
+
+        if (clientX >= minL && clientX <= maxR && clientY >= minT && clientY <= maxB) {
+          const cx = (minL + maxR) / 2;
+          const cy = (minT + maxB) / 2;
+          const d = Math.hypot(clientX - cx, clientY - cy);
+          if (d < bestDist) {
+            bestDist = d;
+            bestRun = rEl;
+          }
+        }
+      }
+
+      if (!bestRun) {
+        // clear any stray browser selection and do not jump to another part of the page
+        const sel = window.getSelection();
+        if (sel) { try { sel.removeAllRanges(); } catch (_) {} }
+        if (runs.length <= 6 && !this._warnedScannedOnce) {
+          this._warnedScannedOnce = true;
+          if (typeof window.showToast === 'function') {
+            window.showToast('No editable text at this spot — if this area is a scanned image, run Convert → OCR first.', 'info', 3800);
+          }
+        }
+        return false;
+      }
+
+      const span = bestRun._spanData;
+      const fullText = span.text || '';
+      const textNode = bestRun.firstChild;
+      if (!textNode || textNode.nodeType !== Node.TEXT_NODE) return false;
+      const len = textNode.textContent.length;
+      if (len === 0) return false;
+
+      // determine exact character offset inside bestRun
+      let caretOffset = -1;
+      if (document.caretRangeFromPoint) {
+        const r = document.caretRangeFromPoint(clientX, clientY);
+        if (r && (r.startContainer === textNode || r.startContainer === bestRun)) {
+          caretOffset = r.startContainer === textNode ? r.startOffset : 0;
+        }
+      } else if (document.caretPositionFromPoint) {
+        const p = document.caretPositionFromPoint(clientX, clientY);
+        if (p && (p.offsetNode === textNode || p.offsetNode === bestRun)) {
+          caretOffset = p.offsetNode === textNode ? p.offset : 0;
+        }
+      }
+
+      if (caretOffset < 0) {
+        const boxRect = (bestRun.parentElement && bestRun.parentElement.getBoundingClientRect().width > 2)
+          ? bestRun.parentElement.getBoundingClientRect()
+          : bestRun.getBoundingClientRect();
+        const frac = Math.max(0, Math.min(0.999, (clientX - boxRect.left) / Math.max(1, boxRect.width)));
+        caretOffset = Math.floor(frac * len);
+      }
+
+      let idx = Math.max(0, Math.min(len - 1, caretOffset));
+
+      // if clicked directly on whitespace, snap to adjacent non-space character if
+      if (/\s/.test(fullText[idx])) {
+        if (idx > 0 && !/\s/.test(fullText[idx - 1])) idx = idx - 1;
+        else if (idx + 1 < len && !/\s/.test(fullText[idx + 1])) idx = idx + 1;
+        else return false;
+      }
+
+      // expand strictly to the clicked word
+      const isWordChar = (ch) => /[A-Za-z0-9_\u00C0-\u024F\u0900-\u097F'-]/.test(ch);
+      let start = idx;
+      let end = idx + 1;
+      if (isWordChar(fullText[idx])) {
+        while (start > 0 && isWordChar(fullText[start - 1])) start--;
+        while (end < len && isWordChar(fullText[end])) end++;
+      } else {
+        while (start > 0 && !/\s/.test(fullText[start - 1]) && !isWordChar(fullText[start - 1])) start--;
+        while (end < len && !/\s/.test(fullText[end]) && !isWordChar(fullText[end])) end++;
+      }
+
+      const wordRange = document.createRange();
+      wordRange.setStart(textNode, start);
+      wordRange.setEnd(textNode, end);
+      return this.openEditorForSelectionRange(wordRange, pageIndex, pageWrapper);
+    }
+
+    // opens the inline editor strictly for the exact DOM Range selected by the user
+    openEditorForSelectionRange(range, pageIndex, pageWrapper) {
+      if (!range || range.collapsed) return false;
+      const rawSelected = range.toString();
+      if (!rawSelected || !rawSelected.trim()) return false;
+
+      const zoom = window.currentZoom || this.currentZoom || 1;
+      const startEl = (range.startContainer.nodeType === Node.ELEMENT_NODE
+        ? range.startContainer : range.startContainer.parentElement)?.closest('.inline-text-run');
+      const endEl = (range.endContainer.nodeType === Node.ELEMENT_NODE
+        ? range.endContainer : range.endContainer.parentElement)?.closest('.inline-text-run');
+
+      if (!startEl || !startEl._spanData) return false;
+
+      // single-span exact selection
+      if (!endEl || startEl === endEl) {
+        const span = startEl._spanData;
+        const fullText = span.text || '';
+        const textNode = startEl.firstChild;
+        let charStart = (range.startContainer === textNode) ? range.startOffset : 0;
+        let charEnd = (range.endContainer === textNode) ? range.endOffset : fullText.length;
+
+        // trim accidental trailing/leading whitespace Chrome adds on double-click
+        while (charStart < charEnd && /\s/.test(fullText[charStart])) charStart++;
+        while (charEnd > charStart && /\s/.test(fullText[charEnd - 1])) charEnd--;
+        if (charStart >= charEnd) return false;
+
+        const selectedText = fullText.slice(charStart, charEnd);
+
+        // compute tight sub-bbox from the trimmed Range rect + proportional fallback
+        let domPdfRect = null;
+        try {
+          const tightRange = document.createRange();
+          if (textNode && textNode.nodeType === Node.TEXT_NODE) {
+            tightRange.setStart(textNode, charStart);
+            tightRange.setEnd(textNode, charEnd);
+            const rRect = tightRange.getBoundingClientRect();
+            const wrapRect = pageWrapper.getBoundingClientRect();
+            const style = window.getComputedStyle(pageWrapper);
+            const padLeft = parseFloat(style.paddingLeft) || 0;
+            const padTop = parseFloat(style.paddingTop) || 0;
+            if (rRect.width > 1 && rRect.height > 1) {
+              domPdfRect = [
+                (rRect.left - wrapRect.left - padLeft) / zoom,
+                (rRect.top - wrapRect.top - padTop) / zoom,
+                (rRect.right - wrapRect.left - padLeft) / zoom,
+                (rRect.bottom - wrapRect.top - padTop) / zoom
+              ];
+            }
+          }
+        } catch (e) {}
+
+        const subBbox = this._computeSubSpanBbox(span, charStart, charEnd, domPdfRect);
+        return this.openEditorForSubstring({
+          span,
+          charStart,
+          charEnd,
+          selectedText,
+          subBbox,
+          pageIndex,
+          pageWrapper,
+          zoom
+        });
+      }
+
+      // multi-span selection on the same visual line: compare actual PDF line Y
+      const overlayEl = startEl.closest('.inline-text-overlay-layer');
+      const sSpan = startEl._spanData;
+      const eSpan = endEl._spanData;
+      const sCy = sSpan && sSpan.bbox ? 0.5 * (sSpan.bbox[1] + sSpan.bbox[3]) : 0;
+      const eCy = eSpan && eSpan.bbox ? 0.5 * (eSpan.bbox[1] + eSpan.bbox[3]) : 9999;
+      const maxFs = Math.max(sSpan?.size || 12, eSpan?.size || 12);
+      const sameVisualLine = Boolean(overlayEl && sSpan && eSpan && Math.abs(sCy - eCy) <= Math.max(8, maxFs * 0.75));
+      if (sameVisualLine) {
+        const lineTol = Math.max(8, maxFs * 0.75);
+        const sameLineRuns = Array.from(overlayEl.querySelectorAll('.inline-text-run'))
+          .filter(r => r._spanData && r._spanData.bbox && Math.abs(0.5 * (r._spanData.bbox[1] + r._spanData.bbox[3]) - sCy) <= lineTol)
+          .sort((a, b) => (a._spanData.bbox[0] || 0) - (b._spanData.bbox[0] || 0));
+        const iStart = sameLineRuns.indexOf(startEl);
+        const iEnd = sameLineRuns.indexOf(endEl);
+        if (iStart !== -1 && iEnd !== -1) {
+          const low = Math.min(iStart, iEnd);
+          const high = Math.max(iStart, iEnd);
+          const touchedRuns = sameLineRuns.slice(low, high + 1);
+          const firstSpan = touchedRuns[0]._spanData;
+          const lastSpan = touchedRuns[touchedRuns.length - 1]._spanData;
+          const firstOffset = (iStart <= iEnd && range.startContainer === touchedRuns[0].firstChild) ? range.startOffset : 0;
+          const lastOffset = (iStart <= iEnd && range.endContainer === touchedRuns[touchedRuns.length - 1].firstChild)
+            ? range.endOffset : (lastSpan.text || '').length;
+
+          const firstPrefix = (firstSpan.text || '').slice(0, firstOffset);
+          const lastSuffix = (lastSpan.text || '').slice(lastOffset);
+
+          // build trimmed selected text across the touched runs
+          let combinedSelected = '';
+          for (let k = 0; k < touchedRuns.length; k++) {
+            const sp = touchedRuns[k]._spanData;
+            const txt = sp.text || '';
+            if (k > 0) {
+              const prevSp = touchedRuns[k - 1]._spanData;
+              const gap = (sp.bbox[0] || 0) - (prevSp.bbox[2] || 0);
+              if (gap > Math.max(1.5, (sp.size || 12) * 0.18) && !combinedSelected.endsWith(' ') && !txt.startsWith(' ')) {
+                combinedSelected += ' ';
+              }
+            }
+            if (k === 0) combinedSelected += txt.slice(firstOffset);
+            else if (k === touchedRuns.length - 1) combinedSelected += txt.slice(0, lastOffset);
+            else combinedSelected += txt;
+          }
+          combinedSelected = combinedSelected.trim();
+          if (!combinedSelected) return false;
+
+          const unionX0 = Math.min(...touchedRuns.map(r => r._spanData.bbox[0]));
+          const unionY0 = Math.min(...touchedRuns.map(r => r._spanData.bbox[1]));
+          const unionX1 = Math.max(...touchedRuns.map(r => r._spanData.bbox[2]));
+          const unionY1 = Math.max(...touchedRuns.map(r => r._spanData.bbox[3]));
+
+          const firstSub = this._computeSubSpanBbox(firstSpan, firstOffset, (firstSpan.text || '').length, null);
+          const lastSub = this._computeSubSpanBbox(lastSpan, 0, lastOffset, null);
+          const subBbox = [
+            Math.max(unionX0, firstSub[0]),
+            unionY0,
+            Math.min(unionX1, lastSub[2]),
+            unionY1
+          ];
+
+          const syntheticSpan = {
+            ...firstSpan,
+            text: firstPrefix + combinedSelected + lastSuffix,
+            bbox: [unionX0, unionY0, unionX1, unionY1],
+            originalBbox: [unionX0, unionY0, unionX1, unionY1],
+            origin: [unionX0, firstSpan.origin ? firstSpan.origin[1] : unionY1 - (firstSpan.size || 12) * 0.2],
+            _multiSpanFirst: firstSpan,
+            _multiSpanLast: lastSpan
+          };
+
+          return this.openEditorForSubstring({
+            span: syntheticSpan,
+            charStart: firstPrefix.length,
+            charEnd: firstPrefix.length + combinedSelected.length,
+            selectedText: combinedSelected,
+            subBbox,
+            pageIndex,
+            pageWrapper,
+            zoom
+          });
+        }
+      }
+
+      // cross-line selection fallback: anchor strictly to the selected portion of the
+      const span = startEl._spanData;
+      const fullText = span.text || '';
+      const charStart = (range.startContainer === startEl.firstChild) ? range.startOffset : 0;
+      const selectedPart = fullText.slice(charStart).trim();
+      if (!selectedPart) return false;
+      const realStart = fullText.indexOf(selectedPart, charStart);
+      const realEnd = realStart + selectedPart.length;
+      const subBbox = this._computeSubSpanBbox(span, realStart, realEnd, null);
+      return this.openEditorForSubstring({
+        span,
+        charStart: realStart,
+        charEnd: realEnd,
+        selectedText: selectedPart,
+        subBbox,
+        pageIndex,
+        pageWrapper,
+        zoom
+      });
+    }
+
+    // measures exact horizontal PDF-point bounds of span.text.slice
+    _computeSubSpanBbox(span, charStart, charEnd, domPdfRect = null) {
+      const [x0, y0, x1, y1] = span.bbox || [0, 0, 100, 16];
+      const fullText = span.text || '';
+      const spanW = Math.max(2, x1 - x0);
+
+      if (charStart <= 0 && charEnd >= fullText.length) {
+        return [x0, y0, x1, y1];
+      }
+
+      const prefix = fullText.slice(0, charStart);
+      const selected = fullText.slice(charStart, charEnd);
+      const fontSz = this.sanitizeMetric(span.size, 12);
+      const fontSpec = `${span.isItalic ? 'italic ' : ''}${span.isBold ? '700 ' : '400 '}${fontSz}px ${this.getFontCSS(span)}`;
+
+      let subX0 = x0;
+      let subX1 = x1;
+      try {
+        const mCanvas = document.createElement('canvas');
+        const ctx = mCanvas.getContext('2d');
+        if (ctx) {
+          ctx.font = fontSpec;
+          const totalW = ctx.measureText(fullText).width;
+          const prefixW = ctx.measureText(prefix).width;
+          const selW = ctx.measureText(selected).width;
+          if (totalW > 0) {
+            const scale = spanW / totalW;
+            subX0 = x0 + (prefixW * scale);
+            subX1 = subX0 + Math.max(4, selW * scale);
+          }
+        }
+      } catch (e) {
+        const totalChars = Math.max(1, fullText.length);
+        subX0 = x0 + (charStart / totalChars) * spanW;
+        subX1 = x0 + (charEnd / totalChars) * spanW;
+      }
+
+      // clamp cleanly inside parent span X bounds
+      subX0 = Math.max(x0, Math.min(x1 - 2, subX0));
+      subX1 = Math.max(subX0 + 4, Math.min(x1, subX1));
+
+      // if DOM rect is consistent with the span, blend lightly only if valid
+      if (domPdfRect && domPdfRect.length === 4) {
+        const [dx0, , dx1] = domPdfRect;
+        if (dx0 >= x0 - 3 && dx1 <= x1 + 3 && (dx1 - dx0) >= 3) {
+          // prefer canvas-scaled glyph metrics because PyMuPDF span.bbox is exact PDF
+        }
+      }
+
+      return [
+        Math.round(subX0 * 100) / 100,
+        Math.round(y0 * 100) / 100,
+        Math.round(subX1 * 100) / 100,
+        Math.round(y1 * 100) / 100
+      ];
+    }
+
+    // legacy compatibility entry point
+    activateSpanAtPoint(pageIndex, xOrEvent, maybeY) {
+      if (!this.isActive) return false;
+      const pageModel = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
+      const pageWrapper = pageModel ? (pageModel.pageElement || document.getElementById(`wrapper_${pageModel.id}`)) : null;
+      if (!pageWrapper) return false;
+      const overlay = pageWrapper.querySelector('.inline-text-overlay-layer');
+      if (!overlay) return false;
+      if (xOrEvent && typeof xOrEvent === 'object' && typeof xOrEvent.clientX === 'number') {
+        return this._openWordAtClientPoint(xOrEvent.clientX, xOrEvent.clientY, pageIndex, pageWrapper, overlay);
+      }
+      return false;
+    }
+
+    async _openEditorForFabricText(fabObj, pageIndex, pageWrapper, zoom, boundsPt) {
+      if (!fabObj || !pageWrapper) return false;
+      const text = String(fabObj.text || '');
+      const fSize = this.sanitizeMetric(fabObj.fontSize, 14);
+      const isBold = fabObj.fontWeight === 'bold' || Number(fabObj.fontWeight) >= 600;
+      const isItalic = fabObj.fontStyle === 'italic';
+      const dec = `${fabObj.underline ? 'underline' : ''} ${fabObj.linethrough ? 'line-through' : ''}`.trim();
+      const synthSpan = {
+        spanId: `fabric_text_${Date.now()}`,
+        text,
+        bbox: [...boundsPt],
+        originalBbox: [...boundsPt],
+        origin: [boundsPt[0], boundsPt[1] + fSize * 0.85],
+        size: fSize,
+        font: fabObj.fontFamily || 'Helvetica',
+        color: typeof fabObj.fill === 'string' ? fabObj.fill : '#000000',
+        isBold,
+        isItalic,
+        fontWeight: isBold ? 700 : 400,
+        fontStyle: isItalic ? 'italic' : 'normal',
+        textDecoration: dec,
+        _isFabricText: true
+      };
+      const opened = await this.openEditorForSubstring({
+        span: synthSpan,
+        charStart: 0,
+        charEnd: text.length,
+        selectedText: text,
+        subBbox: [...boundsPt],
+        pageIndex,
+        pageWrapper,
+        zoom: zoom || window.currentZoom || 1
+      });
+      if (opened && this.activeEditor) {
+        this.activeEditor.fabricTextObj = fabObj;
+        this.activeEditor.fabricOrigState = {
+          text: fabObj.text,
+          fontFamily: fabObj.fontFamily,
+          fontSize: fabObj.fontSize,
+          fill: fabObj.fill,
+          fontWeight: fabObj.fontWeight,
+          fontStyle: fabObj.fontStyle,
+          underline: Boolean(fabObj.underline),
+          linethrough: Boolean(fabObj.linethrough),
+          left: fabObj.left,
+          top: fabObj.top,
+          width: fabObj.width
+        };
+        try {
+          fabObj.set('visible', false);
+          const pm = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
+          if (pm && pm.fabricCanvas) pm.fabricCanvas.renderAll();
+        } catch (e) {}
+      }
+      return opened;
+    }
+
+    // compatibility wrapper: opens editor for a specific span object
+    openEditorForSpan(span, pageIndex, pageWrapper, zoom) {
+      if (!span || !pageWrapper) return false;
+      const text = span.text || '';
+      return this.openEditorForSubstring({
+        span,
+        charStart: 0,
+        charEnd: text.length,
+        selectedText: text,
+        subBbox: [...(span.bbox || [0, 0, 100, 16])],
+        pageIndex,
+        pageWrapper,
+        zoom: zoom || window.currentZoom || 1
+      });
+    }
+
+    // samples the true document background color immediately around a PDF bbox from
+    _sampleDocumentBackgroundColor(pageIndex, pdfBbox) {
+      try {
+        const pageModel = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
+        const canvas = pageModel && pageModel.canvas ? pageModel.canvas : null;
+        if (!canvas || !canvas.width || !canvas.height || !pageModel.width || !pageModel.height) {
+          return '#ffffff';
+        }
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) return '#ffffff';
+        const sx = canvas.width / pageModel.width;
+        const sy = canvas.height / pageModel.height;
+        const pad = 6;
+        const x0 = Math.max(0, Math.floor(pdfBbox[0] * sx) - pad);
+        const y0 = Math.max(0, Math.floor(pdfBbox[1] * sy) - pad);
+        const x1 = Math.min(canvas.width - 1, Math.ceil(pdfBbox[2] * sx) + pad);
+        const y1 = Math.min(canvas.height - 1, Math.ceil(pdfBbox[3] * sy) + pad);
+        const w = x1 - x0 + 1;
+        const h = y1 - y0 + 1;
+        if (w < 3 || h < 3) return '#ffffff';
+
+        const imgData = ctx.getImageData(x0, y0, w, h).data;
+        const ringD = Math.max(1, Math.min(4, Math.floor(Math.min(w, h) / 5)));
+        const pixels = [];
+        for (let yy = 0; yy < h; yy++) {
+          for (let xx = 0; xx < w; xx++) {
+            if (yy < ringD || yy >= h - ringD || xx < ringD || xx >= w - ringD) {
+              const idx = (yy * w + xx) * 4;
+              const r = imgData[idx], g = imgData[idx + 1], b = imgData[idx + 2];
+              const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+              pixels.push([luma, r, g, b]);
+            }
+          }
+        }
+        if (!pixels.length) return '#ffffff';
+        pixels.sort((a, b) => a[0] - b[0]);
+        const clean = pixels.slice(Math.floor(pixels.length * 0.40));
+        const pool = clean.length ? clean : pixels;
+        const rs = pool.map(p => p[1]).sort((a, b) => a - b);
+        const gs = pool.map(p => p[2]).sort((a, b) => a - b);
+        const bs = pool.map(p => p[3]).sort((a, b) => a - b);
+        const mid = Math.floor(pool.length / 2);
+        return `rgb(${rs[mid]}, ${gs[mid]}, ${bs[mid]})`;
+      } catch (_) {
+        return '#ffffff';
+      }
+    }
+
+    // core Inline Editor Mount: opens a crisp, 100%-visible editor box strictly
+    async openEditorForSubstring({ span, charStart, charEnd, selectedText, subBbox, pageIndex, pageWrapper, zoom }) {
+      if (!span || !pageWrapper) return false;
+
+      // cancel any previously open editor cleanly before opening a new one
+      if (this.activeEditor) {
+        this.cancelActiveEditor();
+      }
+
+      // clear passive overlay highlight so only our crisp input box shows
+      try {
+        const sel = window.getSelection();
+        if (sel) sel.removeAllRanges();
+      } catch (e) {}
+
+      // check font availability (shows modal cleanly if fallback needed)
+      const fontCheck = await this.verifyAndPrepareFont(span);
+      if (!fontCheck || !fontCheck.proceed) {
+        return false;
+      }
+
+      const z = zoom || window.currentZoom || this.currentZoom || 1;
+      this.currentZoom = z;
+      const style = window.getComputedStyle(pageWrapper);
+      const padLeft = parseFloat(style.paddingLeft) || 0;
+      const padTop = parseFloat(style.paddingTop) || 0;
+
+      const [bx0, by0, bx1, by1] = subBbox;
+      const l = Math.round(bx0 * z) + padLeft;
+      const t = Math.round(by0 * z) + padTop;
+      const w = Math.max(18, Math.round((bx1 - bx0) * z));
+      const h = Math.max(14, Math.round((by1 - by0) * z));
+
+      // preserve exact document font size (never clamp/shrink)
+      const fontSizePt = this.sanitizeMetric(span.size, 12);
+      const fontSizePx = Math.max(6, Math.round(fontSizePt * z * 100) / 100);
+      const fontCss = fontCheck.resolvedCss || this.getFontCSS(span);
+      const fontColor = span.color || '#000000';
+      const isBold = Boolean(span.isBold || (span.fontWeight && span.fontWeight >= 600));
+      const isItalic = Boolean(span.isItalic || span.fontStyle === 'italic');
+      const isUnderline = Boolean(span.textDecoration && span.textDecoration.includes('underline'));
+      const isStrike = Boolean(span.textDecoration && span.textDecoration.includes('line-through'));
+
+      // always sample the exact document background color around this text
+      const docBgColor = this._sampleDocumentBackgroundColor(pageIndex, subBbox);
+
+      // layer 1: Document-background-matched mask covering only the exact selected
+      const maskEl = document.createElement('div');
+      maskEl.className = 'inline-text-mask-box';
+      maskEl.style.left = `${Math.max(0, l - 1)}px`;
+      maskEl.style.top = `${Math.max(0, t - 1)}px`;
+      maskEl.style.width = `${w + 2}px`;
+      maskEl.style.height = `${h + 2}px`;
+      maskEl.style.setProperty('background-color', docBgColor, 'important');
+
+      // layer 2: Crisp, 100%-visible editable box strictly over the selected
+      const inputEl = document.createElement('div');
+      inputEl.className = 'inline-text-input-box';
+      inputEl.contentEditable = 'true';
+      inputEl.spellcheck = false;
+      inputEl.setAttribute('role', 'textbox');
+      inputEl.setAttribute('aria-label', 'Edit selected PDF text');
+      inputEl.textContent = selectedText;
+
+      // keep live preview constrained to the page's natural right margin so long
+      const pmForBounds = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
+      const pagePtW = (pmForBounds && pmForBounds.width) ? pmForBounds.width : 612;
+      const maxInputPxW = Math.max(w + 24, Math.round(Math.max(120, (pagePtW - 36) - bx0) * z));
+
+      inputEl.style.left = `${l}px`;
+      inputEl.style.top = `${t}px`;
+      inputEl.style.minWidth = `${w}px`;
+      inputEl.style.maxWidth = `${maxInputPxW}px`;
+      inputEl.style.minHeight = `${h}px`;
+      inputEl.style.fontFamily = fontCss;
+      inputEl.style.fontSize = `${fontSizePx}px`;
+      inputEl.style.fontWeight = isBold ? '700' : '400';
+      inputEl.style.fontStyle = isItalic ? 'italic' : 'normal';
+      inputEl.style.color = fontColor;
+      inputEl.style.whiteSpace = 'pre-wrap';
+      inputEl.style.setProperty('background-color', docBgColor, 'important');
+      inputEl.style.lineHeight = `${Math.max(Math.round(fontSizePx * 1.24), Math.min(h, Math.round(fontSizePx * 1.38)))}px`;
+      if (isUnderline || isStrike) {
+        inputEl.style.textDecoration = `${isUnderline ? 'underline' : ''} ${isStrike ? 'line-through' : ''}`.trim();
+      }
+
+      // layer 3: Compact floating action bar positioned cleanly above box
+      const actionBarEl = document.createElement('div');
+      actionBarEl.className = 'inline-text-action-bar';
+      const barTop = t >= 30 ? (t - 28) : (t + h + 4);
+      actionBarEl.style.left = `${Math.max(4, l)}px`;
+      actionBarEl.style.top = `${barTop}px`;
+
+      const dragHandleEl = document.createElement('span');
+      dragHandleEl.className = 'inline-text-drag-grip';
+      dragHandleEl.title = 'Drag to reposition text';
+      dragHandleEl.textContent = '⋮⋮';
+      dragHandleEl.style.cssText = 'cursor:grab; padding:0 4px; color:#94a3b8; font-weight:700;';
+
+      const isFabricText = Boolean(span && span._isFabricText);
+      const applyBtn = document.createElement('button');
+      applyBtn.type = 'button';
+      applyBtn.className = 'inline-text-action-btn apply-btn';
+      applyBtn.title = 'Apply text edit (Ctrl+Enter or click outside)';
+      applyBtn.textContent = '✓ Apply';
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'inline-text-action-btn cancel-btn';
+      cancelBtn.title = 'Cancel and restore original text (Esc)';
+      cancelBtn.textContent = '✕ Cancel';
+
+      actionBarEl.appendChild(dragHandleEl);
+      actionBarEl.appendChild(applyBtn);
+      actionBarEl.appendChild(cancelBtn);
+
+      // word-style quick flow controls for native PDF lines
+      if (!isFabricText) {
+        const sepEl = document.createElement('span');
+        sepEl.className = 'inline-text-action-sep';
+        actionBarEl.appendChild(sepEl);
+
+        const mkFlowBtn = (cls, label, title, onAct) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `inline-text-action-btn ${cls}`;
+          b.title = title;
+          b.textContent = label;
+          b.addEventListener('mousedown', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
+          b.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); onAct(); });
+          return b;
+        };
+
+        actionBarEl.appendChild(mkFlowBtn('flow-btn', '↓ Push', 'Push line & content below down (Shift+Enter)', () => this.pushDownAtActiveLine(16)));
+        actionBarEl.appendChild(mkFlowBtn('flow-btn', '↑ Pull', 'Close empty gap above / align with heading', () => this.closeGapAtActiveLine()));
+        actionBarEl.appendChild(mkFlowBtn('danger-btn', '⌫ Line', 'Delete this entire line & shift content up', () => this.deleteActiveLine()));
+        actionBarEl.appendChild(mkFlowBtn('flow-btn', '←', 'Move / indent line left (Shift+Tab)', () => this.alignActiveText('indent_left', 18)));
+        actionBarEl.appendChild(mkFlowBtn('flow-btn', '→', 'Move / indent line right (Tab)', () => this.alignActiveText('indent_right', 18)));
+      }
+
+      pageWrapper.appendChild(maskEl);
+      pageWrapper.appendChild(inputEl);
+      pageWrapper.appendChild(actionBarEl);
+
+      const editStyle = {
+        fontFamily: fontCheck.resolvedFontName || span.font || 'Helvetica',
+        fontCss,
+        fontSize: fontSizePt,
+        color: fontColor,
+        isBold,
+        isItalic,
+        underline: isUnderline,
+        strikethrough: isStrike
+      };
+
+      const editorState = {
+        span,
+        charStart,
+        charEnd,
+        originalSelectedText: selectedText,
+        originalFullText: span.text || '',
+        subBbox: [...subBbox],
+        currentSubBbox: [...subBbox],
+        hasMoved: false,
+        pageIndex,
+        pageWrapper,
+        maskEl,
+        inputEl,
+        dragHandleEl,
+        actionBarEl,
+        zoom: z,
+        editStyle
+      };
+      this.activeEditor = editorState;
+      if (!isFabricText) {
+        this.lastFocusedLine = {
+          pageIndex,
+          span,
+          lineBbox: span.bbox ? [...span.bbox] : [...subBbox]
+        };
+      }
+
+      // sync formatting toolbar controls to reflect the selected word's typography
+      this._syncToolbarToStyle(editStyle);
+
+      // focus input without scrolling/jumping viewport away from where the user
+      try {
+        inputEl.focus({ preventScroll: true });
+      } catch (_) {
+        inputEl.focus();
+      }
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(inputEl);
+        const sel = window.getSelection();
+        if (sel) {
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+      } catch (e) {}
+
+      // input resize synchronization
+      inputEl.addEventListener('input', () => {
+        this._syncEditorDimensions();
+      });
+
+      // recommended Hybrid Mapping
+      inputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          this.cancelActiveEditor();
+          return;
+        }
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.commitActiveEditor();
+          return;
+        }
+        if (e.key === 'Enter' && e.shiftKey && !isFabricText) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.pushDownAtActiveLine(16);
+          return;
+        }
+        if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          try {
+            const sel = window.getSelection();
+            if (sel && sel.rangeCount > 0) {
+              const rng = sel.getRangeAt(0);
+              rng.deleteContents();
+              const nlNode = document.createTextNode('\n');
+              rng.insertNode(nlNode);
+              rng.setStartAfter(nlNode);
+              rng.setEndAfter(nlNode);
+              sel.removeAllRanges();
+              sel.addRange(rng);
+            } else {
+              document.execCommand('insertText', false, '\n');
+            }
+          } catch (_) {
+            inputEl.textContent = (inputEl.textContent || '') + '\n';
+          }
+          this._syncEditorDimensions();
+          return;
+        }
+        if (e.key === 'Tab' && !isFabricText) {
+          const curTxt = (inputEl.innerText || inputEl.textContent || '').replace(/\r/g, '').replace(/\u00a0/g, ' ');
+          if (curTxt === editorState.originalSelectedText) {
+            e.preventDefault();
+            e.stopPropagation();
+            this.alignActiveText(e.shiftKey ? 'indent_left' : 'indent_right', 18);
+            return;
+          }
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+          e.preventDefault();
+          e.stopPropagation();
+          this.applyFormattingCommand('bold', !editorState.editStyle.isBold);
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') {
+          e.preventDefault();
+          e.stopPropagation();
+          this.applyFormattingCommand('italic', !editorState.editStyle.isItalic);
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'u') {
+          e.preventDefault();
+          e.stopPropagation();
+          this.applyFormattingCommand('underline', !editorState.editStyle.underline);
+          return;
+        }
+      });
+
+      // apply & Cancel buttons
+      applyBtn.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
+      applyBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.commitActiveEditor();
+      });
+
+      cancelBtn.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
+      cancelBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.cancelActiveEditor();
+      });
+
+      // optional drag-to-reposition via grip handle
+      this._bindDragHandle(editorState);
+
+      if (window.telemetryLogger && typeof window.telemetryLogger.log === 'function') {
+        window.telemetryLogger.log('TEXT_EDIT_START', span.spanId || 'subspan',
+          `Selected "${selectedText}" [${charStart}:${charEnd}] on page ${pageIndex + 1}`, 'INFO', {}, 'inline_text_editor');
+      }
+
+      return true;
+    }
+
+    _syncToolbarToStyle(st) {
+      if (!st) return;
+      const szEl = document.getElementById('tool-font-size');
+      if (szEl) szEl.value = String(Math.round(st.fontSize || 12));
+      const bBtn = document.getElementById('btn-bold');
+      if (bBtn) bBtn.classList.toggle('active', Boolean(st.isBold));
+      const iBtn = document.getElementById('btn-italic');
+      if (iBtn) iBtn.classList.toggle('active', Boolean(st.isItalic));
+      const uBtn = document.getElementById('btn-underline');
+      if (uBtn) uBtn.classList.toggle('active', Boolean(st.underline));
+      const sBtn = document.getElementById('btn-strikethrough');
+      if (sBtn) sBtn.classList.toggle('active', Boolean(st.strikethrough));
+      const colorEl = document.getElementById('tool-color');
+      if (colorEl && /^#[0-9a-fA-F]{6}$/.test(st.color || '')) {
+        colorEl.value = st.color;
+      }
+      const famEl = document.getElementById('tool-font-family');
+      if (famEl && st.fontFamily) {
+        const cleanLow = st.fontFamily.toLowerCase().split('+').pop();
+        for (const opt of famEl.options) {
+          if (opt.value.toLowerCase().includes(cleanLow) || opt.textContent.toLowerCase().includes(cleanLow)) {
+            famEl.value = opt.value;
+            break;
+          }
+        }
+      }
+    }
+
+    _syncEditorDimensions() {
+      if (!this.activeEditor) return;
+      const { maskEl, inputEl, subBbox, zoom } = this.activeEditor;
+      if (!maskEl || !inputEl) return;
+      const baseW = Math.max(18, Math.round((subBbox[2] - subBbox[0]) * zoom));
+      const baseH = Math.max(14, Math.round((subBbox[3] - subBbox[1]) * zoom));
+      const curW = Math.max(baseW, inputEl.scrollWidth + 6);
+      const curH = Math.max(baseH, inputEl.scrollHeight + 2);
+      maskEl.style.width = `${curW + 2}px`;
+      maskEl.style.height = `${curH + 2}px`;
+    }
+
+    _bindDragHandle(editorState) {
+      const { dragHandleEl, inputEl, actionBarEl, pageWrapper } = editorState;
+      if (!dragHandleEl) return;
+
+      dragHandleEl.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const origInputL = parseFloat(inputEl.style.left) || 0;
+        const origInputT = parseFloat(inputEl.style.top) || 0;
+        const origBarL = parseFloat(actionBarEl.style.left) || 0;
+        const origBarT = parseFloat(actionBarEl.style.top) || 0;
+        const z = editorState.zoom || window.currentZoom || 1;
+        const origSub = [...editorState.currentSubBbox];
+
+        const onMove = (mv) => {
+          const dx = mv.clientX - startX;
+          const dy = mv.clientY - startY;
+          if (Math.abs(dx) > 2 || Math.abs(dy) > 2) editorState.hasMoved = true;
+          const maxW = pageWrapper.clientWidth - 20;
+          const maxH = pageWrapper.clientHeight - 20;
+          const nextL = Math.max(0, Math.min(maxW, origInputL + dx));
+          const nextT = Math.max(0, Math.min(maxH, origInputT + dy));
+          inputEl.style.left = `${nextL}px`;
+          inputEl.style.top = `${nextT}px`;
+          actionBarEl.style.left = `${Math.max(4, origBarL + (nextL - origInputL))}px`;
+          actionBarEl.style.top = `${Math.max(2, origBarT + (nextT - origInputT))}px`;
+
+          const dPtX = (nextL - origInputL) / z;
+          const dPtY = (nextT - origInputT) / z;
+          editorState.currentSubBbox = [
+            origSub[0] + dPtX,
+            origSub[1] + dPtY,
+            origSub[2] + dPtX,
+            origSub[3] + dPtY
+          ];
+        };
+
+        const onUp = () => {
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      });
+    }
+
+    // synchronously cancels the active inline text edit, removes all mask/input/bar
+    cancelActiveEditor() {
+      const ed = this.activeEditor;
+      this.activeEditor = null;
+      if (ed) {
+        if (ed.fabricTextObj) {
+          try {
+            ed.fabricTextObj.set('visible', true);
+            const pm = window.engine && window.engine.pages ? window.engine.pages[ed.pageIndex] : null;
+            if (pm && pm.fabricCanvas) pm.fabricCanvas.renderAll();
+          } catch (e) {}
+        }
+        try { if (ed.inputEl && ed.inputEl.parentNode) ed.inputEl.remove(); } catch (e) {}
+        try { if (ed.maskEl && ed.maskEl.parentNode) ed.maskEl.remove(); } catch (e) {}
+        try { if (ed.actionBarEl && ed.actionBarEl.parentNode) ed.actionBarEl.remove(); } catch (e) {}
+        try { if (ed.dragHandleEl && ed.dragHandleEl.parentNode) ed.dragHandleEl.remove(); } catch (e) {}
+        if (window.telemetryLogger && typeof window.telemetryLogger.log === 'function') {
+          window.telemetryLogger.log('TEXT_EDIT_CANCEL', ed.span ? ed.span.spanId : 'subspan',
+            'Cancelled edit and restored original text', 'INFO', {}, 'inline_text_editor');
+        }
+      }
+      // guarantee no stray mask boxes or inputs remain anywhere on the page
+      if (!this._isCommitting) {
+        this._evictAllEditorElements();
+      }
+      try {
+        const sel = window.getSelection();
+        if (sel) sel.removeAllRanges();
+      } catch (e) {}
+    }
+
+    syncInputBufferToState() {
+      // no-op compatibility stub
+    }
+
+    // measures text width in PDF points using a 2D canvas context
+    _measurePtWidth(text, styleObj) {
+      if (!text) return 0;
+      const sz = this.sanitizeMetric(styleObj.fontSize, 12);
+      try {
+        const c = document.createElement('canvas');
+        const ctx = c.getContext('2d');
+        if (ctx) {
+          ctx.font = `${styleObj.isItalic ? 'italic ' : ''}${styleObj.isBold ? '700 ' : '400 '}${sz}px ${styleObj.fontCss || styleObj.fontFamily || 'Helvetica, Arial, sans-serif'}`;
+          return ctx.measureText(text).width;
+        }
+      } catch (e) {}
+      return text.length * sz * 0.55;
+    }
+
+    // commits the active inline text edit ly to the backend PyMuPDF engine
+    async commitActiveEditor() {
+      if (this._activeCommitPromise) return this._activeCommitPromise;
+      const editorInstance = this.activeEditor;
+      if (!editorInstance) return;
+
+      const {
+        span, charStart, charEnd, originalSelectedText, originalFullText,
+        subBbox, currentSubBbox, hasMoved, pageIndex, maskEl, inputEl, actionBarEl, editStyle
+      } = editorInstance;
+
+      const newSelectedText = (inputEl.innerText || inputEl.textContent || '').replace(/\r/g, '').replace(/\u00a0/g, ' ');
+
+      const origStyle = {
+        fontFamily: span.font || 'Helvetica',
+        fontCss: this.getFontCSS(span),
+        fontSize: this.sanitizeMetric(span.size, 12),
+        color: span.color || '#000000',
+        isBold: Boolean(span.isBold || (span.fontWeight && span.fontWeight >= 600)),
+        isItalic: Boolean(span.isItalic || span.fontStyle === 'italic'),
+        underline: Boolean(span.textDecoration && span.textDecoration.includes('underline')),
+        strikethrough: Boolean(span.textDecoration && span.textDecoration.includes('line-through'))
+      };
+
+      const styleChanged = (
+        editStyle.isBold !== origStyle.isBold ||
+        editStyle.isItalic !== origStyle.isItalic ||
+        editStyle.underline !== origStyle.underline ||
+        editStyle.strikethrough !== origStyle.strikethrough ||
+        Math.abs((editStyle.fontSize || 12) - (origStyle.fontSize || 12)) > 0.25 ||
+        String(editStyle.color || '').toLowerCase() !== String(origStyle.color || '').toLowerCase() ||
+        String(editStyle.fontFamily || '').toLowerCase() !== String(origStyle.fontFamily || '').toLowerCase()
+      );
+
+      // if user made no change at all, cancel cleanly without calling backend
+      if (newSelectedText === originalSelectedText && !styleChanged && !hasMoved) {
+        this.cancelActiveEditor();
+        return;
+      }
+
+      // direct commit path for newly inserted Fabric TextBox objects
+      if (editorInstance.fabricTextObj) {
+        const fabObj = editorInstance.fabricTextObj;
+        this.activeEditor = null;
+        try { if (actionBarEl && actionBarEl.parentNode) actionBarEl.remove(); } catch (e) {}
+        try { if (inputEl && inputEl.parentNode) inputEl.remove(); } catch (e) {}
+        try { if (maskEl && maskEl.parentNode) maskEl.remove(); } catch (e) {}
+        try {
+          const pm = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
+          const pageW = (pm && pm.width) ? pm.width : 612;
+          const nextLeft = hasMoved ? currentSubBbox[0] : Number(fabObj.left || currentSubBbox[0]);
+          const nextTop = hasMoved ? currentSubBbox[1] : Number(fabObj.top || currentSubBbox[1]);
+          const maxAvailW = Math.max(120, (pageW - 36) - nextLeft);
+          const estW = this._measurePtWidth(newSelectedText.split('\n')[0] || newSelectedText, editStyle) + 18;
+          const targetW = Math.min(maxAvailW, Math.max(Number(fabObj.width || 120), estW));
+          fabObj.set({
+            text: newSelectedText,
+            fontFamily: editStyle.fontFamily || fabObj.fontFamily || 'Helvetica',
+            fontSize: this.sanitizeMetric(editStyle.fontSize, 14),
+            fill: editStyle.color || fabObj.fill || '#000000',
+            fontWeight: editStyle.isBold ? 'bold' : 'normal',
+            fontStyle: editStyle.isItalic ? 'italic' : 'normal',
+            underline: Boolean(editStyle.underline),
+            linethrough: Boolean(editStyle.strikethrough),
+            left: nextLeft,
+            top: nextTop,
+            width: targetW,
+            visible: true
+          });
+          if (typeof fabObj.initDimensions === 'function') fabObj.initDimensions();
+          fabObj.setCoords();
+          if (pm && pm.fabricCanvas) pm.fabricCanvas.renderAll();
+          if (typeof window.hasUnsavedChanges !== 'undefined') window.hasUnsavedChanges = true;
+          if (typeof window.showToast === 'function') {
+            window.showToast('Inserted text updated successfully!', 'success', 1800);
+          }
+        } catch (errFab) {
+          console.error('Failed to update Fabric text box:', errFab);
+        } finally {
+          this._evictAllEditorElements();
+        }
+        return;
+      }
+
+      // lock commit & detach activeEditor pointer so no double-commit can race
+      this._isCommitting = true;
+      this.activeEditor = null;
+      try { if (actionBarEl && actionBarEl.parentNode) actionBarEl.remove(); } catch (e) {}
+      try {
+        if (inputEl) {
+          inputEl.contentEditable = 'false';
+          inputEl.classList.add('inline-text-committing');
+          inputEl.blur();
+        }
+      } catch (e) {}
+
+      // strip accidental -Bold / ,Bold suffixes when editStyle.isBold is explicitly
+      const sanitizeFamForStyle = (fam, wantBold) => {
+        let s = String(fam || 'Helvetica').trim();
+        if (!wantBold) {
+          s = s.replace(/[-_,]?(BoldItalic|BoldOblique|SemiBold|DemiBold|ExtraBold|Bold|Heavy|Black)\b/gi, '').replace(/[-_,]+$/g, '').trim() || 'Helvetica';
+        }
+        return s;
+      };
+      const cleanEditFontFam = sanitizeFamForStyle(editStyle.fontFamily, Boolean(editStyle.isBold));
+      const cleanOrigFontFam = sanitizeFamForStyle(origStyle.fontFamily, Boolean(origStyle.isBold));
+
+      this._activeCommitPromise = (async () => {
+        try {
+          const pageModel = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
+          if (!pageModel || !pageModel.sourcePdfBytes) {
+            throw new Error('Page model or source PDF bytes not found');
+          }
+
+          const prefix = originalFullText.slice(0, charStart);
+          const suffix = originalFullText.slice(charEnd);
+          const isFullSpan = (charStart === 0 && charEnd >= originalFullText.length);
+
+          // collect immediately adjacent same-line right-hand sibling spans so
+          const origSpanBbox = span.originalBbox || span.bbox;
+          const rightSiblings = [];
+          if (!hasMoved && origSpanBbox && this.pageSpansCache && this.pageSpansCache[pageIndex]) {
+            const cachedSpans = this.pageSpansCache[pageIndex].spans || [];
+            const baseY = (span.origin && typeof span.origin[1] === 'number') ? span.origin[1] : origSpanBbox[3];
+            const tolY = Math.max(2.5, origStyle.fontSize * 0.40);
+            const candidates = cachedSpans
+              .filter(s => s && s !== span && s.bbox && (s.text || '').trim().length > 0 &&
+                s.spanId !== span.spanId &&
+                s.bbox[0] >= origSpanBbox[2] - 2.5 &&
+                Math.abs(((s.origin && typeof s.origin[1] === 'number') ? s.origin[1] : s.bbox[3]) - baseY) <= tolY)
+              .sort((a, b) => a.bbox[0] - b.bbox[0]);
+            let prevRight = origSpanBbox[2];
+            const maxWordGap = Math.max(20.0, origStyle.fontSize * 2.2);
+            for (const sib of candidates) {
+              const gap = sib.bbox[0] - prevRight;
+              if (gap <= maxWordGap) {
+                rightSiblings.push({ span: sib, gap });
+                prevRight = Math.max(prevRight, sib.bbox[2]);
+              } else {
+                break;
+              }
+            }
+          }
+
+          const origSubW = Math.max(2, subBbox[2] - subBbox[0]);
+          const newSubW = this._measurePtWidth(newSelectedText, editStyle);
+          const widthChanged = Math.abs(newSubW - origSubW) > 0.5 || newSelectedText.length === 0;
+          const needsSiblingReflow = !hasMoved && (
+            (!isFullSpan && suffix.trim().length > 0 && widthChanged) ||
+            (rightSiblings.length > 0 && widthChanged)
+          );
+
+          // helper to merge consecutive runs with identical font/size/style so PyMuPDF
+          const mergeIdenticalRuns = (rawRuns) => {
+            const merged = [];
+            for (const r of rawRuns) {
+              if (!r || !r.text) continue;
+              const prev = merged[merged.length - 1];
+              const sameStyle = prev &&
+                String(prev.fontFamily || '').toLowerCase() === String(r.fontFamily || '').toLowerCase() &&
+                Math.abs((prev.fontSize || 12) - (r.fontSize || 12)) < 0.05 &&
+                String(prev.color || '').toLowerCase() === String(r.color || '').toLowerCase() &&
+                Boolean(prev.isBold) === Boolean(r.isBold) &&
+                Boolean(prev.isItalic) === Boolean(r.isItalic) &&
+                Boolean(prev.underline) === Boolean(r.underline) &&
+                Boolean(prev.strikethrough) === Boolean(r.strikethrough);
+              if (sameStyle) {
+                // avoid double space at edit join boundary
+                if (prev.text.endsWith(' ') && r.text.startsWith(' ')) {
+                  prev.text += r.text.slice(1);
+                } else {
+                  prev.text += r.text;
+                }
+              } else {
+                const clone = { ...r, letterSpacing: 0, wordSpacing: 0 };
+                if (prev && prev.text.endsWith(' ') && clone.text.startsWith(' ')) {
+                  clone.text = clone.text.slice(1);
+                }
+                if (clone.text) merged.push(clone);
+              }
+            }
+            return merged;
+          };
+
+          let updateEntry;
+          let fullUpdatedText;
+
+          if (needsSiblingReflow) {
+            // reconstruct the parent span as cleanly merged runs
+            let cleanNewSel = newSelectedText;
+            let cleanSuffix = suffix;
+            if (cleanNewSel.length === 0 && prefix.endsWith(' ') && cleanSuffix.startsWith(' ')) {
+              cleanSuffix = cleanSuffix.slice(1);
+            } else if (prefix.endsWith(' ') && cleanNewSel.startsWith(' ')) {
+              cleanNewSel = cleanNewSel.slice(1);
+            }
+            if (cleanNewSel.endsWith(' ') && cleanSuffix.startsWith(' ')) {
+              cleanSuffix = cleanSuffix.slice(1);
+            }
+
+            const rawRuns = [];
+            if (prefix.length > 0) {
+              rawRuns.push({
+                text: prefix,
+                fontFamily: cleanOrigFontFam,
+                fontSize: origStyle.fontSize,
+                color: origStyle.color,
+                isBold: Boolean(origStyle.isBold),
+                isItalic: Boolean(origStyle.isItalic),
+                underline: origStyle.underline,
+                strikethrough: origStyle.strikethrough,
+                letterSpacing: 0,
+                wordSpacing: 0
+              });
+            }
+            if (cleanNewSel.length > 0) {
+              rawRuns.push({
+                text: cleanNewSel,
+                fontFamily: cleanEditFontFam,
+                fontSize: editStyle.fontSize,
+                color: editStyle.color,
+                isBold: Boolean(editStyle.isBold),
+                isItalic: Boolean(editStyle.isItalic),
+                underline: editStyle.underline,
+                strikethrough: editStyle.strikethrough,
+                letterSpacing: 0,
+                wordSpacing: 0
+              });
+            }
+            if (cleanSuffix.length > 0) {
+              rawRuns.push({
+                text: cleanSuffix,
+                fontFamily: cleanOrigFontFam,
+                fontSize: origStyle.fontSize,
+                color: origStyle.color,
+                isBold: Boolean(origStyle.isBold),
+                isItalic: Boolean(origStyle.isItalic),
+                underline: origStyle.underline,
+                strikethrough: origStyle.strikethrough,
+                letterSpacing: 0,
+                wordSpacing: 0
+              });
+            }
+
+            // append contiguous same-line right-hand sibling spans cleanly with
+            let unionX0 = origSpanBbox[0], unionY0 = origSpanBbox[1], unionX1 = origSpanBbox[2], unionY1 = origSpanBbox[3];
+            for (const item of rightSiblings) {
+              const sib = item.span;
+              const sibTxt = String(sib.text || '');
+              if (!sibTxt) continue;
+              const lastRun = rawRuns[rawRuns.length - 1];
+              const lastEndsSp = lastRun && /\s$/.test(lastRun.text);
+              const sibStartsSp = /^\s/.test(sibTxt);
+              const needsSp = !lastEndsSp && !sibStartsSp && item.gap > Math.max(1.2, origStyle.fontSize * 0.12);
+              const sibBold = Boolean(sib.isBold || (sib.fontWeight && sib.fontWeight >= 600));
+              const sibItalic = Boolean(sib.isItalic || sib.fontStyle === 'italic');
+              rawRuns.push({
+                text: (needsSp ? ' ' : '') + sibTxt,
+                fontFamily: sanitizeFamForStyle(sib.font || cleanOrigFontFam, sibBold),
+                fontSize: this.sanitizeMetric(sib.size, origStyle.fontSize),
+                color: sib.color || origStyle.color,
+                isBold: sibBold,
+                isItalic: sibItalic,
+                underline: Boolean(sib.textDecoration && sib.textDecoration.includes('underline')),
+                strikethrough: Boolean(sib.textDecoration && sib.textDecoration.includes('line-through')),
+                letterSpacing: 0,
+                wordSpacing: 0
+              });
+              unionX0 = Math.min(unionX0, sib.bbox[0]);
+              unionY0 = Math.min(unionY0, sib.bbox[1]);
+              unionX1 = Math.max(unionX1, sib.bbox[2]);
+              unionY1 = Math.max(unionY1, sib.bbox[3]);
+            }
+
+            const runs = mergeIdenticalRuns(rawRuns);
+            fullUpdatedText = runs.map(r => r.text).join('');
+            const origSpanOrigin = span.origin || [unionX0, unionY1 - origStyle.fontSize * 0.2];
+            updateEntry = {
+              pageIndex: pageModel.originalPageIndex !== undefined ? pageModel.originalPageIndex : pageIndex,
+              spanId: span.spanId || span.structuralPathId || '',
+              blockId: span.blockId || '',
+              isBlock: false,
+              isSubSpan: false,
+              exactBbox: false,
+              isOcrHidden: Boolean(span.isOcrHidden),
+              originalText: originalFullText,
+              newText: fullUpdatedText,
+              runs,
+              chunks: runs,
+              originalBbox: [unionX0, unionY0, unionX1, unionY1],
+              bbox: [unionX0, unionY0, unionX1, unionY1],
+              origin: [...origSpanOrigin],
+              origSize: origStyle.fontSize,
+              size: editStyle.fontSize,
+              fontSize: editStyle.fontSize,
+              sizePt: editStyle.fontSize,
+              font: cleanEditFontFam,
+              color: editStyle.color,
+              isBold: Boolean(editStyle.isBold),
+              isItalic: Boolean(editStyle.isItalic),
+              underline: editStyle.underline,
+              strikethrough: editStyle.strikethrough,
+              pullUpOnEmpty: true
+            };
+          } else {
+            // exact word / sub-span replacement - surrounding words are properly intact
+            fullUpdatedText = prefix + newSelectedText + suffix;
+            const baselineOffset = (span.origin && span.bbox)
+              ? (span.origin[1] - span.bbox[1])
+              : (editStyle.fontSize * 0.82);
+            const targetOrigin = [
+              currentSubBbox[0],
+              currentSubBbox[1] + baselineOffset
+            ];
+            const runs = newSelectedText.length > 0 ? [{
+              text: newSelectedText,
+              fontFamily: cleanEditFontFam,
+              fontSize: editStyle.fontSize,
+              color: editStyle.color,
+              isBold: Boolean(editStyle.isBold),
+              isItalic: Boolean(editStyle.isItalic),
+              underline: editStyle.underline,
+              strikethrough: editStyle.strikethrough,
+              letterSpacing: 0,
+              wordSpacing: 0
+            }] : [];
+
+            updateEntry = {
+              pageIndex: pageModel.originalPageIndex !== undefined ? pageModel.originalPageIndex : pageIndex,
+              spanId: span.spanId || span.structuralPathId || '',
+              blockId: span.blockId || '',
+              isBlock: false,
+              isSubSpan: true,
+              exactBbox: true,
+              hasMoved: Boolean(hasMoved),
+              charStart,
+              charEnd,
+              originalFullText,
+              parentSpanBbox: span.bbox ? [...span.bbox] : [...subBbox],
+              isOcrHidden: Boolean(span.isOcrHidden),
+              originalText: originalSelectedText,
+              newText: newSelectedText,
+              runs,
+              chunks: runs,
+              originalBbox: [...subBbox],
+              bbox: [...currentSubBbox],
+              origin: targetOrigin,
+              origSize: origStyle.fontSize,
+              size: editStyle.fontSize,
+              fontSize: editStyle.fontSize,
+              sizePt: editStyle.fontSize,
+              font: cleanEditFontFam,
+              color: editStyle.color,
+              isBold: Boolean(editStyle.isBold),
+              isItalic: Boolean(editStyle.isItalic),
+              underline: editStyle.underline,
+              strikethrough: editStyle.strikethrough,
+              pullUpOnEmpty: true
+            };
+          }
+
+          // snapshot pre-edit single-page bytes (for fast Undo) or full bytes
+          let prePdfBytes = pageModel.sourcePdfBytes.slice(0);
+          if (window.engine && window.engine.pages && window.engine.pages.length > 1
+              && typeof window.engine.extractSinglePageBytes === 'function') {
+            try {
+              const preSlice = await window.engine.extractSinglePageBytes(pageIndex);
+              if (preSlice) prePdfBytes = preSlice.slice(0);
+            } catch (_) {}
+          }
+          let actionMemento = null;
+          if (typeof window.recordAction === 'function') {
+            actionMemento = {
+              type: 'inline_text_edit',
+              pageIndex,
+              targetPathId: span.structuralPathId || span.spanId || '',
+              span,
+              prevPdfBytes: prePdfBytes,
+              prevData: { text: originalSelectedText },
+              newData: { text: newSelectedText }
+            };
+            window.recordAction(actionMemento);
+          }
+
+          await this._sendTextEditToBackend(pageIndex, pageModel, updateEntry, maskEl, actionMemento, inputEl);
+        } catch (err) {
+          console.error('Failed to commit text edit:', err);
+          if (inputEl && inputEl.parentNode) {
+            try { inputEl.remove(); } catch (e) {}
+          }
+          if (maskEl && maskEl.parentNode) {
+            try { maskEl.remove(); } catch (e) {}
+          }
+          if (typeof window.showToast === 'function') {
+            window.showToast('Failed to save text edit: ' + (err.message || err), 'error', 4000);
+          }
+        } finally {
+          this._isCommitting = false;
+          this._activeCommitPromise = null;
+          this._evictAllEditorElements();
+        }
+      })();
+
+      return this._activeCommitPromise;
+    }
+
+    async _sendTextEditToBackend(pageIndex, pageModel, updateEntry, maskEl, actionMemento, inputEl = null) {
+      if (typeof window.showToast === 'function') {
+        window.showToast('Applying text edit...', 'info', 1400);
+      }
+
+      const password = (window.engine && window.engine.docSecurity && window.engine.docSecurity.currentPassword) || null;
+      const apiUrl = (typeof window._getApiEndpoint === 'function')
+        ? window._getApiEndpoint('/api/save-text-edit')
+        : '/api/save-text-edit';
+
+      const postEditRequest = async (pdfBuf, reqEntry, isSinglePage) => {
+        const b64Pdf = this.arrayBufferToBase64(pdfBuf);
+        const payload = {
+          ...reqEntry,
+          pdfBase64: b64Pdf,
+          password,
+          singlePageMode: Boolean(isSinglePage),
+          updates: [reqEntry]
+        };
+        let respData = null;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const res = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          if ((res.status === 429 || res.status === 503) && attempt === 0) {
+            await new Promise(r => setTimeout(r, 900));
+            continue;
+          }
+          respData = await this._parseJsonResponseSafe(res, `saving text edit on Page ${pageIndex + 1}`);
+          if (!res.ok) {
+            throw new Error((respData && respData.error) || `Server error (${res.status}) while saving text edit`);
+          }
+          break;
+        }
+        return respData;
+      };
+
+      // single-Page Transfer: send only the single edited page
+      let usedSinglePage = false;
+      let data = null;
+      const canSinglePage = !password && window.engine && window.engine.pages && window.engine.pages.length > 1
+        && typeof window.engine.extractSinglePageBytes === 'function';
+
+      if (canSinglePage) {
+        const singleBuf = await window.engine.extractSinglePageBytes(pageIndex);
+        if (singleBuf) {
+          const singleEntry = { ...updateEntry, pageIndex: 0 };
+          data = await postEditRequest(singleBuf, singleEntry, true);
+          if (data && data.needsMultiPageReflow) {
+            data = null; // fall through transparently to full-document multi-page cascade
+          } else {
+            usedSinglePage = true;
+          }
+        }
+      }
+
+      if (!data) {
+        let fullBuf = null;
+        if (window.engine && typeof window.engine.getSynchronizedPdfBytes === 'function') {
+          fullBuf = await window.engine.getSynchronizedPdfBytes();
+        }
+        if (!fullBuf) fullBuf = pageModel.sourcePdfBytes;
+        const fullEntry = { ...updateEntry, pageIndex };
+        if (actionMemento && actionMemento.type === 'inline_text_edit' && fullBuf) {
+          actionMemento.prevPdfBytes = fullBuf.slice(0);
+        }
+        data = await postEditRequest(fullBuf, fullEntry, false);
+        usedSinglePage = false;
+      }
+
+      const b64 = data && (data.updatedPdfBase64 || data.pdf_base64);
+      if (!data || !data.success || !b64) {
+        throw new Error((data && data.error) || 'Server error while saving text edit');
+      }
+
+      const binaryStr = atob(b64);
+      const newBytes = new Uint8Array(binaryStr.length);
+      for (let i = 0; i < binaryStr.length; i++) {
+        newBytes[i] = binaryStr.charCodeAt(i);
+      }
+
+      if (usedSinglePage && typeof window.engine.applySinglePageMutation === 'function') {
+        await window.engine.applySinglePageMutation(pageIndex, newBytes.buffer);
+      } else if (typeof window.engine.applyNewPdfBytes === 'function') {
+        await window.engine.applyNewPdfBytes(newBytes.buffer, pageIndex);
+      } else {
+        pageModel.sourcePdfBytes = newBytes.buffer;
+      }
+
+      if (actionMemento && actionMemento.type === 'inline_text_edit') {
+        actionMemento.isSinglePage = usedSinglePage;
+        actionMemento.newPdfBytes = newBytes.buffer.slice(0);
+      }
+
+      if (typeof window.hasUnsavedChanges !== 'undefined') {
+        window.hasUnsavedChanges = true;
+      }
+
+      // refresh extracted spans & re-render all affected pages
+      const reflowStats = (data && data.reflowStats) || {};
+      const shiftedPages1Based = (!usedSinglePage && Array.isArray(reflowStats.pagesShifted)) ? reflowStats.pagesShifted : [];
+      const overflowAdded = (!usedSinglePage) ? Number(reflowStats.overflowPagesAdded || 0) : 0;
+      const affectedZeroIdx = new Set([pageIndex]);
+      for (const p1 of shiftedPages1Based) {
+        const zIdx = Number(p1) - 1;
+        if (!isNaN(zIdx) && zIdx >= 0) affectedZeroIdx.add(zIdx);
+      }
+
+      for (const idx of affectedZeroIdx) {
+        delete this.pageSpansCache[idx];
+        if (window.useEditorStore && typeof window.useEditorStore.clearPageBaselineAndMutations === 'function') {
+          window.useEditorStore.clearPageBaselineAndMutations(idx);
+        }
+      }
+
+      if (!usedSinglePage && (overflowAdded > 0 || (data.pageCount && window.engine && window.engine.pages && data.pageCount !== window.engine.pages.length))) {
+        if (typeof window.engine.loadPDF === 'function') {
+          await window.engine.loadPDF(newBytes.buffer);
+        }
+        if (typeof window.renderAllPages === 'function') {
+          await window.renderAllPages(true);
+        }
+      } else {
+        for (const idx of affectedZeroIdx) {
+          const pm = window.engine && window.engine.pages ? window.engine.pages[idx] : null;
+          const wrap = pm ? (pm.pageElement || document.getElementById(`wrapper_${pm.id}`)) : null;
+          if (wrap) {
+            wrap._renderedZoom = null;
+            wrap._renderedRotation = null;
+          }
+          if (typeof window.renderSinglePage === 'function') {
+            await window.renderSinglePage(idx);
+          }
+        }
+        if (typeof window.renderSinglePage !== 'function' && typeof window.renderAllPages === 'function') {
+          await window.renderAllPages(true);
+        }
+      }
+      if (!usedSinglePage && typeof window.renderThumbnails === 'function') {
+        window.renderThumbnails();
+      }
+
+      if (inputEl && inputEl.parentNode) {
+        try { inputEl.remove(); } catch (e) {}
+      }
+      if (maskEl && maskEl.parentNode) {
+        try { maskEl.remove(); } catch (e) {}
+      }
+
+      // refresh Edit Text overlay spans cleanly in background for all affected pages
+      if (this.isActive) {
+        for (const idx of affectedZeroIdx) {
+          const pm = window.engine && window.engine.pages ? window.engine.pages[idx] : null;
+          if (pm) {
+            this.renderPageOverlay(pm, idx, this.currentZoom || window.currentZoom || 1).catch(() => {});
+          }
+        }
+      }
+
+      if (typeof window.showToast === 'function') {
+        window.showToast('Text updated successfully!', 'success', 2000);
+      }
+    }
+
+    // synchronously rescales line boxes, runs, span boxes, and any active editor on
+    updatePageZoom(pageModel, pageIndex, zoom) {
+      this.currentZoom = zoom;
+      const pageWrapper = pageModel.pageElement || document.getElementById(`wrapper_${pageModel.id}`);
+      if (!pageWrapper) return;
+
+      const overlay = pageWrapper.querySelector('.inline-text-overlay-layer');
+      if (!overlay) return;
+
+      const style = window.getComputedStyle(pageWrapper);
+      const padLeft = parseFloat(style.paddingLeft) || 0;
+      const padTop = parseFloat(style.paddingTop) || 0;
+
+      overlay.querySelectorAll('.inline-text-line-box').forEach(lineBox => {
+        const firstRun = lineBox.querySelector('.inline-text-run');
+        const bbox = (lineBox._lineData && lineBox._lineData.bbox) || (firstRun && firstRun._spanData && firstRun._spanData.bbox);
+        if (!bbox) return;
+        const [lb0, lb1, lb2, lb3] = bbox;
+        lineBox.style.left = `${Math.round(lb0 * zoom) + padLeft}px`;
+        lineBox.style.top = `${Math.round(lb1 * zoom) + padTop}px`;
+        lineBox.style.width = `${Math.max(4, Math.round((lb2 - lb0) * zoom))}px`;
+        lineBox.style.height = `${Math.max(6, Math.round((lb3 - lb1) * zoom))}px`;
+        lineBox.style.lineHeight = `${Math.max(6, Math.round((lb3 - lb1) * zoom))}px`;
+
+        lineBox.querySelectorAll('.inline-text-run').forEach(runSpan => {
+          const sp = runSpan._spanData;
+          if (!sp) return;
+          runSpan.style.fontSize = `${(this.sanitizeMetric(sp.size, 12) * zoom).toFixed(2)}px`;
+          if (sp.letterSpacing) runSpan.style.letterSpacing = `${(sp.letterSpacing * zoom).toFixed(3)}px`;
+          if (sp.wordSpacing) runSpan.style.wordSpacing = `${(sp.wordSpacing * zoom).toFixed(3)}px`;
+        });
+      });
+
+      overlay.querySelectorAll('.inline-text-span-box').forEach(spanBox => {
+        if (spanBox._spanData) {
+          this.applySpanStyles(spanBox, spanBox._spanData, zoom, pageWrapper);
+          const run = spanBox.querySelector('.inline-text-run');
+          if (run) {
+            run.style.fontSize = `${(this.sanitizeMetric(spanBox._spanData.size, 12) * zoom).toFixed(2)}px`;
+          }
+        }
+      });
+
+      if (this.activeEditor && this.activeEditor.pageIndex === pageIndex) {
+        const ed = this.activeEditor;
+        ed.zoom = zoom;
+        const [bx0, by0, bx1, by1] = ed.currentSubBbox;
+        const l = Math.round(bx0 * zoom) + padLeft;
+        const t = Math.round(by0 * zoom) + padTop;
+        const w = Math.max(18, Math.round((bx1 - bx0) * zoom));
+        const h = Math.max(14, Math.round((by1 - by0) * zoom));
+        const fs = Math.max(8, Math.round((ed.editStyle.fontSize || 12) * zoom * 100) / 100);
+
+        if (ed.maskEl) {
+          ed.maskEl.style.left = `${Math.max(0, l - 1)}px`;
+          ed.maskEl.style.top = `${Math.max(0, t - 1)}px`;
+          ed.maskEl.style.width = `${w + 2}px`;
+          ed.maskEl.style.height = `${h + 2}px`;
+        }
+        if (ed.inputEl) {
+          ed.inputEl.style.left = `${l}px`;
+          ed.inputEl.style.top = `${t}px`;
+          ed.inputEl.style.minWidth = `${w}px`;
+          ed.inputEl.style.minHeight = `${h}px`;
+          ed.inputEl.style.fontSize = `${fs}px`;
+          ed.inputEl.style.lineHeight = `${h}px`;
+        }
+        if (ed.actionBarEl) {
+          ed.actionBarEl.style.left = `${Math.max(4, l)}px`;
+          ed.actionBarEl.style.top = `${t >= 30 ? (t - 28) : (t + h + 4)}px`;
+        }
+      }
+    }
+
+    applySpanStyles(el, span, zoom, pageWrapper) {
+      let padLeft = 0, padTop = 0;
+      if (pageWrapper) {
+        const style = window.getComputedStyle(pageWrapper);
+        padLeft = parseFloat(style.paddingLeft) || 0;
+        padTop = parseFloat(style.paddingTop) || 0;
+      }
+      const l = Math.round(span.bbox[0] * zoom) + padLeft;
+      const t = Math.round(span.bbox[1] * zoom) + padTop;
+      const w = Math.round((span.bbox[2] - span.bbox[0]) * zoom);
+      const h = Math.round((span.bbox[3] - span.bbox[1]) * zoom);
+
+      el.style.left = `${l}px`;
+      el.style.top = `${t}px`;
+      el.style.width = `${Math.max(4, w)}px`;
+      el.style.height = `${Math.max(6, h)}px`;
+      el.style.cursor = 'text';
+      el.style.zIndex = '105';
+    }
+
+    promptFontFallback(message) {
+      return new Promise((resolve) => {
+        const modal = document.getElementById('modal-font-fallback');
+        const msgEl = document.getElementById('font-fallback-message');
+        const btnYes = document.getElementById('btn-font-fallback-yes');
+        const btnNo = document.getElementById('btn-font-fallback-no');
+        const btnClose = document.getElementById('btn-font-fallback-close');
+
+        if (!modal || !btnYes || !btnNo) {
+          resolve(window.confirm(message));
+          return;
+        }
+
+        if (msgEl) msgEl.textContent = message;
+        modal.style.display = 'flex';
+        modal.classList.add('active');
+
+        const cleanup = () => {
+          modal.classList.remove('active');
+          modal.style.display = 'none';
+          btnYes.removeEventListener('click', onYes);
+          btnNo.removeEventListener('click', onNo);
+          if (btnClose) btnClose.removeEventListener('click', onNo);
+          document.removeEventListener('keydown', onKeyDown, true);
+        };
+
+        const onYes = () => { cleanup(); resolve(true); };
+        const onNo = () => { cleanup(); resolve(false); };
+        const onKeyDown = (e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            onNo();
+          }
+        };
+
+        btnYes.addEventListener('click', onYes);
+        btnNo.addEventListener('click', onNo);
+        if (btnClose) btnClose.addEventListener('click', onNo);
+        document.addEventListener('keydown', onKeyDown, true);
+      });
+    }
+
+    async verifyAndPrepareFont(target) {
+      const span = (target && target.spans && target.spans[0]) ? target.spans[0] : target;
+      if (!span) return { proceed: true };
+
+      const fontName = span._userFont || span.font || 'Helvetica';
+      const fontSize = span._userSize || span.size || 12;
+      const isBold = Boolean(span._userBold !== undefined ? span._userBold : span.isBold);
+      const isItalic = Boolean(span._userItalic !== undefined ? span._userItalic : span.isItalic);
+
+      const cacheKey = `${fontName}_${Math.round(fontSize)}_${isBold}_${isItalic}`.toLowerCase();
+      if (this._fontCheckCache[cacheKey]) {
+        return this._fontCheckCache[cacheKey];
+      }
+
+      const cleanBase = String(fontName).split('+').pop().toLowerCase();
+      if (/^(helv|helvetica|arial|times|courier|cour|liberation|carlito|calibri|segoe|tahoma|verdana|georgia|cambria|noto|nirmala|mangal|lohit|devanagari|kokila|aparajita)/.test(cleanBase)) {
+        const res = { proceed: true, resolvedFontName: fontName };
+        this._fontCheckCache[cacheKey] = res;
+        return res;
+      }
+
+      try {
+        const endpoint = (typeof window._getApiEndpoint === 'function')
+          ? window._getApiEndpoint('/api/check-font')
+          : '/api/check-font';
+
+        const resp = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ font: fontName, size: fontSize, isBold, isItalic })
+        });
+        if (!resp.ok) return { proceed: true, resolvedFontName: fontName };
+        const info = await resp.json();
+
+        if (info.available) {
+          if (info.fontUrl && window.FontFace) {
+            const safeFam = `pdf-font-${cleanBase.replace(/[^a-z0-9_-]/g, '')}`;
+            if (!this.loadedFontFaces.has(safeFam)) {
+              try {
+                const face = new FontFace(safeFam, `url("${info.fontUrl}")`);
+                await face.load();
+                document.fonts.add(face);
+                this.loadedFontFaces.add(safeFam);
+              } catch (e) {}
+            }
+          }
+          const res = { proceed: true, resolvedFontName: info.font || fontName };
+          this._fontCheckCache[cacheKey] = res;
+          return res;
+        }
+
+        // font not found locally or via download - prompt fallback cleanly
+        const accepted = await this.promptFontFallback(
+          info.message || `Font "${fontName}" is unavailable. Use "${info.nearestFont || 'Arial'}" instead?`
+        );
+        if (!accepted) return { proceed: false };
+        const res = {
+          proceed: true,
+          resolvedFontName: info.nearestFont || 'Arial',
+          resolvedCss: `"${info.nearestFont || 'Arial'}", Helvetica, Arial, sans-serif`
+        };
+        this._fontCheckCache[cacheKey] = res;
+        return res;
+      } catch (e) {
+        return { proceed: true, resolvedFontName: fontName };
+      }
+    }
+
+    async refreshFromLedger(pageIndex) {
+      if (typeof pageIndex !== 'number' || pageIndex < 0) return;
+      const pageModel = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
+      if (!pageModel) return;
+      delete this.pageSpansCache[pageIndex];
+      await this.fetchPageSpans(pageIndex, pageModel);
+      if (this.isActive) {
+        await this.renderPageOverlay(pageModel, pageIndex, this.currentZoom || window.currentZoom || 1);
+      }
+    }
+
+    clearPageCache(pageIndex) {
+      if (pageIndex !== undefined && pageIndex !== null) {
+        delete this.pageSpansCache[pageIndex];
+      } else {
+        this.pageSpansCache = {};
+      }
+    }
+
+    // word-Style Flow, Alignment & Keep-With-Next Controls (Items 5-8)
+
+    hasActiveOrTargetedLine() {
+      if (this.activeEditor && !this.activeEditor.fabricTextObj) return true;
+      if (this.isActive && (this.hoveredLine || this.lastFocusedLine)) return true;
+      return false;
+    }
+
+    getTargetLineContext() {
+      if (this.activeEditor && !this.activeEditor.fabricTextObj) {
+        const ed = this.activeEditor;
+        const lb = (ed.span && ed.span.bbox) ? [...ed.span.bbox] : [...ed.currentSubBbox];
+        return {
+          pageIndex: ed.pageIndex,
+          span: ed.span,
+          lineBbox: lb,
+          fromActiveEditor: true
+        };
+      }
+      if (this.hoveredLine && this.hoveredLine.lineBbox) {
+        return { ...this.hoveredLine, fromActiveEditor: false };
+      }
+      if (this.lastFocusedLine && this.lastFocusedLine.lineBbox) {
+        return { ...this.lastFocusedLine, fromActiveEditor: false };
+      }
+      const fallbackIdx = (typeof window.activePageIndex === 'number' && window.activePageIndex >= 0) ? window.activePageIndex : 0;
+      return { pageIndex: fallbackIdx, span: null, lineBbox: null, fromActiveEditor: false };
+    }
+
+    async executeReflowShift(action, opts = {}) {
+      if (this._isReflowing || this._isCommitting) {
+        if (typeof window.showToast === 'function') {
+          window.showToast('Please wait for the current layout update to finish...', 'info', 1400);
+        }
+        return null;
+      }
+      const ctx = this.getTargetLineContext();
+      const pageIndex = (typeof opts.pageIndex === 'number' && opts.pageIndex >= 0) ? opts.pageIndex : ctx.pageIndex;
+      const lineBbox = opts.lineBbox || ctx.lineBbox || null;
+      const targetSpan = opts.span || ctx.span || null;
+      const pageModel = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
+      if (!pageModel || !pageModel.sourcePdfBytes) {
+        if (typeof window.showToast === 'function') {
+          window.showToast('Open a PDF document first to adjust line layout.', 'warning', 2200);
+        }
+        return null;
+      }
+
+      if ((action === 'delete_line' || action === 'align_horizontal') && !lineBbox) {
+        if (typeof window.showToast === 'function') {
+          window.showToast('Click or hover a text line in Edit Text mode first.', 'warning', 2400);
+        }
+        return null;
+      }
+
+      // preserve active editor context so the Edit Text popup stays open after
+      let prevEditorSnap = null;
+      if (this.activeEditor && !this.activeEditor.fabricTextObj) {
+        const ed = this.activeEditor;
+        const curTxt = (ed.inputEl ? (ed.inputEl.innerText || ed.inputEl.textContent || '') : '').replace(/\r/g, '').replace(/\u00a0/g, ' ');
+        const hasUnsavedTyping = (curTxt !== ed.originalSelectedText);
+        prevEditorSnap = {
+          pageIndex: ed.pageIndex,
+          selectedText: hasUnsavedTyping && action !== 'delete_line' ? curTxt : (ed.originalSelectedText || ''),
+          fullText: ed.originalFullText || '',
+          charStart: ed.charStart || 0,
+          charEnd: ed.charEnd || 0,
+          subBbox: [...ed.subBbox],
+          lineBbox: (ed.span && ed.span.bbox) ? [...ed.span.bbox] : [...ed.subBbox],
+          zoom: ed.zoom || this.currentZoom || window.currentZoom || 1
+        };
+        if (hasUnsavedTyping && action !== 'delete_line') {
+          await this.commitActiveEditor();
+        } else {
+          this._clearEditorDomOnly();
+        }
+      } else if (this.activeEditor) {
+        this.cancelActiveEditor();
+      }
+
+      this._isReflowing = true;
+      try {
+        const password = (window.engine && window.engine.docSecurity && window.engine.docSecurity.currentPassword) || null;
+        const apiUrl = (typeof window._getApiEndpoint === 'function')
+          ? window._getApiEndpoint('/api/reflow-shift')
+          : '/api/reflow-shift';
+
+        const basePayload = {
+          action,
+          lineBbox,
+          ...opts.extraPayload
+        };
+
+        const postReflow = async (pdfBuf, reqPageIdx, isSinglePage) => {
+          const payload = {
+            ...basePayload,
+            pageIndex: reqPageIdx,
+            pdfBase64: this.arrayBufferToBase64(pdfBuf),
+            password,
+            singlePageMode: Boolean(isSinglePage)
+          };
+          const res = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const parsed = await this._parseJsonResponseSafe(res, `executing ${action} on Page ${pageIndex + 1}`);
+          if (!res.ok) {
+            throw new Error((parsed && parsed.error) || `Server error (${res.status}) during ${action}`);
+          }
+          return parsed;
+        };
+
+        // single-page fast path with transparent multi-page cascade fallback
+        let usedSinglePage = false;
+        let data = null;
+        let prePdfBytes = null;
+        const canSinglePage = !password && window.engine && window.engine.pages && window.engine.pages.length > 1
+          && typeof window.engine.extractSinglePageBytes === 'function';
+
+        if (canSinglePage) {
+          const singleBuf = await window.engine.extractSinglePageBytes(pageIndex);
+          if (singleBuf) {
+            prePdfBytes = singleBuf.slice(0);
+            data = await postReflow(singleBuf, 0, true);
+            if (data && data.needsMultiPageReflow) {
+              data = null;
+              prePdfBytes = null;
+            } else {
+              usedSinglePage = true;
+            }
+          }
+        }
+
+        if (!data) {
+          let fullBuf = null;
+          if (window.engine && typeof window.engine.getSynchronizedPdfBytes === 'function') {
+            fullBuf = await window.engine.getSynchronizedPdfBytes();
+          }
+          if (!fullBuf) fullBuf = pageModel.sourcePdfBytes;
+          prePdfBytes = fullBuf.slice(0);
+          data = await postReflow(fullBuf, pageIndex, false);
+          usedSinglePage = false;
+        }
+
+        const b64 = data && (data.updatedPdfBase64 || data.pdf_base64);
+        if (!data || !data.success || !b64) {
+          throw new Error((data && data.error) || `Reflow action "${action}" failed`);
+        }
+
+        const binaryStr = atob(b64);
+        const newBytes = new Uint8Array(binaryStr.length);
+        for (let i = 0; i < binaryStr.length; i++) {
+          newBytes[i] = binaryStr.charCodeAt(i);
+        }
+
+        if (usedSinglePage && typeof window.engine.applySinglePageMutation === 'function') {
+          await window.engine.applySinglePageMutation(pageIndex, newBytes.buffer);
+        } else if (typeof window.engine.applyNewPdfBytes === 'function') {
+          await window.engine.applyNewPdfBytes(newBytes.buffer, pageIndex);
+        } else {
+          pageModel.sourcePdfBytes = newBytes.buffer;
+        }
+
+        if (typeof window.hasUnsavedChanges !== 'undefined') {
+          window.hasUnsavedChanges = true;
+        }
+
+        const reflowStats = data.reflowStats || {};
+        const shifted1 = (!usedSinglePage && Array.isArray(reflowStats.pagesShifted)) ? reflowStats.pagesShifted : [];
+        const overflowAdded = (!usedSinglePage) ? Number(reflowStats.overflowPagesAdded || 0) : 0;
+        const affectedZeroIdx = new Set([pageIndex]);
+        for (const p1 of shifted1) {
+          const zIdx = Number(p1) - 1;
+          if (!isNaN(zIdx) && zIdx >= 0) affectedZeroIdx.add(zIdx);
+        }
+
+        // store Sync: update Zustand coordinate offset immediately for horizontal
+        if (action === 'align_horizontal' && Array.isArray(data.updatedBbox) && data.updatedBbox.length === 4) {
+          this.lastFocusedLine = {
+            pageIndex,
+            span: targetSpan ? { ...targetSpan, bbox: [...data.updatedBbox] } : null,
+            lineBbox: [...data.updatedBbox]
+          };
+          if (targetSpan && window.useEditorStore && typeof window.useEditorStore.recordMutation === 'function') {
+            const pathId = targetSpan.structuralPathId || targetSpan.spanId;
+            if (pathId) {
+              window.useEditorStore.recordMutation(pathId, { bbox: [...data.updatedBbox], dx: data.dx || 0 });
+            }
+          }
+        } else if (action === 'push_down' && lineBbox) {
+          const dy = Number((opts.extraPayload && opts.extraPayload.deltaY) || 16);
+          this.lastFocusedLine = {
+            pageIndex,
+            span: targetSpan,
+            lineBbox: [lineBbox[0], lineBbox[1] + dy, lineBbox[2], lineBbox[3] + dy]
+          };
+        } else if (action === 'delete_line') {
+          this.lastFocusedLine = null;
+          this.hoveredLine = null;
+        }
+
+        // record full Undo/Redo memento + Audit Ledger entry
+        const desc = opts.description || `Word-flow ${action} on Page ${pageIndex + 1}`;
+        if (typeof window.recordAction === 'function') {
+          window.recordAction({
+            type: 'word_flow_reflow',
+            action,
+            pageIndex,
+            isSinglePage: usedSinglePage,
+            affectedPages: Array.from(affectedZeroIdx),
+            prevPdfBytes: prePdfBytes,
+            newPdfBytes: newBytes.buffer.slice(0),
+            description: desc
+          });
+        }
+        if (typeof window.dispatchSessionAction === 'function') {
+          window.dispatchSessionAction(`WORD_FLOW_${action.toUpperCase()}`, desc, pageIndex);
+        }
+
+        for (const idx of affectedZeroIdx) {
+          delete this.pageSpansCache[idx];
+          if (window.useEditorStore && typeof window.useEditorStore.clearPageBaselineAndMutations === 'function') {
+            window.useEditorStore.clearPageBaselineAndMutations(idx);
+          }
+        }
+
+        if (!usedSinglePage && (overflowAdded > 0 || (data.pageCount && window.engine && window.engine.pages && data.pageCount !== window.engine.pages.length))) {
+          if (typeof window.engine.loadPDF === 'function') {
+            await window.engine.loadPDF(newBytes.buffer);
+          }
+          if (typeof window.renderAllPages === 'function') {
+            await window.renderAllPages(true);
+          }
+        } else {
+          for (const idx of affectedZeroIdx) {
+            const pm = window.engine && window.engine.pages ? window.engine.pages[idx] : null;
+            const wrap = pm ? (pm.pageElement || document.getElementById(`wrapper_${pm.id}`)) : null;
+            if (wrap) {
+              wrap._renderedZoom = null;
+              wrap._renderedRotation = null;
+            }
+            if (typeof window.renderSinglePage === 'function') {
+              await window.renderSinglePage(idx);
+            }
+          }
+        }
+        if (!usedSinglePage && typeof window.renderThumbnails === 'function') {
+          window.renderThumbnails();
+        }
+
+        if (this.isActive) {
+          for (const idx of affectedZeroIdx) {
+            const pm = window.engine && window.engine.pages ? window.engine.pages[idx] : null;
+            if (pm) {
+              await this.renderPageOverlay(pm, idx, this.currentZoom || window.currentZoom || 1).catch(() => {});
+            }
+          }
+          // re-anchor the inline editor popup cleanly at the shifted/new coordinates so
+          if (prevEditorSnap) {
+            this._suppressNextMouseUpUntil = Date.now() + 260;
+            await this._reopenEditorAfterReflow(prevEditorSnap, action, data, reflowStats, opts, affectedZeroIdx);
+          }
+        }
+
+        if (typeof window.showToast === 'function' && opts.successToast) {
+          window.showToast(opts.successToast(data, reflowStats), 'success', 2200);
+        }
+        return data;
+      } catch (err) {
+        console.error(`Reflow action "${action}" failed:`, err);
+        if (typeof window.showToast === 'function') {
+          window.showToast(`Layout shift failed: ${err.message || err}`, 'error', 3600);
+        }
+        return null;
+      } finally {
+        this._isReflowing = false;
+      }
+    }
+
+    // quietly removes active inline editor DOM overlays during a reflow repaint
+    _clearEditorDomOnly() {
+      const ed = this.activeEditor;
+      this.activeEditor = null;
+      if (ed) {
+        try { if (ed.inputEl && ed.inputEl.parentNode) ed.inputEl.remove(); } catch (e) {}
+        try { if (ed.maskEl && ed.maskEl.parentNode) ed.maskEl.remove(); } catch (e) {}
+        try { if (ed.actionBarEl && ed.actionBarEl.parentNode) ed.actionBarEl.remove(); } catch (e) {}
+        try { if (ed.dragHandleEl && ed.dragHandleEl.parentNode) ed.dragHandleEl.remove(); } catch (e) {}
+      }
+      this._evictAllEditorElements();
+    }
+
+    // locates the moved word/line on the repainted page and re-opens the inline
+    async _reopenEditorAfterReflow(snap, action, data, reflowStats, opts, affectedZeroIdx) {
+      if (!snap || !this.isActive) return false;
+      try {
+        const oldSub = snap.subBbox || snap.lineBbox || [36, 36, 120, 50];
+        const oldLine = snap.lineBbox || oldSub;
+        const oldCx = 0.5 * (oldSub[0] + oldSub[2]);
+        const oldCy = 0.5 * (oldSub[1] + oldSub[3]);
+
+        let expX = oldCx;
+        let expY = oldCy;
+        if (action === 'align_horizontal') {
+          expX = oldCx + Number((data && data.dx) || 0);
+        } else if (action === 'push_down') {
+          expY = oldCy + Number((opts && opts.extraPayload && opts.extraPayload.deltaY) || 16);
+        } else if (action === 'close_gap') {
+          expY = Math.max(30, oldCy - Number((reflowStats && reflowStats.gapClosedPt) || 0));
+        } else if (action === 'delete_line') {
+          expY = oldLine[1] + 6;
+        }
+
+        const candPages = [snap.pageIndex];
+        for (const idx of affectedZeroIdx) {
+          if (!candPages.includes(idx)) candPages.push(idx);
+        }
+        if (window.engine && window.engine.pages && snap.pageIndex + 1 < window.engine.pages.length && !candPages.includes(snap.pageIndex + 1)) {
+          candPages.push(snap.pageIndex + 1);
+        }
+
+        const needle = String(snap.selectedText || '').trim();
+        let bestMatch = null;
+        let bestScore = Infinity;
+
+        for (const pIdx of candPages) {
+          const pm = window.engine && window.engine.pages ? window.engine.pages[pIdx] : null;
+          if (!pm) continue;
+          let pData = this.pageSpansCache[pIdx];
+          if (!pData || !pData.spans || !pData.spans.length) {
+            pData = await this.fetchPageSpans(pIdx, pm).catch(() => null);
+          }
+          const spans = (pData && pData.spans) ? pData.spans : [];
+          if (!spans.length) continue;
+
+          const pagePenalty = (pIdx === snap.pageIndex) ? 0 : 120;
+          for (const sp of spans) {
+            if (!sp || !sp.bbox || !String(sp.text || '').trim()) continue;
+            const spTxt = String(sp.text || '');
+            const spCx = 0.5 * (sp.bbox[0] + sp.bbox[2]);
+            const spCy = 0.5 * (sp.bbox[1] + sp.bbox[3]);
+
+            if (action === 'delete_line') {
+              // anchor cleanly on the line that pulled up into the deleted line's vertical
+              if (pIdx !== snap.pageIndex) continue;
+              const dy = Math.abs(spCy - expY);
+              const dx = Math.abs(sp.bbox[0] - oldLine[0]);
+              if (dy <= 42) {
+                const sc = dy * 2.5 + dx * 0.25;
+                if (sc < bestScore) {
+                  bestScore = sc;
+                  bestMatch = { pageIndex: pIdx, span: sp, charStart: 0, charEnd: spTxt.length, selectedText: spTxt, subBbox: [...sp.bbox] };
+                }
+              }
+              continue;
+            }
+
+            if (needle) {
+              const hitIdx = spTxt.indexOf(needle);
+              if (hitIdx !== -1) {
+                const totalLen = Math.max(1, spTxt.length);
+                const spW = Math.max(2, sp.bbox[2] - sp.bbox[0]);
+                const subX0 = sp.bbox[0] + (hitIdx / totalLen) * spW;
+                const subX1 = sp.bbox[0] + ((hitIdx + needle.length) / totalLen) * spW;
+                const subCx = 0.5 * (subX0 + subX1);
+                const dy = Math.abs(spCy - expY);
+                const dx = Math.abs(subCx - expX);
+                const sc = pagePenalty + dy * 2.0 + dx * 0.6;
+                if (sc < bestScore) {
+                  bestScore = sc;
+                  bestMatch = {
+                    pageIndex: pIdx,
+                    span: sp,
+                    charStart: hitIdx,
+                    charEnd: hitIdx + needle.length,
+                    selectedText: needle,
+                    subBbox: [subX0, sp.bbox[1], subX1, sp.bbox[3]]
+                  };
+                }
+              }
+            }
+          }
+          if (bestMatch && bestScore < 45) break;
+        }
+
+        // geometric fallback if text split across spans slightly during reflow
+        if (!bestMatch && action !== 'delete_line') {
+          const pData = this.pageSpansCache[snap.pageIndex];
+          const spans = (pData && pData.spans) ? pData.spans : [];
+          for (const sp of spans) {
+            if (!sp || !sp.bbox || !String(sp.text || '').trim()) continue;
+            const spCx = 0.5 * (sp.bbox[0] + sp.bbox[2]);
+            const spCy = 0.5 * (sp.bbox[1] + sp.bbox[3]);
+            const dist = Math.hypot(spCx - expX, (spCy - expY) * 2.0);
+            if (dist < bestScore && dist < 80) {
+              bestScore = dist;
+              const spTxt = String(sp.text || '');
+              bestMatch = { pageIndex: snap.pageIndex, span: sp, charStart: 0, charEnd: spTxt.length, selectedText: spTxt, subBbox: [...sp.bbox] };
+            }
+          }
+        }
+
+        if (!bestMatch) return false;
+        const pm = window.engine && window.engine.pages ? window.engine.pages[bestMatch.pageIndex] : null;
+        const pageWrapper = pm ? (pm.pageElement || document.getElementById(`wrapper_${pm.id}`)) : null;
+        if (!pageWrapper) return false;
+
+        return await this.openEditorForSubstring({
+          span: bestMatch.span,
+          charStart: bestMatch.charStart,
+          charEnd: bestMatch.charEnd,
+          selectedText: bestMatch.selectedText,
+          subBbox: bestMatch.subBbox,
+          pageIndex: bestMatch.pageIndex,
+          pageWrapper,
+          zoom: this.currentZoom || window.currentZoom || snap.zoom || 1
+        });
+      } catch (e) {
+        return false;
+      }
+    }
+
+    async pushDownAtActiveLine(deltaY = 16) {
+      const ctx = this.getTargetLineContext();
+      if (!ctx || !ctx.lineBbox) {
+        if (typeof window.showToast === 'function') {
+          window.showToast('In Edit Text mode, hover or click a line to push content down (Shift+Enter).', 'info', 2500);
+        }
+        return null;
+      }
+      return this.executeReflowShift('push_down', {
+        pageIndex: ctx.pageIndex,
+        lineBbox: ctx.lineBbox,
+        span: ctx.span,
+        extraPayload: { splitY: ctx.lineBbox[1], deltaY },
+        description: `Pushed line & content below down by ${deltaY}pt on Page ${ctx.pageIndex + 1}`,
+        successToast: (_d, st) => {
+          const kept = Number(st.headingsKeptWithNext || 0);
+          return kept > 0
+            ? `Inserted space (+${deltaY}pt) & kept ${kept} heading(s) attached to section`
+            : `Inserted vertical space (+${deltaY}pt) & shifted content down`;
+        }
+      });
+    }
+
+    async deleteActiveLine() {
+      const ctx = this.getTargetLineContext();
+      if (!ctx || !ctx.lineBbox) {
+        if (typeof window.showToast === 'function') {
+          window.showToast('In Edit Text mode, click or hover the line you want to delete.', 'info', 2500);
+        }
+        return null;
+      }
+      return this.executeReflowShift('delete_line', {
+        pageIndex: ctx.pageIndex,
+        lineBbox: ctx.lineBbox,
+        span: ctx.span,
+        extraPayload: { pullUp: true, crossPage: false },
+        description: `Deleted line and shifted following content up on Page ${ctx.pageIndex + 1}`,
+        successToast: () => 'Line deleted & content below shifted up cleanly'
+      });
+    }
+
+    async closeGapAtActiveLine() {
+      const ctx = this.getTargetLineContext();
+      const targetY = (ctx && ctx.lineBbox) ? ctx.lineBbox[1] : 42;
+      return this.executeReflowShift('close_gap', {
+        pageIndex: ctx.pageIndex,
+        lineBbox: ctx.lineBbox,
+        span: ctx.span,
+        extraPayload: { targetY, crossPage: true, allowCrossPageRetry: true },
+        description: `Closed vacant vertical space on Page ${ctx.pageIndex + 1}`,
+        successToast: (_d, st) => {
+          const cp = Number(st.crossPagePulled || 0);
+          const bm = Number(st.bandsMoved || 0);
+          if (cp > 0) return `Pulled ${cp} block(s) up from next page to close vacant space`;
+          if (bm > 0) return `Closed vacant space (${st.gapClosedPt || 0}pt) and aligned content up`;
+          return 'No extra vacant space found above this line';
+        }
+      });
+    }
+
+    async fixFloatingHeadings(pageIndexOpt = null) {
+      const ctx = this.getTargetLineContext();
+      const pIdx = (typeof pageIndexOpt === 'number' && pageIndexOpt >= 0) ? pageIndexOpt : ctx.pageIndex;
+      return this.executeReflowShift('align_heading', {
+        pageIndex: pIdx,
+        lineBbox: ctx.lineBbox,
+        span: ctx.span,
+        extraPayload: {},
+        description: `Aligned floating heading(s) with section content on Page ${pIdx + 1}`,
+        successToast: (_d, st) => {
+          const fixed = Number(st.headingsFixed || 0);
+          return fixed > 0
+            ? `Aligned ${fixed} floating heading(s) cleanly with section content`
+            : `Headings on Page ${pIdx + 1} are already aligned with their sections`;
+        }
+      });
+    }
+
+    async alignActiveText(mode = 'left', stepPt = 18) {
+      const ctx = this.getTargetLineContext();
+      if (!ctx || !ctx.lineBbox) {
+        if (typeof window.showToast === 'function') {
+          window.showToast('In Edit Text mode, click or hover a text line to align or indent.', 'info', 2500);
+        }
+        return null;
+      }
+      const modeLabels = {
+        left: 'Aligned text left',
+        center: 'Centered text',
+        right: 'Aligned text right',
+        indent_left: `Moved text left (-${stepPt}pt)`,
+        indent_right: `Moved text right (+${stepPt}pt)`
+      };
+      return this.executeReflowShift('align_horizontal', {
+        pageIndex: ctx.pageIndex,
+        lineBbox: ctx.lineBbox,
+        span: ctx.span,
+        extraPayload: { mode, stepPt, scope: 'line' },
+        description: `${modeLabels[mode] || 'Aligned text'} on Page ${ctx.pageIndex + 1}`,
+        successToast: (d) => d && d.moved
+          ? `${modeLabels[mode] || 'Aligned text'} (dx=${d.dx > 0 ? '+' : ''}${d.dx}pt)`
+          : 'Text is already at that margin boundary'
+      });
+    }
+
+    arrayBufferToBase64(buffer) {
+      const bytes = new Uint8Array(buffer);
+      let binary = '';
+      const len = bytes.byteLength;
+      for (let k = 0; k < len; k += 8192) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(k, Math.min(k + 8192, len)));
+      }
+      return btoa(binary);
+    }
+  }
+
+  window.InlineTextEditor = new InlineTextEditorManager();
+  window.inlineTextEditor = window.InlineTextEditor;
+  window.addEventListener('DOMContentLoaded', () => {
+    window.InlineTextEditor.init();
+  });
+})(window);

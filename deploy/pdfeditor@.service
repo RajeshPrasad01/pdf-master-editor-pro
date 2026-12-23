@@ -1,0 +1,45 @@
+# Multi-worker systemd template for PDF Master Editor Pro (ports 8001-8004)
+# Copy to /etc/systemd/system/pdfeditor@.service and replace /opt/pdfeditor if installed elsewhere
+
+[Unit]
+Description=PDF Master Editor Pro Worker (Port %i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pdfeditor
+Group=pdfeditor
+WorkingDirectory=/opt/pdfeditor
+
+# Shared HMAC secret across workers so load-balanced sessions stay valid
+EnvironmentFile=-/etc/pdfeditor/session.env
+
+Environment="PYTHONUNBUFFERED=1"
+Environment="PDFEDITOR_HOST=127.0.0.1"
+Environment="PDFEDITOR_PORT=%i"
+Environment="PDFEDITOR_TRUSTED_PROXIES=127.0.0.1"
+Environment="PDFEDITOR_LOGS_DIR=/opt/pdfeditor/logs"
+Environment="PDFEDITOR_TEMP_DIR=/opt/pdfeditor/temp_compression"
+Environment="PDFEDITOR_FONTS_CACHE_DIR=/opt/pdfeditor/fonts_cache"
+Environment="PDFEDITOR_MAX_HEAVY_JOBS=2"
+Environment="PDFEDITOR_HEAVY_WAIT_SEC=45"
+
+ExecStart=/opt/pdfeditor/venv/bin/python /opt/pdfeditor/server.py --no-browser
+Restart=always
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=15
+
+MemoryMax=1536M
+TasksMax=128
+LimitNOFILE=8192
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/opt/pdfeditor/logs /opt/pdfeditor/temp_compression /opt/pdfeditor/fonts_cache
+
+[Install]
+WantedBy=multi-user.target

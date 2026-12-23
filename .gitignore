@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Runtime & cache folders
+fonts_cache/
+logs/
+outputs/
+temp/
+temp_compression/
+backup/
+*.log
+
+# Environment & secrets
+.env
+.session_secret
+*.pem
+*.key
+
+# Node / IDE / OS
+node_modules/
+dist/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
