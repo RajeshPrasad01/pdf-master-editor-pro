@@ -63,8 +63,9 @@ if ($tess) {
 
 Write-Host ""
 Write-Host "Setup complete!" -ForegroundColor Green
+Write-Host "License: GNU AGPL-3.0 (see LICENSE, NOTICE & THIRD_PARTY_LICENSES.md)." -ForegroundColor DarkGray
 Write-Host "Next steps:" -ForegroundColor Cyan
-Write-Host "  1. (Optional, recommended) Populate local font cache:"
+Write-Host "  1. (Optional, recommended) Populate local font cache (prompts [Y/N] for third-party font terms):"
 Write-Host "     .\.venv\Scripts\python.exe download_free_fonts.py"
 Write-Host "  2. Start the PDF Editor:"
 Write-Host "     .\.venv\Scripts\python.exe server.py"

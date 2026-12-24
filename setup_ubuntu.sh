@@ -66,8 +66,9 @@ tesseract --version | head -n 1 || true
 
 echo ""
 echo "Setup complete!"
+echo "License: GNU AGPL-3.0 (see LICENSE, NOTICE & THIRD_PARTY_LICENSES.md)."
 echo "Next steps:"
-echo "  1. (Recommended) Download local open-source fonts for faster editing:"
+echo "  1. (Recommended) Download local open-source fonts (prompts [Y/N] for third-party font terms):"
 echo "     ./venv/bin/python download_free_fonts.py"
 echo "  2. Start PDF Master Editor Pro:"
 echo "     ./venv/bin/python server.py --no-browser"

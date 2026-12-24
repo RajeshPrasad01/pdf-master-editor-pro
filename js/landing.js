@@ -1,4 +1,4 @@
-// PDF Editor - Pro Landing Page Controller & PDF User Metadata Utility
+// PDF Editor — Pro Landing Page Controller & PDF User Metadata Utility
 (function () {
   'use strict';
 
@@ -40,6 +40,19 @@
     }
   };
 
+  window.setLandingExcludeEmail = function (excludeFlag) {
+    if (!activeProfile) {
+      activeProfile = {
+        fullName: (typeof window._getCurrentAppUser === 'function' ? window._getCurrentAppUser() : '') || 'User',
+        email: '',
+        excludeEmailFromPdf: Boolean(excludeFlag),
+        submittedAt: new Date().toISOString()
+      };
+    } else {
+      activeProfile.excludeEmailFromPdf = Boolean(excludeFlag);
+    }
+  };
+
   function escapeRegex(s) {
     return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
@@ -59,7 +72,7 @@
     return out;
   }
 
-  // append active user's Full Name
+  // Append active user's Full Name (and conditionally E-mail when privacy checkbox is unchecked)
   function applyUserMetadataToPdfDoc(pdfDoc) {
     if (!pdfDoc) return;
     try {
@@ -76,6 +89,7 @@
 
       if (!fullName && !email) return;
 
+      // 1. Update /Author (always append Full Name; include <email> only when excludeEmail is false)
       let existingAuthor = '';
       try {
         existingAuthor = String(pdfDoc.getAuthor() || '').trim();
@@ -114,6 +128,7 @@
         }
       }
 
+      // 2. Update /Keywords and optional /ContactEmail Info key cleanly
       let existingKwRaw = '';
       try {
         existingKwRaw = String(pdfDoc.getKeywords() || '').trim();
@@ -130,7 +145,7 @@
           if (typeof pdfDoc.setKeywords === 'function' && existingKwRaw) {
             pdfDoc.setKeywords(kwList);
           }
-          // ensure email does not linger in Subject / Creator / Producer either
+          // Ensure email does not linger in Subject / Creator / Producer either
           try {
             const subj = pdfDoc.getSubject && pdfDoc.getSubject();
             if (subj && String(subj).toLowerCase().includes(lowEmail)) {
@@ -150,7 +165,7 @@
             }
           } catch (_) {}
         }
-        // remove any custom email Info dictionary entries if present
+        // Remove any custom email Info dictionary entries if present
         try {
           if (typeof pdfDoc.getInfoDict === 'function' && typeof PDFLib !== 'undefined' && PDFLib.PDFName) {
             const infoDict = pdfDoc.getInfoDict();
@@ -193,7 +208,7 @@
   }
   window.applyUserMetadataToPdfDoc = applyUserMetadataToPdfDoc;
 
-  // apply user metadata directly onto raw PDF bytes
+  // Apply user metadata directly onto raw PDF bytes (e.g., compressed PDF downloads).
   async function applyUserMetadataToPdfBytes(pdfBytes) {
     if (!pdfBytes || typeof PDFLib === 'undefined' || !PDFLib.PDFDocument) return pdfBytes;
     const profile = getLandingUserProfile();
@@ -223,7 +238,7 @@
     const btnContinue = document.getElementById('btn-landing-continue');
     const btnClear = document.getElementById('btn-landing-clear');
 
-    // keep landing-active locked on both <html> and <body> while the screen is shown
+    // Keep landing-active locked on both <html> and <body> while the screen is shown
     document.documentElement.classList.add('landing-active');
     document.body.classList.add('landing-active');
 
@@ -335,14 +350,14 @@
         submittedAt: new Date().toISOString()
       };
 
-      // propagate profile into the main editor immediately
+      // Propagate profile into the main editor immediately (or queue if app.js is still initializing)
       if (typeof window.applyLandingUserProfile === 'function') {
         window.applyLandingUserProfile(getLandingUserProfile());
       } else {
         window._pendingLandingUserProfile = getLandingUserProfile();
       }
 
-      // smoothly transition into the PDF Editor workspace
+      // Smoothly transition into the PDF Editor workspace
       screen.classList.add('landing-leaving');
       setTimeout(() => {
         screen.style.display = 'none';
@@ -365,7 +380,7 @@
     if (btnContinue) {
       btnContinue.addEventListener('click', (e) => {
         if (form) {
-          // let form submit trigger handleContinue cleanly once
+          // Let form submit trigger handleContinue cleanly once
           return;
         }
         handleContinue(e);
@@ -375,7 +390,7 @@
       btnClear.addEventListener('click', handleClear);
     }
 
-    // gentle focus on Full Name for desktop keyboard users
+    // Gentle focus on Full Name for desktop keyboard users (avoid auto-popping mobile soft keyboard)
     if (nameInput && window.innerWidth >= 960) {
       setTimeout(() => {
         try { nameInput.focus({ preventScroll: true }); } catch (_) {}

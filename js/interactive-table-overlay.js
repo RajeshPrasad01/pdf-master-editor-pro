@@ -3,7 +3,7 @@
 (function(window) {
   'use strict';
 
-  // table Safeguard Resource Caps & Allowlists
+  // Table Safeguard Resource Caps & Allowlists (table_edit_safe_gaurds_v1.txt — Controls 1 & 4)
   const TABLE_MAX_ROWS = 50;
   const TABLE_MAX_COLS = 20;
   const TABLE_MAX_CELL_CHARS = 2000;
@@ -39,13 +39,13 @@
 
   function sanitizePlainCellText(val, maxLen = TABLE_MAX_CELL_CHARS) {
     if (val === null || val === undefined) return '';
-    // strip ASCII control characters - plain text only
+    // Strip ASCII control characters (except \n and \t) — plain text only (zero raw HTML)
     let s = String(val).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     if (s.length > maxLen) s = s.slice(0, maxLen);
     return s;
   }
 
-  // defensive arithmetic boundary clamps to eliminate NaN crashes across table
+  // Defensive arithmetic boundary clamps to eliminate NaN crashes across table computations
   function clampNumber(val, fallback, min = -Infinity, max = Infinity) {
     const n = parseFloat(val);
     if (!Number.isFinite(n) || isNaN(n)) return fallback;
@@ -57,7 +57,7 @@
   }
 
   function clampColumnWidth(val) {
-    // standard column width fallback: 80pt, minimum 40pt
+    // Standard column width fallback: 80pt, minimum 40pt
     return clampNumber(val, 80, 40, 2000);
   }
 
@@ -65,7 +65,7 @@
     return clampNumber(val, 1.0, 0.1, 10.0);
   }
 
-  // helper to convert rgb or rgba to standard #RRGGBB
+  // Helper to convert rgb(r, g, b) or rgba(...) to standard #RRGGBB (returns null for transparent)
   function rgbToHex(colorStr, allowNullTransparent = false) {
     if (!colorStr) return allowNullTransparent ? null : '#000000';
     const s = String(colorStr).trim().toLowerCase();
@@ -104,7 +104,7 @@
     return tokens.size > 0 ? Array.from(tokens).join(' ') : 'none';
   }
 
-  // convert ArrayBuffer to Base64
+  // Convert ArrayBuffer to Base64
   function arrayBufferToBase64(buffer) {
     const bytes = new Uint8Array(buffer);
     let binary = '';
@@ -115,7 +115,7 @@
     return btoa(binary);
   }
 
-  // block-level HTML elements that define structural line boundaries
+  // Block-level HTML elements that define structural line boundaries
   const BLOCK_TAGS = new Set([
     'div', 'p', 'blockquote', 'li', 'ul', 'ol', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'section', 'article', 'tr', 'table', 'header', 'footer'
   ]);
@@ -128,13 +128,13 @@
       this._onPlacementClick = null;
       this._onPlacementKeyDown = null;
 
-      // global state interceptor hooks & range caching for root toolbar binding
+      // Global state interceptor hooks & range caching for root toolbar binding
       this._activeFocusedCell = null;
       this._cachedSelectionRange = null;
       this._rangeTimestamp = 0;
       this._isCommitting = false;
 
-      // multi-cell selection tracking
+      // Multi-cell selection tracking
       this.selectedCells = new Set();
       this._anchorCell = null;
       this._isDragSelecting = false;
@@ -149,7 +149,7 @@
     liquidateState() {
       this.exitPlacementMode();
       if (this.activeTable) {
-        // never restore onto liquidated document
+        // Never restore onto liquidated document
         this.activeTable.originalRecord = null;
         this.destroyActiveTable();
       }
@@ -258,7 +258,7 @@
       }
     }
 
-    // tracks the user's active text selection inside table cells to preserve
+    // Tracks the user's active text selection inside table cells to preserve
     initSelectionTracker() {
       document.addEventListener('selectionchange', () => {
         const sel = window.getSelection();
@@ -328,7 +328,7 @@
       return true;
     }
 
-    // applies styling formatting directly to an individual cell DOM node and data
+    // Applies styling formatting directly to an individual cell DOM node and data model.
     applyFormattingToCell(cell, cmd, val = null, targetState = null) {
       if (!cell) return;
       switch (cmd) {
@@ -426,11 +426,11 @@
       }
     }
 
-    // executes formatting command dispatched from root top-level toolbar
+    // Executes formatting command dispatched from root top-level toolbar
     executeFormattingCommand(cmd, val = null) {
       if (!this.hasActiveCellFocus()) return false;
 
-      // handle multi-cell batch formatting if multiple cells are selected
+      // Handle multi-cell batch formatting if multiple cells are selected
       if (this.selectedCells && this.selectedCells.size > 1) {
         const targetCells = Array.from(this.selectedCells);
         let targetState = null;
@@ -666,7 +666,7 @@
       return true;
     }
 
-    // synchronizes root top-level menu formatting toolbar buttons with current cell
+    // Synchronizes root top-level menu formatting toolbar buttons with current cell typography.
     syncRootToolbarState() {
       if (!this._activeFocusedCell) return;
 
@@ -715,7 +715,7 @@
       }
     }
 
-    // modal bindings with Asynchronous Click-to-Position Dispatcher
+    // Modal bindings with Asynchronous Click-to-Position Dispatcher,
     initModalListeners() {
       const modal = document.getElementById('modal-table-config');
       const btnApply = document.getElementById('btn-apply-table');
@@ -761,7 +761,7 @@
         });
       }
 
-      // trigger hidden file picker
+      // Trigger hidden file picker
       if (btnImportFile && fileInput) {
         btnImportFile.addEventListener('click', () => {
           fileInput.click();
@@ -794,6 +794,7 @@
             this._importedRawFileBase64 = base64Data;
 
             try {
+              // 1. Inspect workbook/file structure
               const inspectUrl = (window._getApiEndpoint) ? window._getApiEndpoint('/api/import-table/inspect') : '/api/import-table/inspect';
               const inspectRes = await fetch(inspectUrl, {
                 method: 'POST',
@@ -828,6 +829,7 @@
 
               if (sheetsContainer) sheetsContainer.style.display = 'block';
 
+              // 2. Extract first sheet
               await loadSheetData(sheets[0], inspectData.delimiter);
 
               if (importStatus) {
@@ -890,7 +892,7 @@
 
           this._importedMatrixData = extractData;
 
-          // keep row and column inputs unlocked and editable
+          // Keep row and column inputs unlocked and editable
           if (rowsInput) {
             rowsInput.value = extractData.numRows || extractData.rows.length;
             rowsInput.disabled = false;
@@ -958,13 +960,13 @@
             window.showToast("Click at your desired position on any page to insert the configured table.", "info", 4000);
           }
 
-          // enter asynchronous click-to-position placement mode
+          // Enter asynchronous click-to-position placement mode
           this.enterPlacementMode(placementConfig);
         });
       }
     }
 
-    // transitions the editor into an active placement state
+    // Transitions the editor into an active placement state.
     enterPlacementMode(config) {
       this.pendingPlacement = config;
       document.body.classList.add('table-placement-active');
@@ -973,7 +975,7 @@
         pw.style.cursor = 'crosshair';
       });
 
-      // bottom floating guidance prompt banner
+      // Bottom floating guidance prompt banner
       let banner = document.getElementById('table-placement-prompt-bar');
       if (!banner) {
         banner = document.createElement('div');
@@ -1019,7 +1021,7 @@
         const pageWrapper = tgtEl ? tgtEl.closest('.page-wrapper') : null;
         if (!pageWrapper) return;
 
-        // prevent other canvas / tool clicks during placement
+        // Prevent other canvas / tool clicks during placement
         event.preventDefault();
         event.stopPropagation();
 
@@ -1029,11 +1031,11 @@
         const padLeft = parseFloat(wStyle.paddingLeft) || 0;
         const padTop = parseFloat(wStyle.paddingTop) || 0;
 
-        // sub-pixel coordinate positions relative to the inner PDF canvas origin
+        // Sub-pixel coordinate positions relative to the inner PDF canvas origin
         const placementX = Math.max(0, (event.clientX - rect.left - padLeft) / zoom);
         const placementY = Math.max(0, (event.clientY - rect.top - padTop) / zoom);
 
-        // capture true page index
+        // Capture true page index
         let pageIndex = 0;
         if (pageWrapper.dataset && pageWrapper.dataset.pageIndex !== undefined) {
           pageIndex = parseInt(pageWrapper.dataset.pageIndex, 10);
@@ -1061,7 +1063,7 @@
         }
       };
 
-      // use capture to intercept click before child tool elements
+      // Use capture to intercept click before child tool elements
       setTimeout(() => {
         document.addEventListener('click', this._onPlacementClick, true);
         document.addEventListener('keydown', this._onPlacementKeyDown, true);
@@ -1120,7 +1122,7 @@
       const usedAtomicWipe = Boolean(this.activeTable._deferWipeToCommit);
       this.activeTable.originalRecord = null;
       this.destroyActiveTable();
-      // if cancelling an edit on a previously committed table, restore it cleanly
+      // If cancelling an edit on a previously committed table, restore it cleanly instead of deleting
       if (origRec && origPageModel) {
         if (!origPageModel.tables) origPageModel.tables = [];
         if (!origPageModel.tables.some(t => t.id === origRec.id)) {
@@ -1129,7 +1131,7 @@
         if (window.useEditorStore && typeof window.useEditorStore.setTableRecord === 'function') {
           window.useEditorStore.setTableRecord(origRec.id, origRec);
         }
-        // when using atomic wipe-on-commit, the underlying PDF page was never altered
+        // When using Control #2 atomic wipe-on-commit, the underlying PDF page was never altered on
         if (!usedAtomicWipe) {
           if (origRec.postPdfBytes && window.engine && typeof window.engine.applyNewPdfBytes === 'function') {
             await window.engine.applyNewPdfBytes(origRec.postPdfBytes.slice(0), origPageIdx);
@@ -1166,7 +1168,7 @@
       }
     }
 
-    // instantiates an absolute CSS-positioned grid container layer over the target
+    // Instantiates an absolute CSS-positioned grid container layer over the target page wrapper.
     createTable(options = {}) {
       if (this.activeTable) {
         this.destroyActiveTable();
@@ -1194,7 +1196,7 @@
 
       const importedMatrix = options.importedMatrix || null;
 
-      // honor user's edited row/col count while strictly enforcing resource caps
+      // Honor user's edited row/col count while strictly enforcing Control #4 resource caps (50 rows ×
       const defaultImportedRows = importedMatrix ? (importedMatrix.numRows || importedMatrix.rows.length) : 2;
       const defaultImportedCols = importedMatrix ? (importedMatrix.numCols || importedMatrix.columns.length) : 2;
       const reqRows = (typeof options.rows === 'number' && options.rows > 0) ? options.rows : defaultImportedRows;
@@ -1210,11 +1212,13 @@
       const rowHeightPt = 32;
       const tablePtHeight = headerHeightPt + (numRows * rowHeightPt);
 
-      // desired insertion coordinates
+      // Desired insertion coordinates
       let x0 = (typeof options.x0 === 'number') ? Math.round(options.x0) : Math.max(36, Math.round((pagePtWidth - 468) / 2));
       let y0 = (typeof options.y0 === 'number') ? Math.round(options.y0) : Math.max(72, Math.round(pagePtHeight * 0.3));
 
-      // engineering Adaptation 1: Right Margin Collision Clamp (40 pt Boundary)
+      
+      // Engineering Adaptation 1: Right Margin Collision Clamp (40 pt Boundary)
+      
       const horizontalMargin = 36; // 0.5 inch safety margin
       const maxAllowedWidth = Math.max(100, pagePtWidth - (horizontalMargin * 2));
       let minColWidth = 40;
@@ -1240,7 +1244,7 @@
         }
       }
 
-      // hard clamp: total table width must strictly not exceed maxAllowedWidth
+      // Hard clamp: total table width must strictly not exceed maxAllowedWidth
       if (tablePtWidth > maxAllowedWidth) {
         tablePtWidth = maxAllowedWidth;
         x0 = horizontalMargin;
@@ -1251,7 +1255,7 @@
         shifted = true;
       }
 
-      // vertical page boundary safety clamp
+      // Vertical page boundary safety clamp
       if (y0 + tablePtHeight > pagePtHeight - horizontalMargin) {
         y0 = Math.max(horizontalMargin, pagePtHeight - tablePtHeight - horizontalMargin);
       }
@@ -1260,10 +1264,10 @@
         window.showToast('Table insertion scaled and centered to fit comfortably on page.', 'info', 3500);
       }
 
-      // proportional Column Width Sizing & Data Footprint Scanning
+      // Proportional Column Width Sizing & Data Footprint Scanning
       let columns = [];
       if (importedMatrix && importedMatrix.columns && importedMatrix.columns.length > 0) {
-        // hydrate from openpyxl imported workbook or parsed matrix, honoring user's
+        // Hydrate from openpyxl imported workbook or parsed matrix, honoring user's edited numCols
         const slicedCols = [];
         for (let idx = 0; idx < numCols; idx++) {
           const srcCol = importedMatrix.columns[idx];
@@ -1284,14 +1288,14 @@
           };
         });
       } else if (numCols === 2) {
-        // high-precision default: "Sl No" (narrow) & "Description" (broad)
+        // High-precision default: "Sl No" (narrow) & "Description" (broad)
         const slWidth = Math.max(minColWidth, Math.min(80, Math.floor(tablePtWidth * 0.2)));
         columns = [
           { index: 0, width: slWidth, header: 'Sl No' },
           { index: 1, width: Math.max(minColWidth, tablePtWidth - slWidth), header: 'Description' }
         ];
       } else {
-        // dynamic scanning: first column serial/ID (narrow), next broad
+        // Dynamic scanning: first column serial/ID (narrow), subsequent broad
         const firstColNarrow = Math.max(minColWidth, Math.min(60, Math.floor(tablePtWidth * 0.16)));
         const remainingW = tablePtWidth - firstColNarrow;
         const otherColsCount = numCols - 1;
@@ -1313,7 +1317,7 @@
         }
       }
 
-      // re-normalize column widths to strictly match tablePtWidth
+      // Re-normalize column widths to strictly match tablePtWidth
       const actualSum = columns.reduce((acc, c) => acc + c.width, 0);
       if (actualSum !== tablePtWidth && columns.length > 0) {
         const diff = tablePtWidth - actualSum;
@@ -1322,10 +1326,10 @@
         tablePtWidth = columns.reduce((acc, c) => acc + c.width, 0);
       }
 
-      // rows initialization with rich-text character runs
+      // Rows initialization with rich-text character runs
       let rows = [];
       if (importedMatrix && importedMatrix.rows && importedMatrix.rows.length > 0) {
-        // hydrate rows directly from matrix, honoring user's edited numRows & numCols
+        // Hydrate rows directly from matrix, honoring user's edited numRows & numCols
         rows = [];
         for (let rIdx = 0; rIdx < numRows; rIdx++) {
           const r = importedMatrix.rows[rIdx];
@@ -1396,7 +1400,7 @@
       }
     }
 
-    // instantiates interactive table directly from a 2D matrix or parsed tabular
+    // Instantiates interactive table directly from a 2D matrix or parsed tabular array.
     createTableFromMatrix(matrix, options = {}) {
       if (!matrix || !matrix.rows || matrix.rows.length === 0) return;
       const numRows = matrix.rows.length;
@@ -1410,7 +1414,7 @@
       });
     }
 
-    // resolves exact pixel origin and PDF-to-CSS scale ratios for a pageWrapper's
+    // Resolves exact pixel origin and PDF-to-CSS scale ratios for a pageWrapper's rendered PDF
     _getPageCanvasMetrics(pageWrapper, pageModel, zoomOverride) {
       const zoom = clampZoom(zoomOverride || window.currentZoom || 1.0);
       const wrapperStyle = pageWrapper ? window.getComputedStyle(pageWrapper) : null;
@@ -1430,7 +1434,7 @@
       return { originX, originY, scaleX, scaleY, zoom };
     }
 
-    // assembles and mounts the interactive table overlay DOM hierarchy
+    // Assembles and mounts the interactive table overlay DOM hierarchy.
     renderTableOverlay() {
       const { pageWrapper, pageIndex, data } = this.activeTable;
       const pageModel = (window.engine && window.engine.pages) ? window.engine.pages[pageIndex] : null;
@@ -1440,6 +1444,7 @@
       const topPx = Math.round(data.bounds.y0 * scaleY) + originY;
       const widthPx = Math.round(data.bounds.w * scaleX);
 
+      // 1. Root Container (exact PDF table grid footprint)
       const container = document.createElement('div');
       container.className = 'interactive-table-container';
       container.id = 'interactive-table-active-overlay';
@@ -1449,6 +1454,7 @@
       container.style.width = `${widthPx}px`;
       container.style.zIndex = '200';
 
+      // 2. Structural & Typography Floating Toolbar (floats above grid — flips below if near page top)
       const toolbar = document.createElement('div');
       toolbar.className = 'interactive-table-toolbar' + (topPx < 68 ? ' toolbar-below' : '');
       const isReopenedExisting = Boolean(this.activeTable && this.activeTable.originalRecord);
@@ -1541,6 +1547,7 @@
         <span class="table-guardrail-badge" style="display:none;margin-left:6px;padding:2px 7px;border-radius:10px;font-size:10px;font-weight:600;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;white-space:nowrap;"></span>
       `;
 
+      // 3. Grid Element (opaque white base prevents underlying pre-wipe PDF table text from bleeding
       const gridWrap = document.createElement('div');
       gridWrap.className = 'interactive-table-grid-wrap';
 
@@ -1557,7 +1564,7 @@
 
       this.populateGridDOM();
 
-      // corner Resizer Handle (Scale table width & height)
+      // Corner Resizer Handle (Scale table width & height)
       const cornerResizer = document.createElement('div');
       cornerResizer.className = 'table-corner-resizer';
       cornerResizer.title = 'Drag to resize table dimensions';
@@ -1570,18 +1577,19 @@
 
       pageWrapper.appendChild(container);
 
+      // 4. Wire Interactions
       this.bindToolbarEvents();
       this.bindDragHandleEvents();
       this.bindCellInteractions();
     }
 
-    // builds and updates header row and body rows inside the grid element
+    // Builds and updates header row and body rows inside the grid element.
     populateGridDOM() {
       const { gridEl, data } = this.activeTable;
       const zoom = clampZoom(window.currentZoom || 1.0);
       gridEl.innerHTML = '';
 
-      // header Row
+      // Header Row
       const headerRowEl = document.createElement('div');
       headerRowEl.className = 'table-row table-header-row';
       if (data.headerFill) headerRowEl.style.backgroundColor = data.headerFill;
@@ -1589,7 +1597,7 @@
         headerRowEl.style.minHeight = `${Math.round(data.headerHeight * zoom)}px`;
       }
 
-      // inner border divider between header and body
+      // Inner border divider between header and body
       if (data.innerBorderStyle === 'none') {
         headerRowEl.style.borderBottom = 'none';
       } else {
@@ -1622,7 +1630,7 @@
         cellEl.innerText = col.header || `Col ${cIdx + 1}`;
         headerRowEl.appendChild(cellEl);
 
-        // column resizer divider
+        // Column resizer divider
         const resizer = document.createElement('div');
         resizer.className = 'table-col-resizer';
         resizer.dataset.col = cIdx;
@@ -1631,7 +1639,7 @@
         this.bindColumnResizer(resizer, cIdx);
       });
 
-      // draggable header row height resizer at bottom of header
+      // Draggable header row height resizer at bottom of header
       const headerResizer = document.createElement('div');
       headerResizer.className = 'table-row-resizer table-header-resizer';
       headerResizer.title = 'Drag to adjust header height';
@@ -1640,6 +1648,7 @@
 
       gridEl.appendChild(headerRowEl);
 
+      // Body Rows
       data.rows.forEach((rowData, rIdx) => {
         const rowEl = document.createElement('div');
         rowEl.className = 'table-row';
@@ -1649,7 +1658,7 @@
           rowEl.style.minHeight = `${Math.round(rowData.height * zoom)}px`;
         }
 
-        // draggable row height resizer at bottom of row
+        // Draggable row height resizer at bottom of row
         const rowResizer = document.createElement('div');
         rowResizer.className = 'table-row-resizer';
         rowResizer.dataset.row = rIdx;
@@ -1657,7 +1666,7 @@
         rowEl.appendChild(rowResizer);
         this.bindRowResizer(rowResizer, rIdx);
 
-        // inner row bottom divider
+        // Inner row bottom divider
         if (rIdx < data.rows.length - 1) {
           if (data.innerBorderStyle === 'none') {
             rowEl.style.borderBottom = 'none';
@@ -1683,7 +1692,7 @@
           cellEl.style.pointerEvents = 'auto';
           cellEl.style.zIndex = '5';
 
-          // populate rich text runs
+          // Populate rich text runs
           const cellData = (rowData.cells || []).find(c => c.colIndex === cIdx);
           if (cellData && (cellData.backgroundColor || cellData.cellFill)) {
             cellEl.style.backgroundColor = cellData.backgroundColor || cellData.cellFill;
@@ -1720,7 +1729,7 @@
 
           rowEl.appendChild(cellEl);
 
-          // vertical column divider matching column resizer
+          // Vertical column divider matching column resizer
           if (cIdx < data.columns.length - 1) {
             const divider = document.createElement('div');
             divider.className = 'table-cell-divider';
@@ -1743,11 +1752,11 @@
         gridEl.appendChild(rowEl);
       });
 
-      // update vertical container height footprint
+      // Update vertical container height footprint
       this.updateContainerHeightFootprint();
     }
 
-    // binds pointer handlers to draggable column divider borders
+    // Binds pointer handlers to draggable column divider borders.
     bindColumnResizer(resizer, colIdx) {
       resizer.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -1761,7 +1770,7 @@
         const zoom = clampZoom(window.currentZoom || 1.0);
         const columns = this.activeTable.data.columns;
         const startWidths = columns.map(c => clampColumnWidth(c.width));
-        const minColWidth = 40; // 40 pt clamp boundary
+        const minColWidth = 40; // Mandatory 40 pt clamp boundary
 
         resizer.classList.add('resizing');
         document.body.style.cursor = 'col-resize';
@@ -1773,7 +1782,7 @@
           const maxTableW = Math.max(200, ((pageModel && pageModel.width) ? pageModel.width : 612) - 48);
 
           if (colIdx < columns.length - 1) {
-            // clamp delta cleanly so adjacent columns trade width without runaway growth
+            // Clamp delta cleanly so adjacent columns trade width without runaway growth
             const minDelta = -(startWidths[colIdx] - minColWidth);
             const maxDelta = startWidths[colIdx + 1] - minColWidth;
             const clampedDelta = Math.max(minDelta, Math.min(maxDelta, deltaPt));
@@ -1807,7 +1816,7 @@
       });
     }
 
-    // binds pointer handler to corner resizer to scale overall table dimensions
+    // Binds pointer handler to corner resizer to scale overall table dimensions.
     bindCornerResizer(resizer) {
       resizer.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -1845,7 +1854,7 @@
       });
     }
 
-    // binds pointer handler to row resizer dividers for individual row height
+    // Binds pointer handler to row resizer dividers for individual row height adjustments.
     bindRowResizer(resizer, rowIdx) {
       resizer.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -1885,7 +1894,7 @@
       });
     }
 
-    // binds pointer handler to header resizer divider for header height adjustments
+    // Binds pointer handler to header resizer divider for header height adjustments.
     bindHeaderRowResizer(resizer) {
       resizer.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -1923,7 +1932,7 @@
       });
     }
 
-    // reflows widths of all column cells dynamically and
+    // Reflows widths of all column cells dynamically and
     updateColumnLayoutReflow() {
       if (!this.activeTable) return;
       const { containerEl, gridEl, data } = this.activeTable;
@@ -1937,7 +1946,7 @@
 
       data.columns.forEach((col, cIdx) => {
         const colWidthPx = Math.round(col.width * zoom);
-        // header cells
+        // Header cells
         const hdrCells = gridEl.querySelectorAll(`.table-header-cell[data-col="${cIdx}"]`);
         hdrCells.forEach(cell => {
           cell.style.width = `${colWidthPx}px`;
@@ -1945,7 +1954,7 @@
           cell.style.maxWidth = `${colWidthPx}px`;
         });
 
-        // body cells
+        // Body cells
         const bodyCells = gridEl.querySelectorAll(`.interactive-table-cell[data-col="${cIdx}"]`);
         bodyCells.forEach(cell => {
           cell.style.width = `${colWidthPx}px`;
@@ -1954,11 +1963,11 @@
         });
       });
 
-      // update vertical container height footprint
+      // Update vertical container height footprint
       this.updateContainerHeightFootprint();
     }
 
-    // measures the real-time DOM height of the table grid and synchronizes
+    // Measures the real-time DOM height of the table grid and synchronizes
     updateContainerHeightFootprint() {
       if (!this.activeTable) return;
       const { gridEl, data } = this.activeTable;
@@ -1974,7 +1983,7 @@
       this.checkBoundaryAndCollisions();
     }
 
-    // (Boundary & Page-Overflow Guardrails)
+    // Control #1 (Boundary & Page-Overflow Guardrails):
     checkBoundaryAndCollisions() {
       if (!this.activeTable || !this.activeTable.toolbarEl) return;
       const badge = this.activeTable.toolbarEl.querySelector('.table-guardrail-badge');
@@ -1996,7 +2005,7 @@
         return;
       }
 
-      // downstream collision check against existing text spans / images strictly
+      // Downstream collision check against existing text spans / images strictly outside old wipeBounds
       const wipeBoxes = Array.isArray(this.activeTable.wipeBounds) ? this.activeTable.wipeBounds : [];
       const insideOldTable = (rx0, ry0, rx1, ry1) => wipeBoxes.some(wb => {
         if (!wb) return false;
@@ -2048,7 +2057,7 @@
       }
     }
 
-    // smooth whole-table drag repositioning via .table-drag-handle
+    // Smooth whole-table drag repositioning via .table-drag-handle.
     bindDragHandleEvents() {
       const dragHandle = this.activeTable.containerEl.querySelector('.table-drag-handle');
       if (!dragHandle) return;
@@ -2085,7 +2094,7 @@
             this.activeTable.toolbarEl.classList.toggle('toolbar-below', newTop < 68);
           }
 
-          // keep internal PDF coordinate bounds synchronized pixel-exact to PDF canvas
+          // Keep internal PDF coordinate bounds synchronized pixel-exact to PDF canvas origin
           this.activeTable.data.bounds.x0 = clampNumber((newLeft - originX) / scaleX, 0, 0, 5000);
           this.activeTable.data.bounds.y0 = clampNumber((newTop - originY) / scaleY, 0, 0, 5000);
           this.checkBoundaryAndCollisions();
@@ -2108,18 +2117,18 @@
       });
     }
 
-    // binds structural table manipulation buttons in the floating toolbar
+    // Binds structural table manipulation buttons in the floating toolbar.
     bindToolbarEvents() {
       const toolbar = this.activeTable.toolbarEl;
 
-      // prevent mousedown default on operations buttons so cell focus is preserved
+      // Prevent mousedown default on operations buttons so cell focus is preserved
       toolbar.querySelectorAll('.table-op-btn, .table-btn-commit, .table-btn-cancel, .table-format-btn').forEach(el => {
         el.addEventListener('mousedown', (e) => {
           e.preventDefault();
         });
       });
 
-      // quick Typography Formatting Buttons
+      // Quick Typography Formatting Buttons
       toolbar.querySelectorAll('.table-format-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
           e.preventDefault();
@@ -2254,7 +2263,7 @@
         });
       }
 
-      // structural Row & Column Operations
+      // Structural Row & Column Operations
       toolbar.querySelectorAll('.table-op-btn:not(.table-btn-select-all)').forEach(btn => {
         btn.addEventListener('click', (e) => {
           e.preventDefault();
@@ -2266,7 +2275,7 @@
         });
       });
 
-      // commit / Save Table into PDF
+      // Commit / Save Table into PDF
       const btnCommit = toolbar.querySelector('.table-btn-commit');
       if (btnCommit) {
         btnCommit.addEventListener('click', async (e) => {
@@ -2275,7 +2284,7 @@
         });
       }
 
-      // cancel / drop (restores reopened committed table instead of deleting it)
+      // Cancel / Discard (restores reopened committed table instead of deleting it)
       const btnDeleteCommitted = toolbar.querySelector('.table-btn-delete-committed');
       if (btnDeleteCommitted) {
         btnDeleteCommitted.addEventListener('click', async (e) => {
@@ -2301,13 +2310,13 @@
       }
     }
 
-    // configures cell interactions, tracks focus/ranges for root toolbar binding
+    // Configures cell interactions, tracks focus/ranges for root toolbar binding,
     bindCellInteractions() {
       const { gridEl } = this.activeTable;
 
       gridEl.querySelectorAll('.interactive-table-cell, .table-header-cell').forEach(cell => {
         cell.addEventListener('mousedown', (e) => {
-          // format Painter support inside Table cells ( )
+          // Format Painter support inside Table cells
           if (typeof window._formatPainterState === 'function') {
             const fp = window._formatPainterState();
             if (fp && fp.active && fp.style) {
@@ -2315,7 +2324,7 @@
               e.stopPropagation();
               this.selectCell(cell, false);
               const s = fp.style;
-              // apply text styles only (never touch cell background color - & #13)
+              // Apply text styles ONLY (never touch cell background color — Item #3 & #13!)
               if (s.fontFamily) this.executeFormattingCommand('fontFamily', s.fontFamily);
               if (s.fontSize) this.executeFormattingCommand('fontSize', Math.round(s.fontSize));
               if (s.fill) this.executeFormattingCommand('color', s.fill);
@@ -2372,11 +2381,11 @@
         cell.addEventListener('blur', (e) => {
           this.cacheSelection();
           this._rangeTimestamp = Date.now();
-          // retain _activeFocusedCell for toolbar formatting commands
+          // Retain _activeFocusedCell for toolbar formatting commands
         });
 
         cell.addEventListener('input', () => {
-          // live 2,000-character per-cell ceiling
+          // Control #4: Live 2,000-character per-cell ceiling
           const rawTxt = (cell.innerText || cell.textContent || '');
           if (rawTxt.length > TABLE_MAX_CELL_CHARS) {
             const clamped = sanitizePlainCellText(rawTxt, TABLE_MAX_CELL_CHARS);
@@ -2400,7 +2409,7 @@
           if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A')) {
             const sel = window.getSelection();
             const textLen = (cell.innerText || '').trim().length;
-            // 1st Ctrl+A selects all text inside the focused cell; 2nd Ctrl+A selects all
+            // 1st Ctrl+A selects all text inside the focused cell; 2nd Ctrl+A selects all table cells
             if (textLen === 0 || (sel && !sel.isCollapsed && sel.toString().trim().length >= textLen)) {
               e.preventDefault();
               this.selectAllCells();
@@ -2423,14 +2432,14 @@
           this._activeFocusedCell = cell;
         });
 
-        // clipboard Interception Pipeline
+        // Clipboard Interception Pipeline
         cell.addEventListener('paste', (e) => {
           this.handleCellPaste(e, cell);
         });
       });
     }
 
-    // clipboard Interception Pipeline Refactoring (Multiline Cell Integrity)
+    // Clipboard Interception Pipeline Refactoring (Multiline Cell Integrity)
     handleCellPaste(e, targetCell) {
       e.preventDefault();
       const clipboardData = e.clipboardData || window.clipboardData;
@@ -2443,10 +2452,11 @@
       const startRow = isHeaderCell ? -1 : parseInt(targetCell.dataset.row || 0, 10);
       const startCol = parseInt(targetCell.dataset.col || 0, 10);
 
-      // check if external spreadsheet/matrix paste
+      // Check if external spreadsheet/matrix paste (Excel / Google Sheets / HTML table)
       const hasTableMarkup = htmlData && (htmlData.includes('<tr') || htmlData.includes('<table') || htmlData.includes('<td'));
       const hasTabs = plainData && plainData.includes('\t');
 
+      // 1. External HTML Table Matrix
       if (hasTableMarkup) {
         try {
           const parser = new DOMParser();
@@ -2471,6 +2481,7 @@
         }
       }
 
+      // 2. TSV Matrix (tabs present indicate multi-cell grid)
       if (hasTabs) {
         const lines = plainData.split(/\r?\n/).filter(line => line.trim().length > 0);
         if (lines.length > 0) {
@@ -2486,7 +2497,7 @@
         }
       }
 
-      // if plain text has newlines, swap them for flowable <br> tags inside this
+      // 3. Single-Cell Multiline Integrity + Control #4 2,000-char ceiling & plain-text sanitization:
       if (plainData) {
         const existingLen = (targetCell.innerText || '').length;
         const selObj = window.getSelection();
@@ -2529,7 +2540,7 @@
       }
     }
 
-    // maps incoming spreadsheet matrix cleanly into table grid JSON dataset
+    // Maps incoming spreadsheet matrix cleanly into table grid JSON dataset.
     pasteMatrixIntoGrid(matrix, startRow, startCol) {
       const data = this.activeTable.data;
       const startsInHeader = startRow < 0;
@@ -2539,7 +2550,7 @@
       const neededCols = Math.min(TABLE_MAX_COLS, rawNeededCols);
       const wasCapped = (rawBodyRowsNeeded > TABLE_MAX_ROWS) || (rawNeededCols > TABLE_MAX_COLS);
 
-      // auto-grow rows up to TABLE_MAX_ROWS
+      // Auto-grow rows up to TABLE_MAX_ROWS
       while (data.rows.length < bodyRowsNeeded) {
         const newRowCells = [];
         for (let c = 0; c < data.columns.length; c++) {
@@ -2548,7 +2559,7 @@
         data.rows.push({ cells: newRowCells });
       }
 
-      // auto-grow columns up to TABLE_MAX_COLS
+      // Auto-grow columns up to TABLE_MAX_COLS
       while (data.columns.length < neededCols) {
         const newColIdx = data.columns.length;
         const newWidth = 80;
@@ -2561,7 +2572,7 @@
 
       this.syncDOMIntoData();
 
-      // inject pasted cells into header and body rows
+      // Inject pasted cells into header (when pasting into header row) and body rows (plain text capped
       for (let r = 0; r < matrix.length; r++) {
         if (startsInHeader && r === 0) {
           for (let c = 0; c < matrix[0].length; c++) {
@@ -2748,7 +2759,7 @@
       const { gridEl, data } = this.activeTable;
       const zoom = clampZoom(window.currentZoom || 1.0);
 
-      // read header text and typography
+      // Read header text and typography
       data.columns.forEach((col, cIdx) => {
         const hdrEl = gridEl.querySelector(`.table-header-cell[data-col="${cIdx}"]`);
         if (hdrEl) {
@@ -2770,7 +2781,7 @@
         }
       });
 
-      // read cell rich text runs with block-level node traversal
+      // Read cell rich text runs with block-level node traversal
       data.rows.forEach((rowData, rIdx) => {
         rowData.cells.forEach(cell => {
           const cellEl = gridEl.querySelector(`.interactive-table-cell[data-row="${rIdx}"][data-col="${cell.colIndex}"]`);
@@ -2796,7 +2807,7 @@
         });
       });
 
-      // sync measured DOM header & row heights and width footprint so server PDF
+      // Sync measured DOM header & row heights and width footprint so server PDF output matches overlay
       const hdrRowEl = gridEl.querySelector('.table-header-row');
       if (hdrRowEl && hdrRowEl.offsetHeight > 0) {
         data.headerHeight = Math.max(20, Math.round(hdrRowEl.offsetHeight / zoom));
@@ -2814,7 +2825,7 @@
       }
     }
 
-    // block-Level Node Walking for Multi-Line Containers
+    // Block-Level Node Walking for Multi-Line Containers.
     extractRunsFromCell(cellEl) {
       const runs = [];
       const zoom = clampZoom(window.currentZoom || 1.0);
@@ -2842,7 +2853,7 @@
           const tag = node.tagName.toLowerCase();
           const isBlock = !isRoot && BLOCK_TAGS.has(tag);
 
-          // entering block boundary: if preceding text exists without trailing newline
+          // Entering block boundary: if preceding text exists without trailing newline, treat boundary as \n
           if (isBlock && runs.length > 0) {
             const lastRun = runs[runs.length - 1];
             if (!lastRun.text.endsWith('\n')) {
@@ -2906,7 +2917,7 @@
             walk(children[i], nextStyle, false);
           }
 
-          // exiting non-root block boundary: if next siblings follow in same parent, emit
+          // Exiting non-root block boundary: if subsequent siblings follow in same parent, emit \n
           if (isBlock && runs.length > 0 && node.nextSibling) {
             const lastRun = runs[runs.length - 1];
             if (!lastRun.text.endsWith('\n')) {
@@ -2939,7 +2950,7 @@
         strikethrough: baseStrike
       }, true);
 
-      // plain text fallback if no runs extracted
+      // Plain text fallback if no runs extracted
       if (runs.length === 0) {
         const plain = (cellEl.innerText || cellEl.textContent || '').replace(/\u00A0/g, ' ').trim();
         if (plain) {
@@ -2947,7 +2958,7 @@
         }
       }
 
-      // coalesce consecutive runs with identical styling into single contiguous runs
+      // Coalesce consecutive runs with identical styling into single contiguous runs
       const coalescedRuns = [];
       for (const r of runs) {
         if (coalescedRuns.length > 0) {
@@ -2970,7 +2981,7 @@
       return coalescedRuns;
     }
 
-    // serializes the table state properties into a strictly whitelisted structured
+    // Serializes the table state properties into a strictly whitelisted structured JSON payload
     serializeTable() {
       this.syncDOMIntoData();
       const { pageIndex, data } = this.activeTable;
@@ -3063,7 +3074,7 @@
       };
     }
 
-    // commits table to PyMuPDF backend and updates client PDF engine
+    // Commits table to PyMuPDF backend (/api/insert-table) and updates client PDF engine.
     async commitActiveTable() {
       return await this.commitTableToPdf();
     }
@@ -3112,7 +3123,7 @@
         const activePwd = (engine && engine.docSecurity && engine.docSecurity.currentPassword) || null;
         const apiUrl = (window._getApiEndpoint) ? window._getApiEndpoint('/api/insert-table') : '/api/insert-table';
 
-        // helper to call /api/insert-table cleanly
+        // Helper to invoke /api/insert-table cleanly
         const postTablePayload = async (reqPayload) => {
           const res = await fetch(apiUrl, {
             method: 'POST',
@@ -3133,7 +3144,7 @@
           return json;
         };
 
-        // single-Page Transfer Fast Path
+        // Option A — Stateless Single-Page Transfer Fast Path (sends ~0.35MB 1-page slice instead of 12MB
         let usedSinglePageMode = false;
         let preSnapshotBytes = null;
         let data = null;
@@ -3167,7 +3178,7 @@
           }
         }
 
-        // full multi-page fallback
+        // Full multi-page fallback (when table overflows onto Page N+1, doc is encrypted, or table was
         if (!data) {
           let sourceBuffer = null;
           if (engine && typeof engine.getSynchronizedPdfBytes === 'function') {
@@ -3224,7 +3235,7 @@
         let chunksList = Array.isArray(data.renderedChunks) && data.renderedChunks.length > 0
           ? data.renderedChunks
           : (data.renderedBounds && Array.isArray(data.renderedBounds.chunks) ? data.renderedBounds.chunks : []);
-        // remap single-page slice chunk index (0) back to the true document pageIndex
+        // Remap single-page slice chunk index (0) back to the true document pageIndex
         if (usedSinglePageMode && chunksList.length > 0) {
           chunksList = chunksList.map(c => ({ ...c, pageIndex }));
         }
@@ -3240,7 +3251,7 @@
           });
         }
 
-        // synchronize table bounds to the exact outer rectangle PyMuPDF drew onto the
+        // Synchronize table bounds to the EXACT outer rectangle PyMuPDF drew onto the PDF page
         if (data.renderedBounds && typeof data.renderedBounds.x0 === 'number') {
           this.activeTable.data.bounds = {
             x0: data.renderedBounds.x0,
@@ -3250,7 +3261,7 @@
           };
         }
 
-        // register canonical structured JSON in pageModel.tables AND useEditorStore
+        // Control #3 (Single Source of Truth): Register canonical structured JSON in pageModel.tables AND
         let tableRecord = null;
         if (pageModel) {
           if (!pageModel.baseSinglePageBytes && preSnapshotBytes) {
@@ -3263,7 +3274,7 @@
           const groupId = rootId;
           const chunks = chunksList;
           const spannedPages = [...new Set([pageIndex, ...chunks.map(c => c.pageIndex).filter(n => typeof n === 'number')])];
-          // remove any stale copies of this tableId before storing updated canonical
+          // Remove any stale copies of this tableId before storing updated canonical record
           pageModel.tables = pageModel.tables.filter(t => t.id !== rootId && t.tableGroupId !== groupId);
           tableRecord = {
             id: rootId,
@@ -3278,12 +3289,12 @@
           };
           pageModel.tables.push(tableRecord);
 
-          // persist canonical table JSON to Zustand-style store ( )
+          // Persist canonical table JSON to Zustand-style store (Control #3)
           if (window.useEditorStore && typeof window.useEditorStore.setTableRecord === 'function') {
             window.useEditorStore.setTableRecord(rootId, tableRecord);
           }
 
-          // register linked continuation boundary records on every overflow page
+          // Register linked continuation boundary records on every overflow page
           for (const ch of chunks) {
             if (typeof ch.pageIndex !== 'number' || ch.pageIndex === pageIndex) continue;
             const contPm = engine && engine.pages && engine.pages[ch.pageIndex];
@@ -3306,7 +3317,7 @@
           }
         }
 
-        // re-render affected page(s)
+        // Re-render affected page(s)
         const addedContinuation = !usedSinglePageMode && engine && engine.pages && engine.pages.length !== prevPageCount;
         const multiPageAffected = !usedSinglePageMode && (addedContinuation || chunksList.length > 1 || shiftedPages.length > 1 || shiftedPages.some(pNum => (Number(pNum) - 1) !== pageIndex));
         if (multiPageAffected && typeof window.renderAllPages === 'function') {
@@ -3328,7 +3339,7 @@
           if (typeof window.logServerAction === 'function') window.logServerAction('TABLE_INSERT_SPLIT_REFLOW', splitNote, 'INFO');
         }
 
-        // save exact pre-edit & post-edit bytes + canonical table JSON
+        // Control #5 (Snapshot-Based Undo/Redo Recovery): save exact pre-edit & post-edit bytes +
         if (typeof window.recordAction === 'function' && tableRecord) {
           const clonedTableRec = {
             id: tableRecord.id,
@@ -3389,7 +3400,7 @@
       return commitSuccess;
     }
 
-    // renders invisible pixel-exact hover hitboxes for committed tables on target
+    // Renders invisible pixel-exact hover hitboxes for committed tables on target page wrappers.
     renderInsertedTableBoundaries() {
       document.querySelectorAll('.inserted-table-boundary').forEach(b => b.remove());
       const engine = window.engine;
@@ -3402,7 +3413,7 @@
 
         const { originX, originY, scaleX, scaleY } = this._getPageCanvasMetrics(pageWrapper, pageModel);
 
-        // precompute exact screen-pixel rects for every table on this page to resolve
+        // Precompute exact screen-pixel rects for every table on this page to resolve close-stack
         const visibleTables = pageModel.tables
           .map((tblRecord, tblIdx) => ({ tblRecord, tblIdx }))
           .filter(({ tblRecord }) => !(this.activeTable && this.activeTable.tableId === tblRecord.id))
@@ -3426,7 +3437,7 @@
           boundEl.style.width = `${widthPx}px`;
           boundEl.style.height = `${heightPx}px`;
 
-          // detect if placing the flag above top-left would collide with page top or a
+          // Detect if placing the flag above top-left would collide with page top or a closely stacked
           const triggerFootprintW = 112;
           const triggerFootprintH = 28;
           const tooCloseToPageTop = (topPx - originY) < triggerFootprintH;
@@ -3463,7 +3474,7 @@
       });
     }
 
-    // (Auto-Open Rich Interactive Table Editor) + Controls #2 & #3
+    // Option B (Auto-Open Rich Interactive Table Editor) + Controls #2 & #3:
     async reopenCommittedTable(pageModel, tblRecord, tblIdx, opts = {}) {
       if (this.activeTable) {
         if (this.activeTable.tableId === tblRecord.id || (tblRecord.tableGroupId && this.activeTable.tableId === tblRecord.tableGroupId)) {
@@ -3474,7 +3485,7 @@
         if (!ok) return;
       }
 
-      // if user clicked Move/Edit on a continuation chunk on Page 2+, resolve to the
+      // If user clicked Move/Edit on a continuation chunk on Page 2+, resolve to the unified root
       if (tblRecord.isContinuation && tblRecord.tableGroupId && window.engine && Array.isArray(window.engine.pages)) {
         for (const pm of window.engine.pages) {
           if (!pm || !Array.isArray(pm.tables)) continue;
@@ -3493,7 +3504,7 @@
       const groupId = tblRecord.tableGroupId || tblRecord.id;
       const wasMultiPage = Array.isArray(tblRecord.spannedPages) && tblRecord.spannedPages.length > 1;
 
-      // hydrate strictly from canonical structured JSON store when available
+      // Control #3: Hydrate strictly from canonical structured JSON store when available (Single Source
       const storedCanonical = (window.useEditorStore && typeof window.useEditorStore.getTableRecord === 'function')
         ? window.useEditorStore.getTableRecord(tblRecord.id)
         : null;
@@ -3501,7 +3512,7 @@
         ? JSON.parse(JSON.stringify(storedCanonical.data))
         : JSON.parse(JSON.stringify(tblRecord.data));
 
-      // snapshot original record before removing so Cancel / Esc or Undo restores
+      // Snapshot original record BEFORE removing so Cancel / Esc or Undo restores cleanly!
       const originalSnapshot = {
         id: tblRecord.id,
         tableGroupId: groupId,
@@ -3514,7 +3525,7 @@
         postPdfBytes: pageModel.sourcePdfBytes ? pageModel.sourcePdfBytes.slice(0) : null
       };
 
-      // remove root AND all linked continuation records across all pages before
+      // Remove root AND all linked continuation records across all pages before editing
       if (window.engine && Array.isArray(window.engine.pages)) {
         window.engine.pages.forEach(pm => {
           if (pm && Array.isArray(pm.tables)) {
@@ -3523,7 +3534,7 @@
         });
       }
 
-      // for single-page tables, open at 0ms and defer atomic wipe-and-redraw to
+      // Control #2: For single-page tables, open at 0ms and defer atomic wipe-and-redraw to
       let wipeBounds = null;
       let deferWipeToCommit = false;
       if (wasMultiPage && tblRecord.prePdfBytes && window.engine && typeof window.engine.applyNewPdfBytes === 'function') {
@@ -3580,7 +3591,7 @@
       }
     }
 
-    // focuses a specific cell inside the open interactive table overlay and places
+    // Focuses a specific (row, col) cell inside the open interactive table overlay and places the
     _focusCellInActiveTable(focusCell) {
       if (!this.activeTable || !this.activeTable.gridEl || !focusCell) return;
       const grid = this.activeTable.gridEl;
@@ -3612,12 +3623,12 @@
       }
     }
 
-    // deletes a committed table and restores pre-table PDF bytes cleanly
+    // Deletes a committed table and restores pre-table PDF bytes cleanly.
     async deleteCommittedTable(pageModel, tblRecord, tblIdx) {
       const dynPageIdx = (window.engine && window.engine.pages) ? window.engine.pages.indexOf(pageModel) : tblRecord.pageIndex;
       const effectivePageIndex = dynPageIdx >= 0 ? dynPageIdx : (tblRecord.pageIndex || 0);
 
-      // remove this table record AND any linked continuation-page table parts sharing
+      // Remove this table record AND any linked continuation-page table parts sharing the same
       const groupId = tblRecord.tableGroupId || tblRecord.id;
       if (window.useEditorStore && typeof window.useEditorStore.deleteTableRecord === 'function') {
         window.useEditorStore.deleteTableRecord(tblRecord.id);
@@ -3630,10 +3641,10 @@
         });
       }
 
-      // if the table spanned multiple pages, restore prePdfBytes across all pages
+      // If the table spanned multiple pages (or added continuation pages), restore prePdfBytes across
       if (tblRecord.prePdfBytes && window.engine && typeof window.engine.applyNewPdfBytes === 'function') {
         await window.engine.applyNewPdfBytes(tblRecord.prePdfBytes.slice(0));
-        // trim any extra overflow pages that were created solely by this table
+        // Trim any extra overflow pages that were created solely by this table
         if (window.engine.pdfjsDoc && window.engine.pages.length > window.engine.pdfjsDoc.numPages) {
           window.engine.pages.length = window.engine.pdfjsDoc.numPages;
         }
@@ -3663,7 +3674,7 @@
       }
     }
 
-    // sequentially reapplies remaining committed tables for only the target page
+    // Sequentially reapplies remaining committed tables for ONLY the target page
     async recompilePageTables(pageModel) {
       if (!pageModel || !window.engine) return;
       const pIdx = window.engine.pages ? window.engine.pages.indexOf(pageModel) : 0;
@@ -3673,7 +3684,7 @@
       if (!currentBuffer) currentBuffer = pageModel.sourcePdfBytes ? pageModel.sourcePdfBytes.slice(0) : null;
       if (!currentBuffer) return;
 
-      // splice only page pIdx back to its clean pre-table single-page snapshot so
+      // Splice ONLY page pIdx back to its clean pre-table single-page snapshot so other pages remain
       if (pageModel.baseSinglePageBytes && typeof PDFLib !== 'undefined' && PDFLib.PDFDocument) {
         try {
           const fullDoc = await PDFLib.PDFDocument.load(currentBuffer.slice(0), { ignoreEncryption: true });
@@ -3748,7 +3759,7 @@
       }
     }
 
-    // updates overlay position, column widths, zoom-scaled font sizes, and this
+    // Updates overlay position, column widths, zoom-scaled font sizes, and this page's table
     updatePageZoom(pageModel, pageIdx, newZoom) {
       const zoom = clampZoom(newZoom || window.currentZoom || 1.0);
       if (this.activeTable && this.activeTable.pageIndex === pageIdx) {
@@ -3773,7 +3784,7 @@
         this.updateColumnLayoutReflow();
       }
 
-      // rescale only this page's boundaries pixel-exact to the PDF canvas
+      // Rescale ONLY this page's boundaries pixel-exact to the PDF canvas
       const pageWrapper = document.getElementById(`wrapper_${pageModel.id}`);
       if (pageWrapper && pageModel.tables && pageModel.tables.length > 0) {
         const { originX, originY, scaleX, scaleY } = this._getPageCanvasMetrics(pageWrapper, pageModel, zoom);
@@ -3789,7 +3800,7 @@
       }
     }
 
-    // aligns the active table wrapper horizontally relative to page dimensions
+    // Aligns the active table wrapper horizontally relative to page dimensions
     alignActiveTable(alignment) {
       if (!this.activeTable || !this.activeTable.containerEl) return false;
       const zoom = clampZoom(window.currentZoom || 1.0);
@@ -3818,7 +3829,7 @@
       return true;
     }
 
-    // destroys active table overlay DOM and resets state
+    // Destroys active table overlay DOM and resets state.
     destroyActiveTable() {
       if (this.activeTable) {
         if (this.activeTable.containerEl) {
@@ -3848,7 +3859,7 @@
     }
   }
 
-  // register on window
+  // Register on window
   window.InteractiveTableOverlay = new InteractiveTableOverlayManager();
   window.addEventListener('DOMContentLoaded', () => {
     window.InteractiveTableOverlay.init();

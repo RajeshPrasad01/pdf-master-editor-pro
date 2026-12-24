@@ -1,6 +1,12 @@
 FROM python:3.12-slim-bookworm
 
-# Install OCR (English + Hindi), metric-compatible fonts, and OpenCV runtime libs
+LABEL org.opencontainers.image.title="pdf-master-editor-pro" \
+      org.opencontainers.image.version="0.1.0" \
+      org.opencontainers.image.source="https://github.com/RajeshPrasad01/pdf-master-editor-pro" \
+      org.opencontainers.image.description="Self-hosted privacy-first browser PDF Editor (Python + PyMuPDF + OCR)" \
+      org.opencontainers.image.licenses="AGPL-3.0-only"
+
+# Install OCR (English + Hindi), metric-compatible fonts, and OpenCV runtime libraries
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr \
     tesseract-ocr-eng \
@@ -21,28 +27,28 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Install Python dependencies first for better layer caching
+# Install Python packages first for faster Docker layer caching
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir -r /app/requirements.txt
 
-# Copy application files
+# Copy sanitized application files and required license/NOTICE files
 COPY server.py commercial_features.py compress_pdf.py download_free_fonts.py security_scanner.py /app/
-COPY index.html favicon.ico /app/
+COPY index.html favicon.ico LICENSE NOTICE THIRD_PARTY_LICENSES.md /app/
 COPY css /app/css
 COPY js /app/js
 COPY fonts /app/fonts
 COPY images /app/images
 
-# Create non-root user and writable runtime directories
+# Create non-root runtime user and writable cache directories
 RUN useradd -m -u 1000 pdfeditor \
     && mkdir -p /app/fonts_cache /app/logs /app/temp_compression \
     && chown -R pdfeditor:pdfeditor /app
 
-# Optional build arg to pre-bundle Google/Hindi open-source fonts inside image
+# Optional build arg to preload Google open-source fonts (set PRELOAD_FONTS=1 only if you accept third-party font licenses)
 ARG PRELOAD_FONTS=0
 RUN if [ "$PRELOAD_FONTS" = "1" ]; then \
-      su -s /bin/sh pdfeditor -c "python /app/download_free_fonts.py --source google"; \
+      su -s /bin/sh pdfeditor -c "python /app/download_free_fonts.py --source google --accept-license"; \
     fi
 
 USER pdfeditor

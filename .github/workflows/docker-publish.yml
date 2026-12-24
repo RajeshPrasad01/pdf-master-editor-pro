@@ -17,7 +17,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up QEMU (for ARM64 / Raspberry Pi support)
+      - name: Normalize lowercase repository name for GHCR
+        id: repo
+        run: echo "image=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU (ARM64 / Raspberry Pi support)
         uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
@@ -34,7 +38,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ${{ steps.repo.outputs.image }}
           flavor: |
             latest=false
           tags: |

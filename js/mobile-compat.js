@@ -1,4 +1,4 @@
-// cross-Device & Mobile Browser Compatibility Engine (PDF Master Editor Pro)
+// Cross-Device & Mobile Browser Compatibility Engine (PDF Master Editor Pro)
 (function () {
   'use strict';
 
@@ -77,7 +77,7 @@
     };
   }
 
-  // cap canvas DPR on iOS / Android / tablets to avoid iOS Safari GPU canvas
+  // Cap canvas DPR on iOS / Android / tablets to avoid iOS Safari GPU canvas memory crashes (~256MB
   function getSafePixelRatio() {
     const dpr = window.devicePixelRatio || 1;
     if (isIOS || isAndroid || (isCoarsePointer && window.innerWidth <= 1099)) {
@@ -102,7 +102,7 @@
     } catch (_) {}
   }
 
-  // fit PDF page width cleanly to mobile / tablet viewport
+  // Fit PDF page width cleanly to mobile / tablet viewport
   function autoFitToViewport() {
     if (window.innerWidth > 1099) return;
     const vp = document.getElementById('viewport');
@@ -115,7 +115,7 @@
     window._setZoomLevel(targetZ);
   }
 
-  // cross-browser Blob download helper
+  // Cross-browser Blob download helper (works on Chrome, Edge, Firefox, Safari, iOS, Android)
   async function downloadBlobSafe(blob, filename) {
     const safeName = filename || 'document.pdf';
     try {
@@ -143,7 +143,7 @@
     return true;
   }
 
-  // enlarge Fabric.js touch control handles automatically on coarse-pointer
+  // Enlarge Fabric.js touch control handles automatically on coarse-pointer devices
   function applyTouchFabricDefaults() {
     if (!isCoarsePointer || typeof window.fabric === 'undefined' || !window.fabric.Object) return;
     try {
@@ -165,31 +165,147 @@
 
     applyTouchFabricDefaults();
 
+    // 1. Mobile / Phone Slide-Over Sidebar Drawer (unblocks Option 2 .opt2-collapsed & z-index
     const toggleBtn = document.getElementById('btn-mobile-sidebar-toggle');
     const backdrop = document.getElementById('mobile-sidebar-backdrop');
-    const setDrawerOpen = (open) => {
-      document.body.classList.toggle('mobile-sidebar-open', !!open);
-      if (backdrop) backdrop.classList.toggle('active', !!open);
+    const sidebarEl = document.getElementById('app-sidebar');
+
+    const activateDrawerTab = (tabName) => {
+      if (!tabName) return;
+      const paneId = `sidebar-pane-${tabName}`;
+      document.querySelectorAll('#app-sidebar .sidebar-pane').forEach((p) => {
+        p.classList.toggle('active', p.id === paneId);
+      });
+      document.querySelectorAll('.opt2-rail-btn.sidebar-tab-btn').forEach((btn) => {
+        const match = btn.dataset.sidebarTab === tabName;
+        btn.classList.toggle('active', match);
+        btn.setAttribute('aria-selected', match ? 'true' : 'false');
+      });
+      document.querySelectorAll('#mobile-drawer-topbar .mobile-drawer-tab-btn[data-mobile-tab]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.mobileTab === tabName);
+      });
     };
+
+    const setDrawerOpen = (open, tabName = null) => {
+      const shouldOpen = Boolean(open);
+      if (shouldOpen) {
+        // Close any open top dropdowns/popovers first so they never fight the drawer
+        document.querySelectorAll('.pro-menu-anchor.open').forEach((a) => a.classList.remove('open'));
+        document.getElementById('opt2-account-menu')?.classList.remove('open');
+        document.getElementById('opt2-color-popover')?.classList.remove('open');
+        document.body.classList.remove('opt2-hide-left');
+        if (sidebarEl) sidebarEl.classList.remove('opt2-collapsed');
+        if (tabName) {
+          activateDrawerTab(tabName);
+        } else if (sidebarEl && !sidebarEl.querySelector('.sidebar-pane.active')) {
+          activateDrawerTab('pages');
+        }
+      }
+      document.body.classList.toggle('mobile-sidebar-open', shouldOpen);
+      if (backdrop) backdrop.classList.toggle('active', shouldOpen);
+      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+    };
+
     toggleBtn?.addEventListener('click', (e) => {
+      e.preventDefault();
       e.stopPropagation();
       setDrawerOpen(!document.body.classList.contains('mobile-sidebar-open'));
     });
-    backdrop?.addEventListener('click', () => setDrawerOpen(false));
+    backdrop?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setDrawerOpen(false);
+    });
+    document.getElementById('btn-mobile-drawer-close')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setDrawerOpen(false);
+    });
+    // Also ensure inner pane × buttons close the mobile slide-over + backdrop cleanly on phones!
+    sidebarEl?.querySelectorAll('[data-close-drawer]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (window.innerWidth <= 767) setDrawerOpen(false);
+      });
+    });
+    // Mobile top tab switcher inside drawer (Pages, Bookmarks, Sign, Convert, Protect, Enhance)
+    document.querySelectorAll('#mobile-drawer-topbar .mobile-drawer-tab-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (btn.dataset.mobileAction === 'enhance') {
+          setDrawerOpen(false);
+          document.getElementById('btn-enhance-quality')?.click();
+          return;
+        }
+        const tab = btn.dataset.mobileTab;
+        if (tab) activateDrawerTab(tab);
+      });
+    });
+    // Auto-close mobile drawer when user taps a tool/modal button inside
+    sidebarEl?.addEventListener('click', (e) => {
+      if (window.innerWidth > 767 || !document.body.classList.contains('mobile-sidebar-open')) return;
+      const actionBtn = e.target.closest('.opt2-drawer-action-item, #btn-sidebar-new-sig, #btn-add-blank-page, #btn-merge-pdf');
+      if (actionBtn) {
+        setTimeout(() => setDrawerOpen(false), 60);
+      }
+    });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && document.body.classList.contains('mobile-sidebar-open')) {
         setDrawerOpen(false);
       }
     });
 
-    document.getElementById('mbb-pages')?.addEventListener('click', () => setDrawerOpen(!document.body.classList.contains('mobile-sidebar-open')));
-    document.getElementById('mbb-edit')?.addEventListener('click', () => { setDrawerOpen(false); document.getElementById('menu-trigger-edit')?.click(); });
-    document.getElementById('mbb-annotate')?.addEventListener('click', () => { setDrawerOpen(false); document.getElementById('menu-trigger-annotate')?.click(); });
-    document.getElementById('mbb-insert')?.addEventListener('click', () => { setDrawerOpen(false); document.getElementById('menu-trigger-insert')?.click(); });
-    document.getElementById('mbb-enhance')?.addEventListener('click', () => { setDrawerOpen(false); document.getElementById('btn-enhance-quality')?.click(); });
-    document.getElementById('mbb-undo')?.addEventListener('click', () => document.getElementById('btn-undo')?.click());
-    document.getElementById('mbb-save')?.addEventListener('click', () => document.getElementById('btn-export-pdf')?.click());
+    // 2. Mobile Docked Bottom Thumb Toolbar (<= 767px) — wired to live Option 2 triggers!
+    const toggleMobileTopMenu = (menuKey) => {
+      setDrawerOpen(false);
+      const anchor = document.querySelector(`.pro-menu-anchor[data-menu="${menuKey}"]`);
+      if (!anchor) return;
+      const wasOpen = anchor.classList.contains('open');
+      document.querySelectorAll('.pro-menu-anchor.open').forEach((a) => a.classList.remove('open'));
+      document.getElementById('opt2-account-menu')?.classList.remove('open');
+      document.getElementById('opt2-color-popover')?.classList.remove('open');
+      if (!wasOpen) {
+        anchor.classList.add('open');
+        const trig = anchor.querySelector('.pro-menu-trigger');
+        if (trig) trig.setAttribute('aria-expanded', 'true');
+      }
+    };
+    document.getElementById('mbb-pages')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const isOpen = document.body.classList.contains('mobile-sidebar-open');
+      setDrawerOpen(!isOpen, 'pages');
+    });
+    document.getElementById('mbb-edit')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleMobileTopMenu('edit');
+    });
+    document.getElementById('mbb-annotate')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setDrawerOpen(true, 'convert');
+    });
+    document.getElementById('mbb-insert')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleMobileTopMenu('insert');
+    });
+    document.getElementById('mbb-enhance')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setDrawerOpen(false);
+      document.getElementById('btn-enhance-quality')?.click();
+    });
+    document.getElementById('mbb-undo')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      document.getElementById('btn-undo')?.click();
+    });
+    document.getElementById('mbb-save')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      document.getElementById('btn-export-pdf')?.click();
+    });
 
+    if (window.MobileCompat) {
+      window.MobileCompat.setDrawerOpen = setDrawerOpen;
+    }
+
+    // 3. Two-Finger Pinch-to-Zoom on PDF Viewport (iPad / iPhone / Android)
     const viewport = document.getElementById('viewport');
     if (viewport) {
       let pinchStartDist = 0;
@@ -222,6 +338,7 @@
       }, { passive: true });
     }
 
+    // 4. Touch Drag Support for Draggable Modal Headers on Tablets
     document.querySelectorAll('.modal-overlay .modal-card .cf-modal-header, .modal-overlay .modal-card .modal-header').forEach(hdr => {
       if (hdr._touchDragBound) return;
       hdr._touchDragBound = true;
@@ -254,6 +371,7 @@
       }, { passive: true });
     });
 
+    // 5. Auto-Fit on Resize / Orientation Change on Tablets & Phones
     let resizeTimer = null;
     const handleViewportChange = () => {
       if (resizeTimer) clearTimeout(resizeTimer);
@@ -269,6 +387,7 @@
     window.addEventListener('resize', handleViewportChange);
     window.addEventListener('orientationchange', handleViewportChange);
 
+    // 6. Offset floating text-selection toolbar upward on touchscreens so iOS/Android native callout
     if (isCoarsePointer) {
       const tb = document.getElementById('text-selection-toolbar');
       if (tb && typeof MutationObserver !== 'undefined') {

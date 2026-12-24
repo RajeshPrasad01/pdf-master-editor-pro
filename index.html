@@ -8,22 +8,25 @@
   <meta name="theme-color" content="#ffffff">
   <title>pdfEditor</title>
   <link rel="icon" type="image/x-icon" href="favicon.ico?v=1.0.76">
-  <!-- google Fonts: Inter, Roboto, Merriweather, Montserrat, Poppins, Source Sans -->
+  <!-- Google Fonts: Inter, Roboto, Merriweather, Montserrat, Poppins, Source Sans 3, Fira Code -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Inter:wght@400;500;600;700&family=Lato:wght@400;700&family=Merriweather:ital,wght@0,400;0,700;1,400&family=Montserrat:wght@300;400;500;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Serif+Devanagari:wght@400;600;700&family=Open+Sans:wght@400;600;700&family=Oswald:wght@500;600&family=Playfair+Display:ital,wght@0,600;1,400&family=Poppins:wght@400;500;600;700&family=Raleway:wght@400;600&family=Roboto+Mono:wght@400;500&family=Roboto:ital,wght@0,400;0,500;0,700;1,400&family=Source+Sans+3:wght@400;500;600&display=swap" rel="stylesheet">
   
-  <!-- stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=1.0.80">
+  <!-- Stylesheet -->
+  <script>
+    (function(){try{var t=localStorage.getItem('pdfeditor_theme');if(t==='dark'||t==='light'){document.documentElement.setAttribute('data-theme',t);}else{document.documentElement.setAttribute('data-theme','light');}}catch(_){document.documentElement.setAttribute('data-theme','light');}})();
+  </script>
+  <link rel="stylesheet" href="css/styles.css?v=1.0.92">
   
-  <!-- core Vendor Libraries (Local js/vendor with CDN Fallbacks) -->
+  <!-- Core Vendor Libraries (Local js/vendor with CDN Fallbacks) -->
   <script src="js/vendor/pdf.min.js"></script>
   <script>window.pdfjsLib || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"><\/script>')</script>
 
   <script src="js/vendor/pdf-lib.min.js"></script>
   <script>window.PDFLib || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"><\/script>')</script>
 
-  <!-- silence Fabric.js WebGL diagnostic log -->
+  <!-- Silence Fabric.js WebGL diagnostic log -->
   <script>
     (function() {
       const _origLog = console.log;
@@ -38,11 +41,11 @@
 </head>
 <body class="landing-active">
 
-  <!-- pro Unified Landing Page Overlay -->
+  <!-- Pro Unified Landing Page Overlay (Gates the PDF Editor until user clicks Continue) -->
   <section id="pdf-landing-screen" class="pdf-landing-screen" aria-label="pdfEditor Welcome">
-    <!-- unified Full-Page Stage (One cohesive page - no split seam) -->
+    <!-- Unified Full-Page Stage (One cohesive page — zero split seam) -->
     <div class="landing-unified-stage">
-      <!-- mobile/Portrait Seamless Full-Width Artwork Header -->
+      <!-- Mobile/Portrait Seamless Full-Width Artwork Header (hidden on Desktop/Landscape where -->
       <div class="landing-mobile-artwork" aria-hidden="true">
         <img
           src="images/landing_bg.jpg?v=1.0.75"
@@ -54,7 +57,7 @@
         <div class="landing-mobile-fade"></div>
       </div>
 
-      <!-- shared Right-Side Column: Brand Lockup aligned pixel-for-pixel with Sign-In -->
+      <!-- Shared Right-Side Column: Brand Lockup (Montserrat + Source Sans 3) aligned -->
       <div class="landing-right-column">
         <header class="landing-brand-header">
           <div class="landing-brand-row">
@@ -144,847 +147,846 @@
               <span>Clear</span>
             </button>
           </div>
+
+          <p class="landing-license-notice" id="landing-license-notice">
+            By using this application, you agree to abide by the
+            <a href="https://www.gnu.org/licenses/agpl-3.0.en.html" target="_blank" rel="noopener noreferrer">GNU AGPL-3.0</a>
+            license and the respective licensing terms of third-party providers:
+            <a href="https://github.com/pymupdf/PyMuPDF/blob/main/COPYING" target="_blank" rel="noopener noreferrer">PyMuPDF</a>,
+            <a href="https://github.com/mozilla/pdf.js/blob/master/LICENSE" target="_blank" rel="noopener noreferrer">PDF.js</a>,
+            <a href="https://github.com/tesseract-ocr/tesseract/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Tesseract</a>,
+            <a href="https://opencv.org/license/" target="_blank" rel="noopener noreferrer">OpenCV</a>,
+            <a href="https://github.com/fabricjs/fabric.js/blob/master/LICENSE" target="_blank" rel="noopener noreferrer">Fabric.js</a>,
+            <a href="https://github.com/Hopding/pdf-lib/blob/master/LICENSE.md" target="_blank" rel="noopener noreferrer">pdf-lib</a>,
+            <a href="https://github.com/python-pillow/Pillow/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Pillow</a>,
+            <a href="https://foss.heptapod.net/openpyxl/openpyxl/-/blob/branch/default/LICENCE.rst" target="_blank" rel="noopener noreferrer">openpyxl</a>,
+            <a href="https://github.com/numpy/numpy/blob/main/LICENSE.txt" target="_blank" rel="noopener noreferrer">NumPy</a> &amp;
+            <a href="https://openfontlicense.org/" target="_blank" rel="noopener noreferrer">OFL Fonts</a>.
+          </p>
         </form>
       </div>
     </div>
   </section>
 
-  <!-- app Header: Ultra-Slim Single Top Menu Row + Very Light Pastel Grouped -->
-  <header class="app-header pro-slim-header" id="app-header">
-    <!-- left Cluster: Mobile Drawer Toggle + Brand + File Menu + Pastel Grouped -->
-    <div class="pro-header-left">
+  <!-- Fixed Restore Tabs when Top Bar or Left Rail is Hidden -->
+  <button type="button" class="opt2-restore-top-tab" id="btn-restore-top-bar" title="Show Top Menu Bar">▼ Show Top Menu</button>
+  <button type="button" class="opt2-restore-left-tab" id="btn-restore-left-rail" title="Show Left Tool Bar">▶ Tools</button>
+
+  <!-- Hidden PDF File Input (Triggered by File -> Open PDF and Empty State Choose PDF button) -->
+  <input type="file" id="pdf-file-input" accept=".pdf" style="display: none;">
+
+  <!-- Option 2 Top Header: Brand Square (80px) | Centered Justified Editorial Menu Block | -->
+  <header class="app-header pro-slim-header opt2-topbar" id="app-header">
+    <!-- Far Left: Brand Square (Icon on top + pdfEditor below; exact 80px width & 1px border -->
+    <div class="opt2-brand-square">
       <button type="button" class="btn btn-icon mobile-drawer-btn" id="btn-mobile-sidebar-toggle" title="Pages &amp; Panels" aria-label="Toggle Pages Sidebar">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
       </button>
-      <div class="brand pro-brand">
-        <div class="brand-icon pro-brand-icon pro-brand-icon-img">
-          <img src="images/icon.jpg?v=1.0.75" alt="pdfEditor" class="pro-brand-app-icon" decoding="async">
-        </div>
-        <span class="pro-brand-text">pdfEditor</span>
+      <div class="opt2-brand-icon-wrap">
+        <img src="images/icon.jpg?v=1.0.75" alt="pdfEditor" class="pro-brand-app-icon" decoding="async">
       </div>
+      <span class="opt2-brand-label">pdfEditor</span>
+    </div>
 
-      <!-- file Menu (Always Active Even Before Opening a PDF) -->
-      <div class="pro-menu-anchor" data-menu="file">
-        <button type="button" class="pro-menu-trigger pm-slate" id="menu-trigger-file" aria-haspopup="true" aria-expanded="false">
-          <span class="pm-dot pm-dot-slate"></span>
-          <span>File</span>
-          <svg class="pm-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-        </button>
-        <div class="pro-dropdown-panel" id="menu-panel-file" role="menu">
-          <div class="pro-dd-section pm-sec-slate">
-            <div class="pro-dd-title">Document</div>
-            <label for="pdf-file-input" class="pro-dd-item" id="btn-menu-open-file" role="menuitem">
-              <span class="pro-dd-item-left">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
-                <span>Open PDF...</span>
-              </span>
-              <span class="pro-dd-kbd">Ctrl+O</span>
-            </label>
-            <button type="button" class="pro-dd-item" id="btn-menu-save" role="menuitem">
-              <span class="pro-dd-item-left">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
-                <span>Save</span>
-              </span>
-              <span class="pro-dd-kbd">Ctrl+S</span>
-            </button>
-            <button type="button" class="pro-dd-item" id="btn-save-as" title="Save PDF under a new file name" role="menuitem">
-              <span class="pro-dd-item-left">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
-                <span>Save As Copy...</span>
-              </span>
-              <span class="pro-dd-badge">_copy_N</span>
-            </button>
-            <button type="button" class="pro-dd-item tool-btn" id="btn-doc-properties" data-tooltip="Document Properties" role="menuitem">
-              <span class="pro-dd-item-left">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
-                <span>Document Properties</span>
-              </span>
-            </button>
-          </div>
-          <div class="pro-dd-section pm-sec-teal">
-            <div class="pro-dd-title">Create &amp; Batch Studio</div>
-            <button type="button" class="pro-dd-item" id="btn-file-images-to-pdf" role="menuitem">
-              <span class="pro-dd-item-left">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
-                <span>Images to PDF...</span>
-              </span>
-              <span class="pro-dd-badge pm-badge-teal">Create</span>
-            </button>
-            <button type="button" class="pro-dd-item" id="btn-file-batch-studio" role="menuitem">
-              <span class="pro-dd-item-left">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="15" height="14" rx="2"></rect><path d="M7 7V4a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-3"></path></svg>
-                <span>Batch Multi-PDF Studio</span>
-              </span>
-              <span class="pro-dd-badge pm-badge-blue">ZIP</span>
-            </button>
-          </div>
-          <div class="pro-dd-section pm-sec-rose">
-            <div class="pro-dd-title">Session</div>
-            <button type="button" class="pro-dd-item pro-dd-danger" id="btn-reject-changes" title="Discard all updates and revert" role="menuitem">
-              <span class="pro-dd-item-left">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>
-                <span>Reject / Discard Changes</span>
-              </span>
-            </button>
-            <button type="button" class="pro-dd-item pro-dd-danger" id="btn-close-pdf" title="Close current PDF document gracefully" role="menuitem">
-              <span class="pro-dd-item-left">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                <span>Close Document</span>
-              </span>
-            </button>
-          </div>
-        </div>
-      </div>
+    <!-- Center Editorial Stage: Compact, Centered Above PDF Page, Flush-Left & Flush-Right -->
+    <div class="opt2-topbar-stage" id="opt2-topbar-stage">
+      <div class="opt2-topbar-block mode-2" id="opt2-topbar-block">
 
-      <!-- document Editing Menus -->
-      <div class="pro-menu-bar secondary-toolbar" id="secondary-toolbar">
-        
-        <div class="pro-menu-anchor" data-menu="edit">
-          <button type="button" class="pro-menu-trigger pm-blue" id="menu-trigger-edit" aria-haspopup="true" aria-expanded="false">
-            <span class="pm-dot pm-dot-blue"></span>
-            <span>Edit</span>
-            <svg class="pm-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-          </button>
-          <div class="pro-dropdown-panel pro-dd-med" id="menu-panel-edit" role="menu">
-            <div class="pro-dd-section pm-sec-blue">
-              <div class="pro-dd-title">Selection &amp; Text Editing</div>
-              <div class="pro-dd-grid-2">
-                <button type="button" class="pro-dd-tool tool-btn tool-btn-select-fancy" id="tool-select-move" data-tooltip="Select &amp; Move — Select text, objects, images, or tables and copy or move them anywhere (including across pages)">
-                  <svg class="select-pointer-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round">
-                    <path d="M5 3.2L19.2 12.1L12.7 13.7L15.8 19.6L13.3 20.9L10.2 15.0L5.6 18.8Z"></path>
-                  </svg>
-                  <span>Select (Copy/Move)</span>
-                </button>
-                <button type="button" class="pro-dd-tool tool-btn" id="tool-edit-text" data-tooltip="Inline Text Editor (Modify existing PDF text)">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
-                  </svg>
-                  <span>Edit Text</span>
-                </button>
-              </div>
-              <button type="button" class="pro-dd-item" id="btn-menu-find-replace" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                  <span>Find &amp; Replace Text...</span>
-                </span>
-                <span class="pro-dd-kbd">Ctrl+F</span>
+        <!-- ROW 1: File, Edit, Insert, Pages | Unprotected, Zoom, View, Find | Save, RP Initials -->
+        <div class="opt2-row-nav" id="opt2-row-nav">
+          <!-- Row 1 Left: File + Document Menus (Edit, Insert, Pages) -->
+          <div class="opt2-nav-left">
+            <!-- File Menu (Always Active Even Before Opening a PDF) -->
+            <div class="pro-menu-anchor" data-menu="file">
+              <button type="button" class="pro-menu-trigger opt2-menu-btn" id="menu-trigger-file" aria-haspopup="true" aria-expanded="false">
+                <span>File</span>
+                <svg class="pm-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
               </button>
-            </div>
-            <div class="pro-dd-section pm-sec-indigo">
-              <div class="pro-dd-title">Clipboard Actions (Also on Ribbon)</div>
-              <div class="pro-dd-grid-4">
-                <button type="button" class="pro-dd-chip" id="btn-menu-cut" data-tooltip="Cut (Ctrl+X)">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><line x1="20" y1="4" x2="8.12" y2="15.88"></line><line x1="14.47" y1="14.48" x2="20" y2="20"></line></svg>
-                  <span>Cut</span>
-                </button>
-                <button type="button" class="pro-dd-chip" id="btn-menu-copy" data-tooltip="Copy (Ctrl+C)">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-                  <span>Copy</span>
-                </button>
-                <button type="button" class="pro-dd-chip" id="btn-menu-paste" data-tooltip="Paste (Ctrl+V)">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1"></rect></svg>
-                  <span>Paste</span>
-                </button>
-                <button type="button" class="pro-dd-chip pro-dd-chip-danger" id="btn-menu-delete" data-tooltip="Delete Selected (Del)">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path></svg>
-                  <span>Del</span>
-                </button>
+              <div class="pro-dropdown-panel" id="menu-panel-file" role="menu">
+                <div class="pro-dd-section pm-sec-slate">
+                  <div class="pro-dd-title">Document</div>
+                  <label for="pdf-file-input" class="pro-dd-item" id="btn-menu-open-file" role="menuitem">
+                    <span class="pro-dd-item-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+                      <span>Open PDF...</span>
+                    </span>
+                    <span class="pro-dd-kbd">Ctrl+O</span>
+                  </label>
+                  <button type="button" class="pro-dd-item" id="btn-menu-save" role="menuitem">
+                    <span class="pro-dd-item-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
+                      <span>Save</span>
+                    </span>
+                    <span class="pro-dd-kbd">Ctrl+S</span>
+                  </button>
+                  <button type="button" class="pro-dd-item" id="btn-save-as" title="Save PDF under a new file name" role="menuitem">
+                    <span class="pro-dd-item-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
+                      <span>Save As Copy...</span>
+                    </span>
+                    <span class="pro-dd-badge">_copy_N</span>
+                  </button>
+                  <button type="button" class="pro-dd-item tool-btn" id="btn-doc-properties" data-tooltip="Document Properties" role="menuitem">
+                    <span class="pro-dd-item-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+                      <span>Document Properties</span>
+                    </span>
+                  </button>
+                </div>
+                <div class="pro-dd-section pm-sec-teal">
+                  <div class="pro-dd-title">Create &amp; Batch Studio</div>
+                  <button type="button" class="pro-dd-item" id="btn-file-images-to-pdf" role="menuitem">
+                    <span class="pro-dd-item-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+                      <span>Images to PDF...</span>
+                    </span>
+                    <span class="pro-dd-badge pm-badge-teal">Create</span>
+                  </button>
+                  <button type="button" class="pro-dd-item" id="btn-file-batch-studio" role="menuitem">
+                    <span class="pro-dd-item-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="15" height="14" rx="2"></rect><path d="M7 7V4a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-3"></path></svg>
+                      <span>Batch Multi-PDF Studio</span>
+                    </span>
+                    <span class="pro-dd-badge pm-badge-blue">ZIP</span>
+                  </button>
+                </div>
+                <div class="pro-dd-section pm-sec-rose">
+                  <div class="pro-dd-title">Session</div>
+                  <button type="button" class="pro-dd-item pro-dd-danger" id="btn-reject-changes" title="Discard all updates and revert" role="menuitem">
+                    <span class="pro-dd-item-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>
+                      <span>Reject / Discard Changes</span>
+                    </span>
+                  </button>
+                  <button type="button" class="pro-dd-item pro-dd-danger" id="btn-close-pdf" title="Close current PDF document gracefully" role="menuitem">
+                    <span class="pro-dd-item-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                      <span>Close Document</span>
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
-            <div class="pro-dd-hint">Font, Size, B/I/U/S, Alignment, Color &amp; Line Width are always ready on the quick formatting ribbon below.</div>
+
+            <!-- Document Editing Menus (Preserves .secondary-toolbar & #secondary-toolbar hooks) -->
+            <div class="pro-menu-bar secondary-toolbar opt2-doc-menus" id="secondary-toolbar">
+              <!-- 1. EDIT MENU (Selection, Edit Text, Markup/Highlight/Review, Redact, Clipboard) -->
+              <div class="pro-menu-anchor" data-menu="edit">
+                <button type="button" class="pro-menu-trigger opt2-menu-btn" id="menu-trigger-edit" aria-haspopup="true" aria-expanded="false">
+                  <span>Edit</span>
+                  <svg class="pm-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
+                <div class="pro-dropdown-panel pro-dd-med opt2-dd-scroll" id="menu-panel-edit" role="menu">
+                  <div class="pro-dd-section pm-sec-blue">
+                    <div class="pro-dd-title">Selection &amp; Text Editing</div>
+                    <div class="pro-dd-grid-2">
+                      <button type="button" class="pro-dd-tool tool-btn tool-btn-select-fancy" id="tool-select-move" data-tooltip="Select &amp; Move — Select text, objects, images, or tables and copy or move them anywhere (including across pages)">
+                        <svg class="select-pointer-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round">
+                          <path d="M5 3.2L19.2 12.1L12.7 13.7L15.8 19.6L13.3 20.9L10.2 15.0L5.6 18.8Z"></path>
+                        </svg>
+                        <span>Select (Copy/Move)</span>
+                      </button>
+                      <button type="button" class="pro-dd-tool tool-btn" id="tool-edit-text" data-tooltip="Inline Text Editor (Modify existing PDF text)">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
+                        </svg>
+                        <span>Edit Text</span>
+                      </button>
+                    </div>
+                    <button type="button" class="pro-dd-item" id="btn-menu-find-replace" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                        <span>Find &amp; Replace Text...</span>
+                      </span>
+                      <span class="pro-dd-kbd">Ctrl+F</span>
+                    </button>
+                  </div>
+
+                  <div class="pro-dd-section pm-sec-lav">
+                    <div class="pro-dd-title">Annotate, Markup &amp; Review</div>
+                    <button type="button" class="pro-dd-item btn-icon" id="btn-highlight" data-tooltip="Text Highlight (Locked to text geometry — /Highlight + /QuadPoints)" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                        <span>Text Highlight</span>
+                      </span>
+                      <span class="pro-dd-badge pm-badge-amber">Locked</span>
+                    </button>
+                    <button type="button" class="pro-dd-item btn-icon" id="btn-area-highlight" data-tooltip="Area Highlight Box (For images or scanned areas — rotation locked at 0°)" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="rgba(250,204,21,0.45)" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"></rect></svg>
+                        <span>Area Highlight (Box / Scan)</span>
+                      </span>
+                      <span class="pro-dd-badge pm-badge-blue">Area</span>
+                    </button>
+                    <button type="button" class="pro-dd-item" id="btn-annotate-comment" data-tooltip="Add Comment to Selected Text or Object" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+                        <span>Add Comment</span>
+                      </span>
+                    </button>
+                    <div class="pro-dd-grid-2">
+                      <button type="button" class="pro-dd-chip" id="btn-annotate-underline" data-tooltip="Underline Text or Object">
+                        <span style="text-decoration: underline; font-weight: 700;">U</span>
+                        <span>Underline</span>
+                      </button>
+                      <button type="button" class="pro-dd-chip" id="btn-annotate-strike" data-tooltip="Cross-Out / Strikethrough">
+                        <span style="text-decoration: line-through; font-weight: 700;">S</span>
+                        <span>Strike</span>
+                      </button>
+                    </div>
+                    <button type="button" class="pro-dd-item" id="btn-annotate-stamps" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 20h14"></path><path d="M7 16h10l-1-4H8l-1 4z"></path><path d="M10 12V7a2 2 0 1 1 4 0v5"></path></svg>
+                        <span>Business Stamps Gallery</span>
+                      </span>
+                      <span class="pro-dd-badge pm-badge-blue">Dynamic</span>
+                    </button>
+                    <button type="button" class="pro-dd-item" id="btn-annotate-circular-stamp" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="5.5"></circle><line x1="7" y1="12" x2="17" y2="12"></line></svg>
+                        <span>Circular Seal Stamp</span>
+                      </span>
+                      <span class="pro-dd-badge pm-badge-teal">Round</span>
+                    </button>
+                    <button type="button" class="pro-dd-item" id="btn-annotate-callout" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="10" y="3" width="11" height="10" rx="2"></rect><path d="M10 11L3 20"></path><polyline points="3 15 3 20 8 20"></polyline></svg>
+                        <span>Arrow Callout Box</span>
+                      </span>
+                    </button>
+                    <button type="button" class="pro-dd-item" id="btn-annotate-compare" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="18" rx="1"></rect><rect x="13" y="3" width="8" height="18" rx="1"></rect></svg>
+                        <span>Compare Two PDFs...</span>
+                      </span>
+                      <span class="pro-dd-badge pm-badge-amber">Diff</span>
+                    </button>
+                    <button type="button" class="pro-dd-item" id="btn-annotate-export-comments" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                        <span>Export Comments Summary</span>
+                      </span>
+                    </button>
+                    <button type="button" class="pro-dd-item pro-dd-redact btn-icon" id="btn-redact" data-tooltip="Blackout / Permanent Redact (Text, Image, or Region)" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
+                        <span>Permanent Redact</span>
+                      </span>
+                      <span class="pro-dd-badge pm-badge-rose">Irreversible</span>
+                    </button>
+                  </div>
+
+                  <div class="pro-dd-section pm-sec-indigo">
+                    <div class="pro-dd-title">Clipboard Actions</div>
+                    <div class="pro-dd-grid-4">
+                      <button type="button" class="pro-dd-chip" id="btn-menu-cut" data-tooltip="Cut (Ctrl+X)">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><line x1="20" y1="4" x2="8.12" y2="15.88"></line><line x1="14.47" y1="14.48" x2="20" y2="20"></line></svg>
+                        <span>Cut</span>
+                      </button>
+                      <button type="button" class="pro-dd-chip" id="btn-menu-copy" data-tooltip="Copy (Ctrl+C)">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                        <span>Copy</span>
+                      </button>
+                      <button type="button" class="pro-dd-chip" id="btn-menu-paste" data-tooltip="Paste (Ctrl+V)">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1"></rect></svg>
+                        <span>Paste</span>
+                      </button>
+                      <button type="button" class="pro-dd-chip pro-dd-chip-danger" id="btn-menu-delete" data-tooltip="Delete Selected (Del)">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path></svg>
+                        <span>Del</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 2. INSERT MENU -->
+              <div class="pro-menu-anchor" data-menu="insert">
+                <button type="button" class="pro-menu-trigger opt2-menu-btn" id="menu-trigger-insert" aria-haspopup="true" aria-expanded="false">
+                  <span>Insert</span>
+                  <svg class="pm-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
+                <div class="pro-dropdown-panel opt2-dd-scroll" id="menu-panel-insert" role="menu">
+                  <div class="pro-dd-section pm-sec-mint">
+                    <div class="pro-dd-title">Content &amp; Media</div>
+                    <button type="button" class="pro-dd-item tool-btn" id="tool-text" data-tooltip="Insert Text Box" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 4 4 20 4 20 7"></polyline><line x1="9" y1="20" x2="15" y2="20"></line><line x1="12" y1="4" x2="12" y2="20"></line></svg>
+                        <span>Insert Text Box</span>
+                      </span>
+                    </button>
+                    <button type="button" class="pro-dd-item tool-btn" id="tool-table" data-tooltip="Insert Table (Interactive Rich-Text Table)" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18"></path></svg>
+                        <span>Insert Table</span>
+                      </span>
+                    </button>
+                    <input type="file" id="image-file-input" accept="image/*" style="display: none;">
+                    <button type="button" class="pro-dd-item tool-btn" id="tool-image" data-tooltip="Insert Picture / Signature" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+                        <span>Insert Image / Logo</span>
+                      </span>
+                    </button>
+                    <button type="button" class="pro-dd-item" id="btn-insert-hyperlink" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+                        <span>Add Hyperlink / Page Jump</span>
+                      </span>
+                    </button>
+                  </div>
+                  <div class="pro-dd-section pm-sec-sky">
+                    <div class="pro-dd-title">Sign, Forms &amp; Numbering</div>
+                    <button type="button" class="pro-dd-item" id="btn-insert-fill-sign" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 20h20"></path><path d="M5 17c1.5-5 4-11 6-11s1 8 3 8c1.5 0 2.5-3 4-3 1 0 1.5 1.5 2 3"></path></svg>
+                        <span>Fill &amp; Sign / Signatures Stored</span>
+                      </span>
+                      <span class="pro-dd-badge pm-badge-blue">Stored</span>
+                    </button>
+                    <button type="button" class="pro-dd-item" id="btn-insert-acroforms" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="7" y1="9" x2="17" y2="9"></line><line x1="7" y1="14" x2="13" y2="14"></line></svg>
+                        <span>Fill Interactive Form Fields</span>
+                      </span>
+                      <span class="pro-dd-badge">AcroForm</span>
+                    </button>
+                    <button type="button" class="pro-dd-item" id="btn-insert-headers-footers" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"></rect><line x1="8" y1="6" x2="16" y2="6"></line><line x1="8" y1="18" x2="16" y2="18"></line></svg>
+                        <span>Headers, Footers &amp; Bates Nos.</span>
+                      </span>
+                    </button>
+                  </div>
+                  <div class="pro-dd-section pm-sec-teal">
+                    <div class="pro-dd-title">Drawing &amp; Page Decor</div>
+                    <button type="button" class="pro-dd-item tool-btn" id="tool-draw" data-tooltip="Draw / Sign" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.375 2.625a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4Z"></path></svg>
+                        <span>Draw / Freehand Sign</span>
+                      </span>
+                    </button>
+                    <button type="button" class="pro-dd-item tool-btn" id="tool-rect" data-tooltip="Draw Rectangle" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
+                        <span>Rectangle Shape</span>
+                      </span>
+                    </button>
+                    <button type="button" class="pro-dd-item" id="btn-insert-shapes-library" data-tooltip="Insert Common Shapes (Circle, Triangle, Arrow, Star, Diamond, Line)" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+                        <span>Shapes Library...</span>
+                      </span>
+                      <span class="pro-dd-badge pm-badge-blue">18 Shapes</span>
+                    </button>
+                    <button type="button" class="pro-dd-item tool-btn" id="tool-watermark" data-tooltip="Add Watermark" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 8v8"></path><path d="M8 12h8"></path></svg>
+                        <span>Watermark</span>
+                      </span>
+                    </button>
+                    <button type="button" class="pro-dd-item tool-btn" id="tool-page-borders" data-tooltip="Add Page Borders (Vector Geometry Engine)" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><rect x="6" y="6" width="12" height="12" stroke-dasharray="2 2"></rect></svg>
+                        <span>Page Borders</span>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 3. PAGES MENU -->
+              <div class="pro-menu-anchor" data-menu="pages">
+                <button type="button" class="pro-menu-trigger opt2-menu-btn" id="menu-trigger-pages" aria-haspopup="true" aria-expanded="false">
+                  <span>Pages</span>
+                  <svg class="pm-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
+                <div class="pro-dropdown-panel opt2-dd-scroll" id="menu-panel-pages" role="menu">
+                  <div class="pro-dd-section pm-sec-amb">
+                    <div class="pro-dd-title">Page Organization</div>
+                    <button type="button" class="pro-dd-item tool-btn" id="tool-page-arrangement" data-tooltip="Page Arrangement Matrix (Grid View &amp; Reorder)" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
+                        <span>Arrange Pages Matrix</span>
+                      </span>
+                    </button>
+                    <button type="button" class="pro-dd-item" id="btn-pages-add-blank" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="12" y1="18" x2="12" y2="12"></line><line x1="9" y1="15" x2="15" y2="15"></line></svg>
+                        <span>Insert Blank Page</span>
+                      </span>
+                    </button>
+                    <button type="button" class="pro-dd-item" id="btn-pages-merge" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"></path><rect x="9" y="2" width="12" height="12" rx="2"></rect><line x1="15" y1="5" x2="15" y2="11"></line><line x1="12" y1="8" x2="18" y2="8"></line></svg>
+                        <span>Merge / Append PDF...</span>
+                      </span>
+                    </button>
+                    <button type="button" class="pro-dd-item" id="btn-pages-split-extract" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 3h5v5"></path><path d="M8 3H3v5"></path><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"></path><path d="m15 9 6-6"></path></svg>
+                        <span>Split / Extract Pages...</span>
+                      </span>
+                      <span class="pro-dd-badge">PDF/ZIP</span>
+                    </button>
+                  </div>
+                  <div class="pro-dd-section pm-sec-sky">
+                    <div class="pro-dd-title">Geometry &amp; Navigation</div>
+                    <button type="button" class="pro-dd-item" id="btn-pages-crop" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6.13 1L6 16a2 2 0 0 0 2 2h15"></path><path d="M1 6.13L16 6a2 2 0 0 1 2 2v15"></path></svg>
+                        <span>Crop Pages &amp; Auto-Trim</span>
+                      </span>
+                    </button>
+                    <button type="button" class="pro-dd-item" id="btn-pages-deskew" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><rect x="8" y="10" width="8" height="10" rx="1"></rect></svg>
+                        <span>Auto-Deskew Crooked Scans</span>
+                      </span>
+                    </button>
+                    <button type="button" class="pro-dd-item" id="btn-pages-bookmarks" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"></path></svg>
+                        <span>Bookmarks / Table of Contents</span>
+                      </span>
+                    </button>
+                    <button type="button" class="pro-dd-item" id="btn-pages-bg-color" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path></svg>
+                        <span>Page Background Color...</span>
+                      </span>
+                      <span class="pro-dd-badge pm-badge-amber">Color</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Row 1 Center (Automatically wraps onto its own aligned line in 4-Row mode — ZERO overlap!) -->
+          <div class="opt2-nav-mid">
+            <button type="button" class="doc-security-btn opt2-status-pill" id="btn-doc-security" title="Document Security &amp; Password Protection">
+              <span class="lock-icon" id="security-lock-icon">
+                <svg class="icon-unprotected" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                  <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
+                </svg>
+              </span>
+              <span id="doc-security-label">Unprotected</span>
+            </button>
+
+            <div class="active-tool-pill" id="active-tool-pill" style="display: none;">
+              <span class="active-tool-pill-dot"></span>
+              <span id="active-tool-pill-label">Select</span>
+              <button type="button" class="active-tool-pill-close" id="btn-clear-active-tool">&times;</button>
+            </div>
+
+            <div class="pro-zoom-group opt2-zoom-box" title="Zoom">
+              <button type="button" class="btn btn-icon pro-zoom-btn" id="btn-zoom-out" title="Zoom Out">&minus;</button>
+              <input type="text" id="zoom-input" class="zoom-input pro-zoom-input" value="100%" title="Enter zoom % (e.g. 112) or use +/-" />
+              <button type="button" class="btn btn-icon pro-zoom-btn" id="btn-zoom-in" title="Zoom In">+</button>
+            </div>
+
+            <!-- View Reading Mode Dropdown -->
+            <div class="pro-menu-anchor" data-menu="view">
+              <button type="button" class="pro-menu-trigger opt2-menu-btn pro-view-trigger" id="menu-trigger-view" aria-haspopup="true" aria-expanded="false" title="Reading &amp; Page Layout Modes">
+                <span>View</span>
+                <svg class="pm-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </button>
+              <div class="pro-dropdown-panel" id="menu-panel-view" role="menu">
+                <div class="pro-dd-section pm-sec-slate">
+                  <div class="pro-dd-title">Page Layout &amp; Reading</div>
+                  <button type="button" class="pro-dd-item active" id="btn-view-single" role="menuitem">
+                    <span class="pro-dd-item-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="3" width="12" height="18" rx="2"></rect></svg>
+                      <span>Single Page Scroll</span>
+                    </span>
+                  </button>
+                  <button type="button" class="pro-dd-item" id="btn-view-two-page" role="menuitem">
+                    <span class="pro-dd-item-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="9" height="16" rx="1"></rect><rect x="13" y="4" width="9" height="16" rx="1"></rect></svg>
+                      <span>Two-Page Book Spread</span>
+                    </span>
+                  </button>
+                  <button type="button" class="pro-dd-item" id="btn-view-comfort" role="menuitem">
+                    <span class="pro-dd-item-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+                      <span>Eye-Comfort Dark Reading</span>
+                    </span>
+                    <span class="pro-dd-badge">Night</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <button type="button" class="opt2-menu-btn pro-find-trigger" id="btn-quick-find" title="Find &amp; Replace (Ctrl+F)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <span>Find</span>
+            </button>
+          </div>
+
+          <!-- Row 1 Right: Save + Round User Initials Avatar Dropdown (NO Open button!) -->
+          <div class="opt2-nav-right">
+            <button type="button" class="btn btn-primary pro-btn-save opt2-save-btn" id="btn-export-pdf" title="Save updated PDF document directly (Ctrl+S)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                <polyline points="7 3 7 8 15 8"></polyline>
+              </svg>
+              <span>Save</span>
+            </button>
+
+            <!-- Round User Initials Avatar Button + Account / Theme / Top-Rows Dropdown -->
+            <div class="opt2-avatar-anchor" id="opt2-avatar-anchor">
+              <button type="button" class="opt2-avatar-btn" id="btn-user-profile-badge" aria-haspopup="true" aria-expanded="false" title="Account Details, Theme &amp; Top Menu Layout">
+                <span id="user-initials-label">U</span>
+              </button>
+              <div class="opt2-account-menu" id="opt2-account-menu" role="dialog" aria-label="Account &amp; Workspace Preferences">
+                <div class="opt2-acct-section">
+                  <div class="opt2-acct-head-row">
+                    <span class="opt2-acct-kicker">Account Details</span>
+                    <button type="button" class="opt2-acct-edit-btn" id="btn-acct-edit-name" title="Change Display Name">Edit Name</button>
+                  </div>
+                  <div class="opt2-acct-name" id="user-profile-name-label">User</div>
+                  <div class="opt2-acct-email" id="opt2-acct-email">Not provided</div>
+                  <div class="opt2-acct-meta-status" id="opt2-acct-meta-box">
+                    <span id="opt2-acct-meta-text">No e-mail provided — only your Full Name will be saved in PDF metadata.</span>
+                    <button type="button" class="opt2-meta-toggle-btn" id="btn-opt2-toggle-meta" style="display: none;">Exclude</button>
+                  </div>
+                </div>
+
+                <div class="opt2-acct-section">
+                  <div class="opt2-acct-kicker">Appearance</div>
+                  <div class="opt2-seg-group opt2-seg-2">
+                    <button type="button" class="opt2-seg-btn active" data-theme-pick="light">☀ Light Mode</button>
+                    <button type="button" class="opt2-seg-btn" data-theme-pick="dark">🌙 Dark Mode</button>
+                  </div>
+                </div>
+
+                <div class="opt2-acct-section">
+                  <div class="opt2-acct-kicker">Top Menu Arrangement</div>
+                  <div class="opt2-seg-group opt2-seg-4">
+                    <button type="button" class="opt2-seg-btn active" data-row-pick="auto">Auto</button>
+                    <button type="button" class="opt2-seg-btn" data-row-pick="2">2 Rows</button>
+                    <button type="button" class="opt2-seg-btn" data-row-pick="3">3 Rows</button>
+                    <button type="button" class="opt2-seg-btn" data-row-pick="4">4 Rows</button>
+                  </div>
+                </div>
+
+                <div class="opt2-acct-section opt2-acct-legal">
+                  <a href="https://www.gnu.org/licenses/agpl-3.0.en.html" target="_blank" rel="noopener noreferrer">GNU AGPL-3.0</a>
+                  &middot;
+                  <a href="https://github.com/RajeshPrasad01/pdf-master-editor-pro/blob/main/THIRD_PARTY_LICENSES.md" target="_blank" rel="noopener noreferrer">Source &amp; Third-Party Licenses</a>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
-        
-        <div class="pro-menu-anchor" data-menu="insert">
-          <button type="button" class="pro-menu-trigger pm-mint" id="menu-trigger-insert" aria-haspopup="true" aria-expanded="false">
-            <span class="pm-dot pm-dot-mint"></span>
-            <span>Insert</span>
-            <svg class="pm-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-          </button>
-          <div class="pro-dropdown-panel" id="menu-panel-insert" role="menu">
-            <div class="pro-dd-section pm-sec-mint">
-              <div class="pro-dd-title">Content &amp; Media</div>
-              <button type="button" class="pro-dd-item tool-btn" id="tool-text" data-tooltip="Insert Text Box" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 4 4 20 4 20 7"></polyline><line x1="9" y1="20" x2="15" y2="20"></line><line x1="12" y1="4" x2="12" y2="20"></line></svg>
-                  <span>Insert Text Box</span>
-                </span>
+        <!-- ROW 2 (Splits cleanly into 2 aligned full-width rows in 3-Row / 4-Row mode) -->
+        <div class="winword-format-bar secondary-toolbar opt2-row-fmt" id="winword-format-bar" role="toolbar" aria-label="Formatting &amp; Quick Tools">
+          <!-- Band A: Undo/Redo, Cut, Copy, Paste, Delete | Font Type, Font Size, Inc/Dec | B, I, U, S -->
+          <div class="opt2-fmt-band opt2-fmt-band-a">
+            <div class="ww-group opt2-fmt-group" id="actions-option-group" aria-label="Clipboard">
+              <button type="button" class="ww-icon-btn opt2-tbtn" id="btn-undo" title="Undo (Ctrl+Z)" disabled>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M3 7v6h6"></path><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path></svg>
               </button>
-              <button type="button" class="pro-dd-item tool-btn" id="tool-table" data-tooltip="Insert Table (Interactive Rich-Text Table)" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18"></path></svg>
-                  <span>Insert Table</span>
-                </span>
+              <button type="button" class="ww-icon-btn opt2-tbtn" id="btn-redo" title="Redo (Ctrl+Y)" disabled>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 7v6h-6"></path><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"></path></svg>
               </button>
-              <input type="file" id="image-file-input" accept="image/*" style="display: none;">
-              <button type="button" class="pro-dd-item tool-btn" id="tool-image" data-tooltip="Insert Picture / Signature" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
-                  <span>Insert Image / Logo</span>
-                </span>
+              <button type="button" class="ww-icon-btn opt2-tbtn" id="btn-edit-cut" data-tooltip="Cut (Ctrl+X)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><line x1="20" y1="4" x2="8.12" y2="15.88"></line><line x1="14.47" y1="14.48" x2="20" y2="20"></line><line x1="8.12" y1="8.12" x2="12" y2="12"></line></svg>
               </button>
-              <button type="button" class="pro-dd-item" id="btn-insert-hyperlink" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
-                  <span>Add Hyperlink / Page Jump</span>
-                </span>
+              <button type="button" class="ww-icon-btn opt2-tbtn" id="btn-edit-copy" data-tooltip="Copy (Ctrl+C)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+              </button>
+              <button type="button" class="ww-icon-btn opt2-tbtn" id="btn-edit-paste" data-tooltip="Paste (Ctrl+V)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+              </button>
+              <button type="button" class="ww-icon-btn ww-icon-danger btn-icon opt2-tbtn" id="btn-delete-selected" data-tooltip="Delete Selected Object (Del)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
               </button>
             </div>
-            <div class="pro-dd-section pm-sec-sky">
-              <div class="pro-dd-title">Sign, Forms &amp; Numbering</div>
-              <button type="button" class="pro-dd-item" id="btn-insert-fill-sign" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 20h20"></path><path d="M5 17c1.5-5 4-11 6-11s1 8 3 8c1.5 0 2.5-3 4-3 1 0 1.5 1.5 2 3"></path></svg>
-                  <span>Fill &amp; Sign / Signatures Stored</span>
-                </span>
-                <span class="pro-dd-badge pm-badge-blue">Stored</span>
+
+            <div class="opt2-vsep"></div>
+
+            <div class="ww-group option-group font-option-group opt2-fmt-group" id="font-option-group" aria-label="Font">
+              <select id="tool-font-family" class="select-input ww-font-select opt2-font-sel" title="Font Family">
+                <optgroup label="Document Fonts" id="optgroup-document-fonts"></optgroup>
+                <optgroup label="Standard Sans-Serif">
+                  <option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Helvetica</option>
+                  <option value="Arial, sans-serif">Arial</option>
+                  <option value="Calibri, sans-serif">Calibri</option>
+                  <option value="'Segoe UI', sans-serif">Segoe UI</option>
+                  <option value="Tahoma, sans-serif">Tahoma</option>
+                  <option value="Verdana, sans-serif">Verdana</option>
+                  <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
+                  <option value="'Century Gothic', sans-serif">Century Gothic</option>
+                </optgroup>
+                <optgroup label="Standard Serif">
+                  <option value="'Times New Roman', Times, serif">Times New Roman</option>
+                  <option value="Georgia, serif">Georgia</option>
+                  <option value="Garamond, serif">Garamond</option>
+                  <option value="Cambria, serif">Cambria</option>
+                  <option value="'Palatino Linotype', Palatino, serif">Palatino</option>
+                  <option value="Baskerville, serif">Baskerville</option>
+                </optgroup>
+                <optgroup label="Modern Web Fonts">
+                  <option value="Inter, sans-serif" selected>Inter (Default)</option>
+                  <option value="Roboto, sans-serif">Roboto</option>
+                  <option value="'Open Sans', sans-serif">Open Sans</option>
+                  <option value="Lato, sans-serif">Lato</option>
+                  <option value="Montserrat, sans-serif">Montserrat</option>
+                  <option value="Merriweather, serif">Merriweather</option>
+                  <option value="Oswald, sans-serif">Oswald</option>
+                  <option value="'Playfair Display', serif">Playfair Display</option>
+                  <option value="Raleway, sans-serif">Raleway</option>
+                </optgroup>
+                <optgroup label="Hindi / Devanagari (हिन्दी)">
+                  <option value="'Noto Sans Devanagari', 'Nirmala UI', 'Lohit Devanagari', Mangal, sans-serif">Noto Sans Devanagari (हिन्दी)</option>
+                  <option value="'Noto Serif Devanagari', 'Nirmala UI', 'Lohit Devanagari', Mangal, serif">Noto Serif Devanagari (हिन्दी Serif)</option>
+                  <option value="'Nirmala UI', 'Noto Sans Devanagari', 'Lohit Devanagari', Mangal, sans-serif">Nirmala UI (Hindi)</option>
+                  <option value="Mangal, 'Noto Sans Devanagari', 'Nirmala UI', 'Lohit Devanagari', sans-serif">Mangal (Hindi)</option>
+                </optgroup>
+                <optgroup label="Monospace / Code">
+                  <option value="'Courier New', Courier, monospace">Courier New</option>
+                  <option value="Consolas, monospace">Consolas</option>
+                  <option value="'Roboto Mono', monospace">Roboto Mono</option>
+                  <option value="'Fira Code', monospace">Fira Code</option>
+                </optgroup>
+              </select>
+              <input type="number" id="tool-font-size" class="select-input ww-size-input opt2-size-inp" value="18" min="4" max="200" step="1" title="Font Size (px)">
+              <button type="button" class="btn btn-icon ww-fmt-btn ww-font-step-btn opt2-tbtn" id="btn-font-size-up" data-tooltip="Increase Font Size by 1 (Ctrl+])"><span style="font-size:10px;font-weight:600;opacity:0.84;line-height:1;">a</span><span style="font-size:15px;font-weight:700;line-height:1;">a</span></button>
+              <button type="button" class="btn btn-icon ww-fmt-btn ww-font-step-btn opt2-tbtn" id="btn-font-size-down" data-tooltip="Decrease Font Size by 1 (Ctrl+[)"><span style="font-size:15px;font-weight:700;line-height:1;">a</span><span style="font-size:10px;font-weight:600;opacity:0.84;line-height:1;">a</span></button>
+            </div>
+
+            <div class="opt2-vsep"></div>
+
+            <div class="ww-group opt2-fmt-group" aria-label="Text Styles">
+              <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn" id="btn-bold" data-tooltip="Bold (Ctrl+B)"><b>B</b></button>
+              <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn" id="btn-italic" data-tooltip="Italic (Ctrl+I)"><i>I</i></button>
+              <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn" id="btn-underline" data-tooltip="Underline (Text or Object)"><span style="text-decoration: underline; font-weight: 700;">U</span></button>
+              <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn" id="btn-strikethrough" data-tooltip="Strikethrough / Cross-Out"><span style="text-decoration: line-through; font-weight: 700;">S</span></button>
+              <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn" id="btn-format-painter" data-tooltip="Format Painter (Copy &amp; Apply Font Style — Double-click to lock)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M18.37 2.63 14 7l-1.59-1.59a2 2 0 0 0-2.82 0L8 7l9 9 1.59-1.59a2 2 0 0 0 0-2.82L17 10l4.37-4.37a2.12 2.12 0 1 0-3-3Z"></path>
+                  <path d="M9 8c-2 3-4 3.5-7 4l8 10c2-1 6-5 6-7"></path>
+                </svg>
               </button>
-              <button type="button" class="pro-dd-item" id="btn-insert-acroforms" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="7" y1="9" x2="17" y2="9"></line><line x1="7" y1="14" x2="13" y2="14"></line></svg>
-                  <span>Fill Interactive Form Fields</span>
-                </span>
-                <span class="pro-dd-badge">AcroForm</span>
+              <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn opt2-btn-highlight" id="btn-ribbon-highlight" data-tooltip="Highlight Text or Object (Highlighter)">
+                <span class="opt2-hl-glyph">H</span>
               </button>
-              <button type="button" class="pro-dd-item" id="btn-insert-headers-footers" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"></rect><line x1="8" y1="6" x2="16" y2="6"></line><line x1="8" y1="18" x2="16" y2="18"></line></svg>
-                  <span>Headers, Footers &amp; Bates Nos.</span>
-                </span>
+              <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn opt2-btn-redact" id="btn-ribbon-redact" data-tooltip="Redact / Blackout Text or Object">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="5" width="18" height="14" rx="2" fill="currentColor"></rect>
+                  <line x1="6" y1="12" x2="18" y2="12" stroke="#f8fafc" stroke-width="2.2"></line>
+                </svg>
               </button>
             </div>
-            <div class="pro-dd-section pm-sec-teal">
-              <div class="pro-dd-title">Drawing &amp; Page Decor</div>
-              <button type="button" class="pro-dd-item tool-btn" id="tool-draw" data-tooltip="Draw / Sign" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.375 2.625a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4Z"></path></svg>
-                  <span>Draw / Freehand Sign</span>
-                </span>
+          </div>
+
+          <div class="opt2-vsep opt2-sep-mid"></div>
+
+          <!-- Band B: Align + Indent + Bullets | Larger Emoji | Flow + Square Color Picker + Line Width -->
+          <div class="opt2-fmt-band opt2-fmt-band-b">
+            <div class="ww-group opt2-fmt-group" aria-label="Alignment">
+              <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn" id="btn-align-left" data-tooltip="Align Left">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="21" y1="6" x2="3" y2="6"></line><line x1="15" y1="12" x2="3" y2="12"></line><line x1="17" y1="18" x2="3" y2="18"></line></svg>
               </button>
-              <button type="button" class="pro-dd-item tool-btn" id="tool-rect" data-tooltip="Draw Rectangle" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
-                  <span>Rectangle Shape</span>
-                </span>
+              <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn" id="btn-align-center" data-tooltip="Align Center">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="6"></line><line x1="21" y1="12" x2="3" y2="12"></line><line x1="18" y1="18" x2="6" y2="18"></line></svg>
               </button>
-              <button type="button" class="pro-dd-item" id="btn-insert-shapes-library" data-tooltip="Insert Common Shapes (Circle, Triangle, Arrow, Star, Diamond, Line)" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
-                  <span>Shapes Library...</span>
-                </span>
-                <span class="pro-dd-badge pm-badge-blue">8 Shapes</span>
+              <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn" id="btn-align-right" data-tooltip="Align Right">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="21" y1="6" x2="3" y2="6"></line><line x1="21" y1="12" x2="9" y2="12"></line><line x1="21" y1="18" x2="7" y2="18"></line></svg>
               </button>
-              <button type="button" class="pro-dd-item tool-btn" id="tool-watermark" data-tooltip="Add Watermark" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 8v8"></path><path d="M8 12h8"></path></svg>
-                  <span>Watermark</span>
-                </span>
+              <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn" id="btn-indent-left" data-tooltip="Move / Indent Text Left (Shift+Tab)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="7 8 3 12 7 16"></polyline><line x1="21" y1="6" x2="11" y2="6"></line><line x1="21" y1="12" x2="11" y2="12"></line><line x1="21" y1="18" x2="11" y2="18"></line></svg>
               </button>
-              <button type="button" class="pro-dd-item tool-btn" id="tool-page-borders" data-tooltip="Add Page Borders (Vector Geometry Engine)" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><rect x="6" y="6" width="12" height="12" stroke-dasharray="2 2"></rect></svg>
-                  <span>Page Borders</span>
-                </span>
+              <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn" id="btn-indent-right" data-tooltip="Move / Indent Text Right (Tab)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 8 7 12 3 16"></polyline><line x1="21" y1="6" x2="11" y2="6"></line><line x1="21" y1="12" x2="11" y2="12"></line><line x1="21" y1="18" x2="11" y2="18"></line></svg>
               </button>
+              <select id="bullet-library-select" class="select-input ww-bullet-select opt2-bullet-sel" title="Bullet Library (Apply bullets to text / table cells)">
+                <option value="">Bullets</option>
+                <option value="none">None</option>
+                <option value="•">• Dots</option>
+                <option value="○">○ Circle</option>
+                <option value="■">■ Solid Square</option>
+                <option value="★">★ Stars</option>
+                <option value="➤">➤ Arrow Tip</option>
+                <option value="✓">✓ Check Mark</option>
+              </select>
+            </div>
+
+            <div class="opt2-vsep"></div>
+
+            <!-- Larger Emoji Button -->
+            <div class="ww-group opt2-fmt-group" aria-label="Emoji">
+              <button type="button" class="btn btn-icon ww-fmt-btn opt2-emoji-lg" id="btn-insert-emoji" data-tooltip="Insert Emoji (Resizable PDF-compatible Emojis)">😀</button>
+            </div>
+
+            <div class="opt2-vsep"></div>
+
+            <!-- Word-Style Flow + Color Square Dropdown + Line Width & px -->
+            <div class="ww-group opt2-fmt-group" aria-label="Flow, Color &amp; Stroke">
+              <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn" id="btn-flow-push-down" data-tooltip="Push Line / Content Down — Insert Space (Shift+Enter)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="5" x2="20" y2="5"></line><line x1="12" y1="9" x2="12" y2="20"></line><polyline points="8 16 12 20 16 16"></polyline></svg>
+              </button>
+              <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn" id="btn-flow-close-gap" data-tooltip="Pull Up / Close Vacant Space &amp; Align With Heading">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="19" x2="20" y2="19"></line><line x1="12" y1="15" x2="12" y2="4"></line><polyline points="8 8 12 4 16 8"></polyline></svg>
+              </button>
+              <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn" id="btn-flow-delete-line" data-tooltip="Delete Selected Line &amp; Pull Content Up">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="15" y2="6"></line><line x1="3" y1="12" x2="11" y2="12"></line><line x1="3" y1="18" x2="15" y2="18"></line><line x1="16" y1="9" x2="21" y2="15"></line><line x1="21" y1="9" x2="16" y2="15"></line></svg>
+              </button>
+              <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn" id="btn-flow-keep-heading" data-tooltip="Fix Floating Headings (Keep Heading With Section)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16"></path><path d="M4 9h10"></path><rect x="4" y="13" width="16" height="7" rx="1.5"></rect></svg>
+              </button>
+
+              <!-- Color Square Button + Persistent Dropdown (Full Palette + Custom Color Picker) -->
+              <div class="option-group color-option-group opt2-color-anchor" id="color-option-group" aria-label="Color">
+                <button type="button" class="opt2-color-square-btn" id="btn-color-square-trigger" data-tooltip="Text / Stroke / Highlight Color (Click to open palette)" style="background-color: #000000;"></button>
+                <div class="opt2-color-popover" id="opt2-color-popover" role="dialog" aria-label="Color Picker">
+                  <div class="opt2-color-pop-head">
+                    <span>Pick Color</span>
+                    <span class="opt2-color-esc-hint">Esc to close</span>
+                  </div>
+                  <!-- Dynamic Swatches managed by updateSwatchesForAnnotation() -->
+                  <div class="color-swatches opt2-color-grid" id="color-swatches">
+                    <button type="button" class="color-swatch active" data-color="#000000" style="background-color: #000000;" title="Black"></button>
+                    <button type="button" class="color-swatch" data-color="#ef4444" style="background-color: #ef4444;" title="Red"></button>
+                    <button type="button" class="color-swatch" data-color="#2563eb" style="background-color: #2563eb;" title="Blue"></button>
+                    <button type="button" class="color-swatch" data-color="#10b981" style="background-color: #10b981;" title="Green"></button>
+                    <button type="button" class="color-swatch" data-color="#facc15" style="background-color: #facc15;" title="Yellow"></button>
+                    <button type="button" class="color-swatch" data-color="#f97316" style="background-color: #f97316;" title="Orange"></button>
+                    <button type="button" class="color-swatch" data-color="#8b5cf6" style="background-color: #8b5cf6;" title="Purple"></button>
+                  </div>
+                  <!-- Extended 18-color Quick Palette -->
+                  <div class="opt2-ext-swatches" id="opt2-ext-swatches"></div>
+                  <!-- Full Spectrum + Native System Color Picker + Hex Input -->
+                  <div class="opt2-color-custom-wrap">
+                    <div class="opt2-color-custom-label">
+                      <span>Custom Color Palette</span>
+                      <span id="opt2-color-hex-preview">#000000</span>
+                    </div>
+                    <div class="opt2-spectrum-bar" id="opt2-spectrum-bar" title="Click anywhere on spectrum"></div>
+                    <div class="opt2-color-custom-row">
+                      <input type="color" id="tool-color" class="color-picker opt2-color-native-input" value="#000000" title="Open Full Custom Color Picker">
+                      <input type="text" class="opt2-color-hex-input" id="opt2-color-hex-input" value="#000000" maxlength="7" aria-label="Hex color">
+                      <button type="button" class="opt2-color-apply-btn" id="btn-opt2-color-apply">Apply</button>
+                    </div>
+                  </div>
+                  <button type="button" class="opt2-color-reset-btn" id="btn-opt2-color-reset">Reset to Default (#000000)</button>
+                </div>
+              </div>
+
+              <!-- Line Width + px Unit Dropdowns -->
+              <div class="option-group width-option-group opt2-width-group" id="width-option-group" aria-label="Line Width">
+                <select id="tool-stroke-width" class="select-input ww-width-select opt2-width-sel" title="Line / Stroke Width">
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="3" selected>3</option>
+                  <option value="4">4</option>
+                  <option value="6">6</option>
+                  <option value="8">8</option>
+                  <option value="12">12</option>
+                  <option value="20">20</option>
+                </select>
+                <select id="tool-stroke-unit" class="select-input opt2-unit-sel" title="Stroke Unit">
+                  <option value="px" selected>px</option>
+                  <option value="pt">pt</option>
+                </select>
+              </div>
             </div>
           </div>
         </div>
 
-        
-        <div class="pro-menu-anchor" data-menu="annotate">
-          <button type="button" class="pro-menu-trigger pm-lav" id="menu-trigger-annotate" aria-haspopup="true" aria-expanded="false">
-            <span class="pm-dot pm-dot-lav"></span>
-            <span>Annotate</span>
-            <svg class="pm-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-          </button>
-          <div class="pro-dropdown-panel" id="menu-panel-annotate" role="menu">
-            <div class="pro-dd-section pm-sec-lav">
-              <div class="pro-dd-title">Markup &amp; Review</div>
-              <button type="button" class="pro-dd-item btn-icon" id="btn-highlight" data-tooltip="Text Highlight (Locked to text geometry — /Highlight + /QuadPoints)" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
-                  <span>Text Highlight</span>
-                </span>
-                <span class="pro-dd-badge pm-badge-amber">Locked</span>
-              </button>
-              <button type="button" class="pro-dd-item btn-icon" id="btn-area-highlight" data-tooltip="Area Highlight Box (For images or scanned areas — rotation locked at 0°)" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="rgba(250,204,21,0.45)" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"></rect></svg>
-                  <span>Area Highlight (Box / Scan)</span>
-                </span>
-                <span class="pro-dd-badge pm-badge-blue">Area</span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-annotate-comment" data-tooltip="Add Comment to Selected Text or Object" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
-                  <span>Add Comment</span>
-                </span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-annotate-underline" data-tooltip="Underline Text or Object" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <span class="pro-dd-glyph" style="text-decoration: underline;">U</span>
-                  <span>Underline Markup</span>
-                </span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-annotate-strike" data-tooltip="Cross-Out / Strikethrough Text or Object" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <span class="pro-dd-glyph" style="text-decoration: line-through;">S</span>
-                  <span>Strikethrough Markup</span>
-                </span>
-              </button>
-            </div>
-            <div class="pro-dd-section pm-sec-indigo">
-              <div class="pro-dd-title">Stamps, Callouts &amp; Compare</div>
-              <button type="button" class="pro-dd-item" id="btn-annotate-stamps" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 20h14"></path><path d="M7 16h10l-1-4H8l-1 4z"></path><path d="M10 12V7a2 2 0 1 1 4 0v5"></path></svg>
-                  <span>Business Stamps Gallery</span>
-                </span>
-                <span class="pro-dd-badge pm-badge-blue">Dynamic</span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-annotate-circular-stamp" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="5.5"></circle><line x1="7" y1="12" x2="17" y2="12"></line></svg>
-                  <span>Circular Seal Stamp</span>
-                </span>
-                <span class="pro-dd-badge pm-badge-teal">Round</span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-annotate-callout" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="10" y="3" width="11" height="10" rx="2"></rect><path d="M10 11L3 20"></path><polyline points="3 15 3 20 8 20"></polyline></svg>
-                  <span>Arrow Callout Box</span>
-                </span>
-                <span class="pro-dd-badge pm-badge-amber">Point</span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-annotate-compare" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="18" rx="1"></rect><rect x="13" y="3" width="8" height="18" rx="1"></rect></svg>
-                  <span>Compare Two PDFs...</span>
-                </span>
-                <span class="pro-dd-badge pm-badge-amber">Diff</span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-annotate-export-comments" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                  <span>Export Comments Summary</span>
-                </span>
-              </button>
-            </div>
-            <div class="pro-dd-section pm-sec-rose">
-              <div class="pro-dd-title">Permanent Redaction</div>
-              <button type="button" class="pro-dd-item pro-dd-redact btn-icon" id="btn-redact" data-tooltip="Blackout / Permanent Redact (Text, Image, or Region)" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
-                  <span>Permanent Redact</span>
-                </span>
-                <span class="pro-dd-badge pm-badge-rose">Irreversible</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        
-        <div class="pro-menu-anchor" data-menu="pages">
-          <button type="button" class="pro-menu-trigger pm-amb" id="menu-trigger-pages" aria-haspopup="true" aria-expanded="false">
-            <span class="pm-dot pm-dot-amb"></span>
-            <span>Pages</span>
-            <svg class="pm-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-          </button>
-          <div class="pro-dropdown-panel" id="menu-panel-pages" role="menu">
-            <div class="pro-dd-section pm-sec-amb">
-              <div class="pro-dd-title">Page Organization</div>
-              <button type="button" class="pro-dd-item tool-btn" id="tool-page-arrangement" data-tooltip="Page Arrangement Matrix (Grid View &amp; Reorder)" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
-                  <span>Arrange Pages Matrix</span>
-                </span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-pages-add-blank" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="12" y1="18" x2="12" y2="12"></line><line x1="9" y1="15" x2="15" y2="15"></line></svg>
-                  <span>Insert Blank Page</span>
-                </span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-pages-merge" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"></path><rect x="9" y="2" width="12" height="12" rx="2"></rect><line x1="15" y1="5" x2="15" y2="11"></line><line x1="12" y1="8" x2="18" y2="8"></line></svg>
-                  <span>Merge / Append PDF...</span>
-                </span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-pages-split-extract" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 3h5v5"></path><path d="M8 3H3v5"></path><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"></path><path d="m15 9 6-6"></path></svg>
-                  <span>Split / Extract Pages...</span>
-                </span>
-                <span class="pro-dd-badge">PDF/ZIP</span>
-              </button>
-            </div>
-            <div class="pro-dd-section pm-sec-sky">
-              <div class="pro-dd-title">Geometry &amp; Navigation</div>
-              <button type="button" class="pro-dd-item" id="btn-pages-crop" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6.13 1L6 16a2 2 0 0 0 2 2h15"></path><path d="M1 6.13L16 6a2 2 0 0 1 2 2v15"></path></svg>
-                  <span>Crop Pages &amp; Auto-Trim</span>
-                </span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-pages-deskew" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><rect x="8" y="10" width="8" height="10" rx="1"></rect></svg>
-                  <span>Auto-Deskew Crooked Scans</span>
-                </span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-pages-bookmarks" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"></path></svg>
-                  <span>Bookmarks / Table of Contents</span>
-                </span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-pages-bg-color" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path></svg>
-                  <span>Page Background Color...</span>
-                </span>
-                <span class="pro-dd-badge pm-badge-amber">Color</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        
-        <div class="pro-menu-anchor" data-menu="convert">
-          <button type="button" class="pro-menu-trigger pm-teal" id="menu-trigger-convert" aria-haspopup="true" aria-expanded="false">
-            <span class="pm-dot pm-dot-teal"></span>
-            <span>Convert</span>
-            <svg class="pm-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-          </button>
-          <div class="pro-dropdown-panel" id="menu-panel-convert" role="menu">
-            <div class="pro-dd-section pm-sec-teal">
-              <div class="pro-dd-title">Scanned PDF Intelligence (OCR)</div>
-              <button type="button" class="pro-dd-item" id="btn-convert-ocr" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><line x1="7" y1="12" x2="17" y2="12"></line></svg>
-                  <span>OCR — Make Searchable</span>
-                </span>
-                <span class="pro-dd-badge pm-badge-teal">Offline</span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-convert-extract-text" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
-                  <span>Extract All Text (.txt)</span>
-                </span>
-              </button>
-            </div>
-            <div class="pro-dd-section pm-sec-blue">
-              <div class="pro-dd-title">Export Formats</div>
-              <button type="button" class="pro-dd-item" id="btn-convert-docx" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
-                  <span>Export to Word (.docx)</span>
-                </span>
-                <span class="pro-dd-badge pm-badge-blue">DOCX</span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-convert-xlsx" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="3" y1="15" x2="21" y2="15"></line><line x1="9" y1="3" x2="9" y2="21"></line></svg>
-                  <span>Export Tables to Excel (.xlsx)</span>
-                </span>
-                <span class="pro-dd-badge pm-badge-teal">XLSX</span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-convert-images" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
-                  <span>Export Pages to PNG / JPG</span>
-                </span>
-                <span class="pro-dd-badge">300 DPI</span>
-              </button>
-            </div>
-            <div class="pro-dd-section pm-sec-mint">
-              <div class="pro-dd-title">Combine &amp; Batch</div>
-              <button type="button" class="pro-dd-item" id="btn-convert-images-to-pdf" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="12" y1="8" x2="12" y2="16"></line><line x1="8" y1="12" x2="16" y2="12"></line></svg>
-                  <span>Images to PDF...</span>
-                </span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-convert-batch-studio" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="15" height="14" rx="2"></rect><path d="M7 7V4a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-3"></path></svg>
-                  <span>Batch Multi-PDF Studio</span>
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        
-        <div class="pro-menu-anchor" data-menu="protect">
-          <button type="button" class="pro-menu-trigger pm-rose" id="menu-trigger-protect" aria-haspopup="true" aria-expanded="false">
-            <span class="pm-dot pm-dot-rose"></span>
-            <span>Protect</span>
-            <svg class="pm-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-          </button>
-          <div class="pro-dropdown-panel" id="menu-panel-protect" role="menu">
-            <div class="pro-dd-section pm-sec-rose">
-              <div class="pro-dd-title">Optimize, Flatten &amp; Privacy</div>
-              <button type="button" class="pro-dd-item" id="btn-open-compress" title="Compress PDF file size and optimize scans" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"></path><path d="M12 12v9"></path><path d="m8 17 4 4 4-4"></path></svg>
-                  <span>Compress PDF</span>
-                </span>
-                <span class="pro-dd-badge pm-badge-blue">Smart</span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-protect-security" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-                  <span>Password &amp; Permissions</span>
-                </span>
-                <span class="pro-dd-badge pm-badge-amber">AES-256</span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-protect-flatten-sanitize" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>
-                  <span>Flatten PDF &amp; Sanitize Privacy</span>
-                </span>
-                <span class="pro-dd-badge pm-badge-rose">Clean</span>
-              </button>
-              <button type="button" class="pro-dd-item" id="btn-audit-ledger" title="View Session Action History Ledger" role="menuitem">
-                <span class="pro-dd-item-left">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
-                  <span>Audit Ledger</span>
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        
-        <button type="button" class="pro-menu-trigger pm-enhance" id="btn-enhance-quality" title="Enhance PDF Quality (Errors, Font Smoothing, Image Enhancement &amp; Document Uniformity)">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path>
-          </svg>
-          <span>Enhance Quality</span>
-        </button>
       </div>
     </div>
 
-    <!-- center Cluster: Security Pill & Active Tool Indicator -->
-    <div class="header-center pro-header-center">
-      <button type="button" class="doc-security-btn" id="btn-doc-security" title="Document Security &amp; Password Protection" style="display: none;">
-        <span class="lock-icon" id="security-lock-icon">
-          <svg class="icon-unprotected" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-            <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
-          </svg>
-        </span>
-        <span id="doc-security-label">Unprotected</span>
-      </button>
-      <div class="active-tool-pill" id="active-tool-pill" style="display: none;" title="Currently active tool — click × to stop">
-        <span class="active-tool-pill-dot"></span>
-        <span id="active-tool-pill-label">Select</span>
-        <button type="button" class="active-tool-pill-close" id="btn-clear-active-tool" title="Stop active tool (Esc)">&times;</button>
-      </div>
-    </div>
-
-    <!-- right Cluster: User Profile, Find, View Modes, Undo/Redo, Zoom, Open, Save -->
-    <div class="header-actions pro-header-right">
-      <button type="button" class="pro-user-pill" id="btn-user-profile-badge" title="Click to set your display name for Comments, Stamps, and Signatures">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
-          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-          <circle cx="12" cy="7" r="4"></circle>
-        </svg>
-        <span id="user-profile-name-label">User</span>
-      </button>
-      <button type="button" class="btn btn-icon pro-icon-btn pro-find-trigger" id="btn-quick-find" title="Find &amp; Replace (Ctrl+F)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
-          <circle cx="11" cy="11" r="8"></circle>
-          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-        </svg>
-      </button>
-
-      <!-- view Reading Mode Dropdown -->
-      <div class="pro-menu-anchor" data-menu="view">
-        <button type="button" class="pro-menu-trigger pm-slate pro-view-trigger" id="menu-trigger-view" aria-haspopup="true" aria-expanded="false" title="Reading &amp; Page Layout Modes">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>
-          <span>View</span>
-          <svg class="pm-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
-        </button>
-        <div class="pro-dropdown-panel" id="menu-panel-view" role="menu">
-          <div class="pro-dd-section pm-sec-slate">
-            <div class="pro-dd-title">Page Layout &amp; Reading</div>
-            <button type="button" class="pro-dd-item active" id="btn-view-single" role="menuitem">
-              <span class="pro-dd-item-left">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="3" width="12" height="18" rx="2"></rect></svg>
-                <span>Single Page Scroll</span>
-              </span>
-            </button>
-            <button type="button" class="pro-dd-item" id="btn-view-two-page" role="menuitem">
-              <span class="pro-dd-item-left">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="9" height="16" rx="1"></rect><rect x="13" y="4" width="9" height="16" rx="1"></rect></svg>
-                <span>Two-Page Book Spread</span>
-              </span>
-            </button>
-            <button type="button" class="pro-dd-item" id="btn-view-comfort" role="menuitem">
-              <span class="pro-dd-item-left">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
-                <span>Eye-Comfort Dark Reading</span>
-              </span>
-              <span class="pro-dd-badge">Night</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div class="pro-quick-group">
-        <button type="button" class="btn btn-icon pro-icon-btn" id="btn-undo" title="Undo (Ctrl+Z)" disabled>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
-            <path d="M3 7v6h6"></path>
-            <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path>
-          </svg>
-        </button>
-        <button type="button" class="btn btn-icon pro-icon-btn" id="btn-redo" title="Redo (Ctrl+Y)" disabled>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
-            <path d="M21 7v6h-6"></path>
-            <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"></path>
-          </svg>
-        </button>
-      </div>
-
-      <div class="pro-zoom-group">
-        <button type="button" class="btn btn-icon pro-zoom-btn" id="btn-zoom-out" title="Zoom Out">&minus;</button>
-        <input type="text" id="zoom-input" class="zoom-input pro-zoom-input" value="100%" title="Enter zoom % (e.g. 112) or use +/-" />
-        <button type="button" class="btn btn-icon pro-zoom-btn" id="btn-zoom-in" title="Zoom In">+</button>
-      </div>
-
-      <input type="file" id="pdf-file-input" accept=".pdf" style="display: none;">
-      <label for="pdf-file-input" class="btn pro-btn-open" id="btn-open-file" style="cursor: pointer;" title="Open PDF File (Ctrl+O)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-        </svg>
-        <span>Open</span>
-      </label>
-
-      <button type="button" class="btn btn-primary pro-btn-save" id="btn-export-pdf" title="Save updated PDF document directly (Ctrl+S)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
-          <polyline points="17 21 17 13 7 13 7 21"></polyline>
-          <polyline points="7 3 7 8 15 8"></polyline>
-        </svg>
-        <span>Save</span>
-      </button>
+    <!-- Far Right: Hide Top Bar Anchor (Mirrors Brand Square for balanced centering) -->
+    <div class="opt2-right-anchor">
+      <button type="button" class="opt2-tbtn" id="btn-hide-top-bar" title="Hide Top Bar (Ctrl+Shift+H)">▲</button>
     </div>
   </header>
 
-  <!-- row 2: WinWord-Style Always-Visible Compact Formatting & Quick Actions Icon -->
-  <div class="winword-format-bar secondary-toolbar" id="winword-format-bar" role="toolbar" aria-label="Formatting &amp; Quick Tools">
-    <!-- quick Core Action Icons (Aligned Left for Immediate Access) -->
-    <div class="ww-group ww-quick-tools" aria-label="Quick Core Tools">
-      <button type="button" class="ww-pill-btn ww-pill-blue" id="btn-ww-select" data-tooltip="Select &amp; Move / Copy Region">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M5 3.2L19.2 12.1L12.7 13.7L15.8 19.6L13.3 20.9L10.2 15.0L5.6 18.8Z"></path></svg>
-        <span>Select</span>
-      </button>
-      <button type="button" class="ww-pill-btn" id="btn-ww-edit-text" data-tooltip="Edit Existing PDF Text">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path></svg>
-        <span>Edit Text</span>
-      </button>
-      <button type="button" class="ww-pill-btn ww-pill-amber" id="btn-ww-highlight" data-tooltip="Highlight Text or Object">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
-        <span>Highlight</span>
-      </button>
-      <button type="button" class="ww-pill-btn ww-pill-mint" id="btn-ww-sign" data-tooltip="Fill &amp; Sign / Signatures Stored">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M2 20h20"></path><path d="M5 17c1.5-5 4-11 6-11s1 8 3 8c1.5 0 2.5-3 4-3"></path></svg>
-        <span>Sign</span>
-      </button>
-      <button type="button" class="ww-pill-btn ww-pill-lav" id="btn-ww-stamps" data-tooltip="Business Stamps &amp; Callouts">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M5 20h14"></path><path d="M7 16h10l-1-4H8l-1 4z"></path><path d="M10 12V7a2 2 0 1 1 4 0v5"></path></svg>
-        <span>Stamp</span>
-      </button>
-    </div>
-
-    <div class="ww-sep"></div>
-
-    <!-- clipboard Group -->
-    <div class="ww-group" id="actions-option-group" aria-label="Clipboard">
-      <button type="button" class="ww-icon-btn" id="btn-edit-cut" data-tooltip="Cut (Ctrl+X)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><line x1="20" y1="4" x2="8.12" y2="15.88"></line><line x1="14.47" y1="14.48" x2="20" y2="20"></line><line x1="8.12" y1="8.12" x2="12" y2="12"></line></svg>
-      </button>
-      <button type="button" class="ww-icon-btn" id="btn-edit-copy" data-tooltip="Copy (Ctrl+C)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-      </button>
-      <button type="button" class="ww-icon-btn" id="btn-edit-paste" data-tooltip="Paste (Ctrl+V)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
-      </button>
-      <button type="button" class="ww-icon-btn ww-icon-danger btn-icon" id="btn-delete-selected" data-tooltip="Delete Selected Object (Del)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-      </button>
-    </div>
-
-    <div class="ww-sep"></div>
-
-    <!-- font Family & Size Group -->
-    <div class="ww-group option-group font-option-group" id="font-option-group" aria-label="Font">
-      <select id="tool-font-family" class="select-input ww-font-select" title="Font Family">
-        <optgroup label="Document Fonts" id="optgroup-document-fonts"></optgroup>
-        <optgroup label="Standard Sans-Serif">
-          <option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Helvetica</option>
-          <option value="Arial, sans-serif">Arial</option>
-          <option value="Calibri, sans-serif">Calibri</option>
-          <option value="'Segoe UI', sans-serif">Segoe UI</option>
-          <option value="Tahoma, sans-serif">Tahoma</option>
-          <option value="Verdana, sans-serif">Verdana</option>
-          <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
-          <option value="'Century Gothic', sans-serif">Century Gothic</option>
-        </optgroup>
-        <optgroup label="Standard Serif">
-          <option value="'Times New Roman', Times, serif">Times New Roman</option>
-          <option value="Georgia, serif">Georgia</option>
-          <option value="Garamond, serif">Garamond</option>
-          <option value="Cambria, serif">Cambria</option>
-          <option value="'Palatino Linotype', Palatino, serif">Palatino</option>
-          <option value="Baskerville, serif">Baskerville</option>
-        </optgroup>
-        <optgroup label="Modern Web Fonts">
-          <option value="Inter, sans-serif" selected>Inter (Default)</option>
-          <option value="Roboto, sans-serif">Roboto</option>
-          <option value="'Open Sans', sans-serif">Open Sans</option>
-          <option value="Lato, sans-serif">Lato</option>
-          <option value="Montserrat, sans-serif">Montserrat</option>
-          <option value="Merriweather, serif">Merriweather</option>
-          <option value="Oswald, sans-serif">Oswald</option>
-          <option value="'Playfair Display', serif">Playfair Display</option>
-          <option value="Raleway, sans-serif">Raleway</option>
-        </optgroup>
-        <optgroup label="Hindi / Devanagari (हिन्दी)">
-          <option value="'Noto Sans Devanagari', 'Nirmala UI', 'Lohit Devanagari', Mangal, sans-serif">Noto Sans Devanagari (हिन्दी)</option>
-          <option value="'Noto Serif Devanagari', 'Nirmala UI', 'Lohit Devanagari', Mangal, serif">Noto Serif Devanagari (हिन्दी Serif)</option>
-          <option value="'Nirmala UI', 'Noto Sans Devanagari', 'Lohit Devanagari', Mangal, sans-serif">Nirmala UI (Hindi)</option>
-          <option value="Mangal, 'Noto Sans Devanagari', 'Nirmala UI', 'Lohit Devanagari', sans-serif">Mangal (Hindi)</option>
-        </optgroup>
-        <optgroup label="Monospace / Code">
-          <option value="'Courier New', Courier, monospace">Courier New</option>
-          <option value="Consolas, monospace">Consolas</option>
-          <option value="'Roboto Mono', monospace">Roboto Mono</option>
-          <option value="'Fira Code', monospace">Fira Code</option>
-        </optgroup>
-      </select>
-      <input type="number" id="tool-font-size" class="select-input ww-size-input" value="18" min="4" max="200" step="1" title="Font Size (px)">
-      <button type="button" class="btn btn-icon ww-fmt-btn ww-font-step-btn" id="btn-font-size-up" data-tooltip="Increase Font Size by 1 (Ctrl+])"><span style="font-size:10px;font-weight:600;opacity:0.84;line-height:1;">a</span><span style="font-size:15px;font-weight:700;line-height:1;">a</span></button>
-      <button type="button" class="btn btn-icon ww-fmt-btn ww-font-step-btn" id="btn-font-size-down" data-tooltip="Decrease Font Size by 1 (Ctrl+[)"><span style="font-size:15px;font-weight:700;line-height:1;">a</span><span style="font-size:10px;font-weight:600;opacity:0.84;line-height:1;">a</span></button>
-    </div>
-
-    <div class="ww-sep"></div>
-
-    <!-- font Style Group (B, I, U, S) -->
-    <div class="ww-group" aria-label="Text Styles">
-      <button type="button" class="btn btn-icon ww-fmt-btn" id="btn-bold" data-tooltip="Bold (Ctrl+B)"><b>B</b></button>
-      <button type="button" class="btn btn-icon ww-fmt-btn" id="btn-italic" data-tooltip="Italic (Ctrl+I)"><i>I</i></button>
-      <button type="button" class="btn btn-icon ww-fmt-btn" id="btn-underline" data-tooltip="Underline (Text or Object)"><span style="text-decoration: underline; font-weight: 700;">U</span></button>
-      <button type="button" class="btn btn-icon ww-fmt-btn" id="btn-strikethrough" data-tooltip="Strikethrough / Cross-Out"><span style="text-decoration: line-through; font-weight: 700;">S</span></button>
-      <button type="button" class="btn btn-icon ww-fmt-btn" id="btn-format-painter" data-tooltip="Format Painter (Copy &amp; Apply Font Style — Double-click to lock)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M18.37 2.63 14 7l-1.59-1.59a2 2 0 0 0-2.82 0L8 7l9 9 1.59-1.59a2 2 0 0 0 0-2.82L17 10l4.37-4.37a2.12 2.12 0 1 0-3-3Z"></path>
-          <path d="M9 8c-2 3-4 3.5-7 4l8 10c2-1 6-5 6-7"></path>
-        </svg>
-      </button>
-    </div>
-
-    <div class="ww-sep"></div>
-
-    <!-- paragraph Alignment Group -->
-    <div class="ww-group" aria-label="Alignment">
-      <button type="button" class="btn btn-icon ww-fmt-btn" id="btn-align-left" data-tooltip="Align Left">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="21" y1="6" x2="3" y2="6"></line><line x1="15" y1="12" x2="3" y2="12"></line><line x1="17" y1="18" x2="3" y2="18"></line></svg>
-      </button>
-      <button type="button" class="btn btn-icon ww-fmt-btn" id="btn-align-center" data-tooltip="Align Center">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="6"></line><line x1="21" y1="12" x2="3" y2="12"></line><line x1="18" y1="18" x2="6" y2="18"></line></svg>
-      </button>
-      <button type="button" class="btn btn-icon ww-fmt-btn" id="btn-align-right" data-tooltip="Align Right">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="21" y1="6" x2="3" y2="6"></line><line x1="21" y1="12" x2="9" y2="12"></line><line x1="21" y1="18" x2="7" y2="18"></line></svg>
-      </button>
-      <button type="button" class="btn btn-icon ww-fmt-btn" id="btn-indent-left" data-tooltip="Move / Indent Text Left (Shift+Tab)">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="7 8 3 12 7 16"></polyline><line x1="21" y1="6" x2="11" y2="6"></line><line x1="21" y1="12" x2="11" y2="12"></line><line x1="21" y1="18" x2="11" y2="18"></line></svg>
-      </button>
-      <button type="button" class="btn btn-icon ww-fmt-btn" id="btn-indent-right" data-tooltip="Move / Indent Text Right (Tab)">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 8 7 12 3 16"></polyline><line x1="21" y1="6" x2="11" y2="6"></line><line x1="21" y1="12" x2="11" y2="12"></line><line x1="21" y1="18" x2="11" y2="18"></line></svg>
-      </button>
-      <select id="bullet-library-select" class="select-input ww-bullet-select" title="Bullet Library (Apply bullets to text / table cells)">
-        <option value="">Bullets</option>
-        <option value="none">None</option>
-        <option value="•">• Dots</option>
-        <option value="○">○ Circle</option>
-        <option value="■">■ Solid Square</option>
-        <option value="★">★ Stars</option>
-        <option value="➤">➤ Arrow Tip</option>
-        <option value="✓">✓ Check Mark</option>
-      </select>
-      <button type="button" class="btn btn-icon ww-fmt-btn" id="btn-insert-emoji" data-tooltip="Insert Emoji (Resizable PDF-compatible Emojis)">😀</button>
-    </div>
-
-    <div class="ww-sep"></div>
-
-    <!-- word-Style Line & Paragraph Flow Group -->
-    <div class="ww-group" aria-label="Line &amp; Paragraph Flow">
-      <button type="button" class="btn btn-icon ww-fmt-btn" id="btn-flow-push-down" data-tooltip="Push Line / Content Down — Insert Space (Shift+Enter)">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="5" x2="20" y2="5"></line><line x1="12" y1="9" x2="12" y2="20"></line><polyline points="8 16 12 20 16 16"></polyline></svg>
-      </button>
-      <button type="button" class="btn btn-icon ww-fmt-btn" id="btn-flow-close-gap" data-tooltip="Pull Up / Close Vacant Space &amp; Align With Heading">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="19" x2="20" y2="19"></line><line x1="12" y1="15" x2="12" y2="4"></line><polyline points="8 8 12 4 16 8"></polyline></svg>
-      </button>
-      <button type="button" class="btn btn-icon ww-fmt-btn" id="btn-flow-delete-line" data-tooltip="Delete Selected Line &amp; Pull Content Up">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="15" y2="6"></line><line x1="3" y1="12" x2="11" y2="12"></line><line x1="3" y1="18" x2="15" y2="18"></line><line x1="16" y1="9" x2="21" y2="15"></line><line x1="21" y1="9" x2="16" y2="15"></line></svg>
-      </button>
-      <button type="button" class="btn btn-icon ww-fmt-btn" id="btn-flow-keep-heading" data-tooltip="Fix Floating Headings (Keep Heading With Section)">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16"></path><path d="M4 9h10"></path><rect x="4" y="13" width="16" height="7" rx="1.5"></rect></svg>
-      </button>
-    </div>
-
-    <div class="ww-sep"></div>
-
-    <!-- color Picker & Quick Swatches Group -->
-    <div class="ww-group option-group color-option-group" id="color-option-group" aria-label="Color">
-      <input type="color" id="tool-color" class="color-picker ww-color-picker" value="#000000" data-tooltip="Text / Stroke / Highlight Color">
-      <div class="color-swatches ww-swatches" id="color-swatches">
-        <button type="button" class="color-swatch active" data-color="#000000" style="background-color: #000000;" data-tooltip="Black"></button>
-        <button type="button" class="color-swatch" data-color="#ef4444" style="background-color: #ef4444;" data-tooltip="Red"></button>
-        <button type="button" class="color-swatch" data-color="#2563eb" style="background-color: #2563eb;" data-tooltip="Blue"></button>
-        <button type="button" class="color-swatch" data-color="#10b981" style="background-color: #10b981;" data-tooltip="Green"></button>
-        <button type="button" class="color-swatch" data-color="#facc15" style="background-color: #facc15;" data-tooltip="Yellow"></button>
-        <button type="button" class="color-swatch" data-color="#f97316" style="background-color: #f97316;" data-tooltip="Orange"></button>
-        <button type="button" class="color-swatch" data-color="#8b5cf6" style="background-color: #8b5cf6;" data-tooltip="Purple"></button>
-      </div>
-    </div>
-
-    <div class="ww-sep"></div>
-
-    <!-- stroke / Line Width Group -->
-    <div class="ww-group option-group width-option-group" id="width-option-group" aria-label="Line Width">
-      <svg class="ww-width-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" title="Line / Border Width"><line x1="3" y1="6" x2="21" y2="6" stroke-width="1.5"></line><line x1="3" y1="12" x2="21" y2="12" stroke-width="2.5"></line><line x1="3" y1="18" x2="21" y2="18" stroke-width="4"></line></svg>
-      <select id="tool-stroke-width" class="select-input ww-width-select" title="Line / Stroke Width">
-        <option value="1">1px</option>
-        <option value="2">2px</option>
-        <option value="3" selected>3px</option>
-        <option value="4">4px</option>
-        <option value="6">6px</option>
-        <option value="8">8px</option>
-        <option value="12">12px</option>
-        <option value="20">20px</option>
-      </select>
-    </div>
-  </div>
-
-  <!-- app Body Layout -->
-  <div class="app-body" id="main-container">
-    <!-- left Sidebar: Pages (Default), Bookmarks (TOC) & Signature Vault -->
-    <aside class="sidebar" id="app-sidebar">
-      <div class="sidebar-tabs" role="tablist" aria-label="Sidebar Panels">
-        <button type="button" class="sidebar-tab-btn active" id="sidebar-tab-pages" data-sidebar-tab="pages" role="tab" aria-selected="true">Pages</button>
-        <button type="button" class="sidebar-tab-btn" id="sidebar-tab-bookmarks" data-sidebar-tab="bookmarks" role="tab" aria-selected="false">
-          Bookmarks <span class="sidebar-tab-badge" id="sidebar-bookmarks-count" style="display:none;">0</span>
+  <!-- App Body Layout: Left Vertical Tool Rail (80px) + Adjacent Slide-Out Drawer + Center PDF -->
+  <div class="app-body opt2-app-body" id="main-container">
+    <!-- Left Vertical Tool Rail (Exact 80px width aligned to pdfEditor Brand Square) -->
+    <aside class="opt2-left-rail" id="opt2-left-rail" aria-label="Primary Tool Rail">
+      <div class="opt2-rail-items" role="tablist" aria-label="Workspace Panels">
+        <button type="button" class="opt2-rail-btn sidebar-tab-btn active" id="sidebar-tab-pages" data-sidebar-tab="pages" role="tab" aria-selected="true" title="Organize Pages &amp; Thumbnails">
+          <span class="opt2-rail-ic">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+          </span>
+          <span>Organize</span>
         </button>
-        <button type="button" class="sidebar-tab-btn" id="sidebar-tab-signatures" data-sidebar-tab="signatures" role="tab" aria-selected="false">Sign</button>
+
+        <button type="button" class="opt2-rail-btn sidebar-tab-btn" id="sidebar-tab-bookmarks" data-sidebar-tab="bookmarks" role="tab" aria-selected="false" title="Bookmarks / Table of Contents">
+          <span class="opt2-rail-ic">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"></path></svg>
+          </span>
+          <span>Bookmarks <span class="sidebar-tab-badge" id="sidebar-bookmarks-count" style="display:none;">0</span></span>
+        </button>
+
+        <button type="button" class="opt2-rail-btn sidebar-tab-btn" id="sidebar-tab-signatures" data-sidebar-tab="signatures" role="tab" aria-selected="false" title="Fill &amp; Sign, Signatures &amp; Stamps">
+          <span class="opt2-rail-ic">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M2 20h20"></path><path d="M5 17c1.5-5 4-11 6-11s1 8 3 8c1.5 0 2.5-3 4-3 1 0 1.5 1.5 2 3"></path></svg>
+          </span>
+          <span>Sign</span>
+        </button>
+
+        <button type="button" class="opt2-rail-btn sidebar-tab-btn" id="sidebar-tab-convert" data-sidebar-tab="convert" role="tab" aria-selected="false" title="Convert, OCR &amp; Export (Word, Excel, Images)">
+          <span class="opt2-rail-ic">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>
+          </span>
+          <span>Convert</span>
+        </button>
+
+        <button type="button" class="opt2-rail-btn sidebar-tab-btn" id="sidebar-tab-protect" data-sidebar-tab="protect" role="tab" aria-selected="false" title="Protect, Compress, Password &amp; Audit">
+          <span class="opt2-rail-ic">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+          </span>
+          <span>Protect</span>
+        </button>
+
+        <button type="button" class="opt2-rail-btn opt2-rail-enhance pm-enhance" id="btn-enhance-quality" title="Enhance PDF Quality (Errors, Font Smoothing, Image Enhancement &amp; Document Uniformity)">
+          <span class="opt2-rail-ic">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path></svg>
+          </span>
+          <span>Enhance<br>Quality</span>
+        </button>
       </div>
 
-      <!-- pane 1: Page Management (Existing Default View - Unchanged IDs) -->
+      <!-- Permanently Pinned Hide Footer (Never drops off short screens!) -->
+      <div class="opt2-rail-footer">
+        <button type="button" class="opt2-rail-btn opt2-rail-hide-btn" id="btn-hide-left-rail" title="Hide Left Side Bar">
+          <span>◀</span>
+          <span>Hide</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Adjacent Collapsible Sidebar Drawer (Pages, Bookmarks, Sign, Convert, Protect) -->
+    <aside class="sidebar opt2-drawer" id="app-sidebar">
+      <!-- Mobile-Only Drawer Tool Switcher (replaces hidden desktop Left Rail on phones <= 767px) -->
+      <div class="mobile-drawer-topbar" id="mobile-drawer-topbar">
+        <div class="mobile-drawer-brand">
+          <span>Tools &amp; Panels</span>
+          <button type="button" class="mobile-drawer-close-btn" id="btn-mobile-drawer-close" aria-label="Close Menu">&times;</button>
+        </div>
+        <div class="mobile-drawer-tabs" role="tablist" aria-label="Mobile Tool Panels">
+          <button type="button" class="mobile-drawer-tab-btn active" data-mobile-tab="pages">Organize</button>
+          <button type="button" class="mobile-drawer-tab-btn" data-mobile-tab="bookmarks">Bookmarks</button>
+          <button type="button" class="mobile-drawer-tab-btn" data-mobile-tab="signatures">Sign</button>
+          <button type="button" class="mobile-drawer-tab-btn" data-mobile-tab="convert">Convert</button>
+          <button type="button" class="mobile-drawer-tab-btn" data-mobile-tab="protect">Protect</button>
+          <button type="button" class="mobile-drawer-tab-btn mobile-drawer-tab-enhance" data-mobile-action="enhance">✨ Enhance</button>
+        </div>
+      </div>
+
+      <!-- Pane 1: Page Management (Vertical Thumbnails + +Page / +PDF) -->
       <div class="sidebar-pane active" id="sidebar-pane-pages">
         <div class="sidebar-header">
           <span class="page-mgmt-title">Page Management</span>
@@ -992,21 +994,19 @@
             <button class="btn btn-icon" id="btn-add-blank-page" title="Add Blank Page">+ Page</button>
             <input type="file" id="merge-pdf-input" accept=".pdf" style="display: none;">
             <button type="button" class="btn btn-icon" id="btn-merge-pdf" title="Insert PDF Pages">+ PDF</button>
+            <button type="button" class="opt2-drawer-close" data-close-drawer title="Collapse Panel">&times;</button>
           </div>
         </div>
-
-        <!-- thumbnails Container -->
-        <div class="thumbnails-container" id="thumbnails-container">
-          <!-- thumbnails populated dynamically -->
-        </div>
+        <div class="thumbnails-container" id="thumbnails-container"></div>
       </div>
 
-      <!-- pane 2: Bookmarks / Table of Contents Editor -->
+      <!-- Pane 2: Bookmarks / Table of Contents Editor -->
       <div class="sidebar-pane" id="sidebar-pane-bookmarks">
         <div class="sidebar-header">
           <span class="page-mgmt-title">Bookmarks (TOC)</span>
           <div class="sidebar-actions">
             <button type="button" class="btn btn-icon cf-btn-save-toc" id="btn-bookmark-save-pdf" title="Write Bookmarks into PDF">Save TOC</button>
+            <button type="button" class="opt2-drawer-close" data-close-drawer title="Collapse Panel">&times;</button>
           </div>
         </div>
         <div class="cf-bm-add-row">
@@ -1018,12 +1018,13 @@
         </div>
       </div>
 
-      <!-- pane 3: Fill & Sign Quick Vault -->
+      <!-- Pane 3: Fill & Sign Quick Vault + Stamps -->
       <div class="sidebar-pane" id="sidebar-pane-signatures">
         <div class="sidebar-header">
-          <span class="page-mgmt-title">Signatures Stored</span>
+          <span class="page-mgmt-title">Sign &amp; Stamps</span>
           <div class="sidebar-actions">
             <button type="button" class="btn btn-icon" id="btn-sidebar-new-sig" title="Create Signature">+ New</button>
+            <button type="button" class="opt2-drawer-close" data-close-drawer title="Collapse Panel">&times;</button>
           </div>
         </div>
         <div class="sidebar-pane-body">
@@ -1036,16 +1037,94 @@
               <button type="button" class="cf-quick-mark-btn" data-quick-mark="DATE" title="Place Today's Date">Date</button>
             </div>
           </div>
+          <div class="opt2-drawer-quick-links">
+            <button type="button" class="opt2-drawer-action-item" data-proxy-click="btn-annotate-stamps">🏷️ Business Stamps Gallery</button>
+            <button type="button" class="opt2-drawer-action-item" data-proxy-click="btn-annotate-circular-stamp">⭕ Circular Seal Stamp</button>
+          </div>
           <div id="sidebar-signature-vault-list" class="cf-sig-list">
             <div class="cf-sidebar-empty">No saved signatures yet. Click "+ New" to draw, type, or upload one.</div>
           </div>
         </div>
       </div>
+
+      <!-- Pane 4: Convert & OCR (All original Convert IDs preserved!) -->
+      <div class="sidebar-pane" id="sidebar-pane-convert">
+        <div class="sidebar-header">
+          <span class="page-mgmt-title">Convert &amp; OCR</span>
+          <div class="sidebar-actions">
+            <button type="button" class="opt2-drawer-close" data-close-drawer title="Collapse Panel">&times;</button>
+          </div>
+        </div>
+        <div class="sidebar-pane-body opt2-pane-stack">
+          <div class="opt2-pane-group-title">Scanned PDF Intelligence</div>
+          <button type="button" class="opt2-drawer-action-item" id="btn-convert-ocr">
+            <span>OCR — Make Searchable</span>
+            <span class="pro-dd-badge pm-badge-teal">Offline</span>
+          </button>
+          <button type="button" class="opt2-drawer-action-item" id="btn-convert-extract-text">
+            <span>Extract All Text (.txt)</span>
+          </button>
+
+          <div class="opt2-pane-group-title">Export Formats</div>
+          <button type="button" class="opt2-drawer-action-item" id="btn-convert-docx">
+            <span>Export to Word (.docx)</span>
+            <span class="pro-dd-badge pm-badge-blue">DOCX</span>
+          </button>
+          <button type="button" class="opt2-drawer-action-item" id="btn-convert-xlsx">
+            <span>Export Tables to Excel (.xlsx)</span>
+            <span class="pro-dd-badge pm-badge-teal">XLSX</span>
+          </button>
+          <button type="button" class="opt2-drawer-action-item" id="btn-convert-images">
+            <span>Export Pages to PNG / JPG</span>
+            <span class="pro-dd-badge">300 DPI</span>
+          </button>
+
+          <div class="opt2-pane-group-title">Combine &amp; Batch</div>
+          <button type="button" class="opt2-drawer-action-item" id="btn-convert-images-to-pdf">
+            <span>Images to PDF...</span>
+          </button>
+          <button type="button" class="opt2-drawer-action-item" id="btn-convert-batch-studio">
+            <span>Batch Multi-PDF Studio</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Pane 5: Protect & Optimize (All original Protect IDs preserved!) -->
+      <div class="sidebar-pane" id="sidebar-pane-protect">
+        <div class="sidebar-header">
+          <span class="page-mgmt-title">Protect Document</span>
+          <div class="sidebar-actions">
+            <button type="button" class="opt2-drawer-close" data-close-drawer title="Collapse Panel">&times;</button>
+          </div>
+        </div>
+        <div class="sidebar-pane-body opt2-pane-stack">
+          <div class="opt2-pane-group-title">Optimize, Security &amp; Privacy</div>
+          <button type="button" class="opt2-drawer-action-item" id="btn-open-compress" title="Compress PDF file size and optimize scans">
+            <span>Compress PDF</span>
+            <span class="pro-dd-badge pm-badge-blue">Smart</span>
+          </button>
+          <button type="button" class="opt2-drawer-action-item" id="btn-protect-security">
+            <span>Password &amp; Permissions</span>
+            <span class="pro-dd-badge pm-badge-amber">AES-256</span>
+          </button>
+          <button type="button" class="opt2-drawer-action-item" id="btn-protect-flatten-sanitize">
+            <span>Flatten PDF &amp; Sanitize Privacy</span>
+            <span class="pro-dd-badge pm-badge-rose">Clean</span>
+          </button>
+          <button type="button" class="opt2-drawer-action-item" data-proxy-click="btn-redact">
+            <span>Permanent Redact</span>
+            <span class="pro-dd-badge pm-badge-rose">Blackout</span>
+          </button>
+          <button type="button" class="opt2-drawer-action-item" id="btn-audit-ledger" title="View Session Action History Ledger">
+            <span>Audit Ledger</span>
+          </button>
+        </div>
+      </div>
     </aside>
 
-    <!-- center Main Viewport -->
+    <!-- Center Main Viewport -->
     <main class="viewport" id="viewport">
-      <!-- context-Aware Dynamic Feature Bar -->
+      <!-- Context-Aware Dynamic Feature Bar (Pops up ONLY for active/detected commercial workflows -->
       <div class="contextual-feature-bar" id="contextual-feature-bar" style="display: none;" role="region" aria-label="Contextual Tool Bar">
         <span class="cfb-badge" id="cfb-badge">OCR</span>
         <span class="cfb-message" id="cfb-message">Scanned pages detected.</span>
@@ -1053,7 +1132,7 @@
         <button type="button" class="cfb-close" id="cfb-close" title="Dismiss contextual bar (also available in main menu)">&times;</button>
       </div>
 
-      <!-- floating Document Find & Replace Bar (Ctrl+F) -->
+      <!-- Floating Document Find & Replace Bar (Ctrl+F) -->
       <div class="find-replace-bar" id="find-replace-bar" style="display: none;" role="search" aria-label="Find and Replace">
         <div class="fr-row">
           <input type="text" id="fr-find-input" class="fr-input" placeholder="Find in document..." autocomplete="off">
@@ -1069,7 +1148,7 @@
           <button type="button" class="fr-action-btn fr-action-primary" id="fr-replace-all-btn">Replace All</button>
         </div>
       </div>
-      <!-- empty State before opening PDF -->
+      <!-- Empty State before opening PDF -->
       <div class="empty-state" id="empty-state">
         <div class="empty-icon">
           <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1087,7 +1166,7 @@
     </main>
   </div>
 
-  <!-- floating Text Selection Quick Toolbar (Shows automatically on text highlight) -->
+  <!-- Floating Text Selection Quick Toolbar (Shows automatically on text highlight) -->
   <div class="text-selection-toolbar" id="text-selection-toolbar" style="display: none;">
     <span class="toolbar-drag-handle" id="text-toolbar-drag-handle" title="Click and drag to move toolbar" style="cursor: grab; padding: 2px 6px; font-size: 0.95rem; user-select: none; opacity: 0.8; display: inline-flex; align-items: center; color: #94a3b8; margin-right: 2px;">⋮⋮</span>
     <button id="btn-quick-bold" title="Make Selected Text Bold" style="font-weight: bold; min-width: 28px;">B</button>
@@ -1109,7 +1188,7 @@
       </svg>
       Comment
     </button>
-    <!-- quick Color Selector inside Text Selection Popup -->
+    <!-- Quick Color Selector inside Text Selection Popup -->
     <div class="quick-color-selector" id="quick-color-selector">
       <span class="swatch-mini active" data-color="#000000" style="background-color: #000000;" title="Black"></span>
       <span class="swatch-mini" data-color="#ef4444" style="background-color: #ef4444;" title="Red"></span>
@@ -1123,7 +1202,7 @@
     </div>
   </div>
 
-  <!-- format Painter Active Status Pill -->
+  <!-- Format Painter Active Status Pill -->
   <div class="format-painter-banner" id="format-painter-banner" style="display: none;" role="status">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
       <path d="M18.37 2.63 14 7l-1.59-1.59a2 2 0 0 0-2.82 0L8 7l9 9 1.59-1.59a2 2 0 0 0 0-2.82L17 10l4.37-4.37a2.12 2.12 0 1 0-3-3Z"></path>
@@ -1135,7 +1214,17 @@
     <button type="button" class="fp-close-btn" id="btn-fp-cancel" title="Exit Format Painter (Esc)">&times;</button>
   </div>
 
-  <!-- floating Object Transform Toolbar (Appears when any object/image is selected) -->
+  <!-- Interactive Shape Draw Mode Banner -->
+  <div class="shape-draw-banner" id="shape-draw-banner" style="display: none;" role="status">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+      <polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"></polygon>
+    </svg>
+    <span class="sd-summary" id="shape-draw-banner-label">Draw Shape: Rectangle</span>
+    <span class="sd-hint">Drag on page to draw &bull; Hold Shift for equal ratio &bull; Click for default size (Esc to cancel)</span>
+    <button type="button" class="fp-close-btn" id="btn-shape-draw-cancel" title="Cancel Shape Drawing (Esc)">&times;</button>
+  </div>
+
+  <!-- Floating Object Transform Toolbar (Appears when any object/image is selected) -->
   <div class="text-selection-toolbar object-actions-toolbar" id="object-actions-toolbar" style="display: none;">
     <span class="toolbar-drag-handle" id="object-toolbar-drag-handle" title="Click and drag to move toolbar" style="cursor: grab; padding: 2px 5px; font-size: 0.95rem; user-select: none; opacity: 0.8; display: inline-flex; align-items: center; color: #94a3b8; margin-right: 2px;">⋮⋮</span>
     <span class="obj-toolbar-label" style="font-size:0.72rem; font-weight:600; opacity:0.75; margin-right:2px;">Object:</span>
@@ -1236,11 +1325,11 @@
     </button>
   </div>
 
-  <!-- custom Right-Click Context Menu (Light Theme) -->
+  <!-- Custom Right-Click Context Menu (Light Theme) -->
   <div class="context-menu-light" id="context-menu">
     <div class="context-header-title" id="ctx-header-title">Text & Selection Actions</div>
     
-    <!-- active Chosen Color Indicator -->
+    <!-- Active Chosen Color Indicator -->
     <div style="display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; font-size: 0.75rem; color: #64748b; font-weight: 600; background: #f8fafc; border-radius: 6px; margin: 4px 6px;">
       <span>Active Color:</span>
       <span id="ctx-active-color-badge" style="width: 16px; height: 16px; border-radius: 50%; background-color: #000000; border: 1.5px solid #cbd5e1; display: inline-block;"></span>
@@ -1316,7 +1405,7 @@
     </div>
   </div>
 
-  <!-- watermark Modal -->
+  <!-- Watermark Modal -->
   <div class="modal-overlay" id="modal-watermark">
     <div class="modal-card modal-watermark-card" style="max-width: 540px;">
       <div class="modal-header">
@@ -1331,7 +1420,7 @@
         <button class="thumb-btn" id="btn-close-watermark-modal">&times;</button>
       </div>
       <div class="modal-body" style="padding: 18px 24px; max-height: calc(88vh - 120px); overflow-y: auto;">
-        <!-- page Targeting Section -->
+        <!-- Page Targeting Section -->
         <div class="form-group" style="margin-bottom: 16px;">
           <label style="font-weight: 600; color: #1e293b; margin-bottom: 8px; display: block;">Page Target</label>
           <div class="watermark-page-targets" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px;">
@@ -1363,7 +1452,7 @@
           </div>
         </div>
 
-        <!-- watermark Text & Presets -->
+        <!-- Watermark Text & Presets -->
         <div class="form-group" style="margin-bottom: 16px;">
           <label style="font-weight: 600; color: #1e293b; margin-bottom: 6px; display: block;">Watermark Text</label>
           <input type="text" id="watermark-text-input" class="form-control" value="CONFIDENTIAL" style="font-weight: 600; letter-spacing: 0.5px;">
@@ -1377,7 +1466,7 @@
           </div>
         </div>
 
-        <!-- layout & Styling Grid -->
+        <!-- Layout & Styling Grid -->
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
           <div class="form-group">
             <label style="font-weight: 600; color: #1e293b; margin-bottom: 6px; display: block;">Color</label>
@@ -1421,7 +1510,7 @@
         </div>
       </div>
       <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center; padding: 14px 24px; border-top: 1px solid #e2e8f0; background: #f8fafc;">
-        <!-- left Side: Remove Watermark Options -->
+        <!-- Left Side: Remove Watermark Options -->
         <div class="watermark-remove-dropdown" style="position: relative;">
           <button class="btn btn-outline-danger" id="btn-remove-watermark-menu" type="button" style="display: inline-flex; align-items: center; gap: 6px; color: #dc2626; border-color: #fca5a5; background: #fff; font-size: 0.84rem; padding: 7px 12px;">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1441,7 +1530,7 @@
           </div>
         </div>
 
-        <!-- right Side: Cancel & Apply -->
+        <!-- Right Side: Cancel & Apply -->
         <div style="display: flex; gap: 10px;">
           <button class="btn" id="btn-cancel-watermark" style="padding: 8px 16px;">Cancel</button>
           <button class="btn btn-primary" id="btn-apply-watermark" style="display: inline-flex; align-items: center; gap: 6px; padding: 8px 18px; font-weight: 600;">
@@ -1477,7 +1566,7 @@
                 <span class="compress-group-badge" id="compress-group-1-badge">Active</span>
               </div>
 
-              <!-- lever 1: Quality Slider -->
+              <!-- Lever 1: Quality Slider -->
               <div class="form-group" id="group-compress-quality">
                 <label style="display: flex; justify-content: space-between; align-items: center;">
                   <span>1. Compression Quality:</span>
@@ -1486,7 +1575,7 @@
                 <input type="range" id="compress-quality-slider" min="10" max="90" value="40" class="range-slider">
               </div>
 
-              <!-- lever 2: Color Mode Selector -->
+              <!-- Lever 2: Color Mode Selector -->
               <div class="form-group" id="group-compress-colormode">
                 <label style="display: flex; justify-content: space-between; align-items: center;">
                   <span>2. Color Mode:</span>
@@ -1499,7 +1588,7 @@
                 </div>
               </div>
 
-              <!-- lever 3: Resolution Scaling (DPI) -->
+              <!-- Lever 3: Resolution Scaling (DPI) -->
               <div class="form-group" id="group-compress-scale">
                 <label style="display: flex; justify-content: space-between; align-items: center;">
                   <span>3. Resolution Scale (DPI):</span>
@@ -1508,7 +1597,7 @@
                 <input type="range" id="compress-scale-slider" min="50" max="100" step="5" value="100" class="range-slider">
               </div>
 
-              <!-- lever 4: Scan Background Whitening -->
+              <!-- Lever 4: Scan Background Whitening -->
               <div class="form-group" id="group-compress-bg">
                 <label style="display: flex; justify-content: space-between; align-items: center;">
                   <span>4. Scan Background Whitening:</span>
@@ -1517,7 +1606,7 @@
                 <input type="range" id="compress-bg-slider" min="1.0" max="1.7" step="0.05" value="1.0" class="range-slider">
               </div>
 
-              <!-- lever 5: Edge Sharpening -->
+              <!-- Lever 5: Edge Sharpening -->
               <div class="form-group" id="group-compress-sharpen" style="margin-bottom: 0;">
                 <label style="display: flex; justify-content: space-between; align-items: center;">
                   <span>5. Edge Sharpening:</span>
@@ -1555,7 +1644,7 @@
 
           <!-- RIGHT COLUMN: SIDEBAR ESTIMATION & TRAFFIC LIGHT ZONES -->
           <div class="compress-col-sidebar">
-            <!-- projected Size Card -->
+            <!-- Projected Size Card -->
             <div class="projected-card">
               <div style="font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">Live Estimated Size</div>
               <div style="display: flex; align-items: baseline; justify-content: space-between;">
@@ -1569,13 +1658,13 @@
               <div id="compress-floor-hint" style="font-size: 11px; color: #64748b; margin-top: 5px;"></div>
             </div>
 
-            <!-- traffic Light Zone Indicator -->
+            <!-- Traffic Light Zone Indicator -->
             <div id="compress-zone-card" class="zone-card zone-green">
               <div class="zone-pill" id="compress-zone-pill">🟢 Sweet Spot (Safe)</div>
               <p class="zone-desc" id="compress-zone-desc">Text remains sharp, background cleaned, target easily met.</p>
             </div>
 
-            <!-- actual Optimization Result (Shows after run) -->
+            <!-- Actual Optimization Result (Shows after run) -->
             <div class="preview-card" id="compress-preview-card" style="display: none; margin-top: 12px;">
               <div>
                 <div style="font-size: 11px; color: #64748b; font-weight: 700; text-transform: uppercase;">Actual Result</div>
@@ -1588,7 +1677,7 @@
               </div>
             </div>
 
-            <!-- live PDF Page Preview Canvas Container -->
+            <!-- Live PDF Page Preview Canvas Container -->
             <div id="compress-pdf-preview-container" style="display: none; flex-direction: column; align-items: center; gap: 8px; max-height: 200px; overflow-y: auto; background: #f1f5f9; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color); margin-top: 12px;">
               <div style="font-size: 10.5px; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.5px;">Visual Preview</div>
               <canvas id="compress-preview-canvas" style="background: #ffffff; box-shadow: 0 3px 8px rgba(0,0,0,0.1); border-radius: 4px; max-width: 100%;"></canvas>
@@ -1614,7 +1703,7 @@
     </div>
   </div>
 
-  <!-- close Document Confirmation Modal -->
+  <!-- Close Document Confirmation Modal -->
   <div class="modal-overlay" id="modal-close-document">
     <div class="modal-card">
       <div class="modal-header">
@@ -1637,7 +1726,7 @@
     </div>
   </div>
 
-  <!-- reject / drop Changes Confirmation Modal -->
+  <!-- Reject / Discard Changes Confirmation Modal -->
   <div class="modal-overlay" id="modal-confirm-discard">
     <div class="modal-card">
       <div class="modal-header">
@@ -1656,7 +1745,7 @@
     </div>
   </div>
 
-  <!-- font Fallback Confirmation Modal -->
+  <!-- Font Fallback Confirmation Modal -->
   <div class="modal-overlay" id="modal-font-fallback" style="z-index: 100005; display: none;">
     <div class="modal-card" style="max-width: 480px;">
       <div class="modal-header">
@@ -1675,7 +1764,7 @@
     </div>
   </div>
 
-  <!-- table Config & Properties Modal -->
+  <!-- Table Config & Properties Modal -->
   <div class="modal-overlay" id="modal-table-config">
     <div class="modal-card">
       <div class="modal-header">
@@ -1771,7 +1860,7 @@
     </div>
   </div>
 
-  <!-- add Page Borders Modal (Multi-Page Vector Border Geometry Engine) -->
+  <!-- Add Page Borders Modal (Multi-Page Vector Border Geometry Engine) -->
   <div class="modal-overlay" id="modal-page-borders" style="display: none; z-index: 99995;">
     <div class="modal-card" style="max-width: 480px; width: 100%;">
       <div class="modal-header">
@@ -1822,7 +1911,7 @@
     </div>
   </div>
 
-  <!-- page Arrangement Matrix Modal -->
+  <!-- Page Arrangement Matrix Modal (High-Performance Virtualized Page Arrangement Grid Engine) -->
   <div class="modal-overlay page-matrix-modal-overlay" id="modal-page-arrangement" style="display: none; z-index: 99998; padding: 0;">
     <div class="page-matrix-workspace" style="width: 100vw; height: 100vh; display: flex; flex-direction: column; background: #f8fafc; color: #0f172a;">
       <div class="page-matrix-header" style="display: flex; align-items: center; justify-content: space-between; padding: 14px 24px; background: #ffffff; border-bottom: 1px solid #e2e8f0;">
@@ -1852,7 +1941,7 @@
     </div>
   </div>
 
-  <!-- inactivity Warning Modal -->
+  <!-- Inactivity Warning Modal -->
   <div class="modal-overlay" id="modal-inactivity-warning" style="z-index: 100000;">
     <div class="modal-card" style="max-width: 480px; text-align: center; padding: 30px 24px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.3);">
       <div style="width: 58px; height: 58px; background: #fef3c7; color: #d97706; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
@@ -1875,7 +1964,7 @@
     </div>
   </div>
 
-  <!-- document Properties Inspector Modal -->
+  <!-- Document Properties Inspector Modal -->
   <div class="modal-overlay" id="modal-doc-properties" style="z-index: 99990; display: none;">
     <div class="modal-card doc-properties-card">
       <div class="modal-header">
@@ -1897,7 +1986,7 @@
         <button class="modal-close" id="btn-close-properties-modal" title="Close">×</button>
       </div>
 
-      <!-- tab Navigation -->
+      <!-- Tab Navigation -->
       <div class="doc-prop-tabs">
         <button class="doc-prop-tab active" data-tab="general" id="tab-btn-general">
           <span class="tab-icon">📁</span> General Data
@@ -1913,9 +2002,9 @@
         </button>
       </div>
 
-      <!-- tab Content Area -->
+      <!-- Tab Content Area -->
       <div class="doc-prop-body">
-        <!-- tab 1: General Data -->
+        <!-- Tab 1: General Data -->
         <div class="doc-prop-pane active" id="pane-general">
           <div class="prop-section-title">Core Metadata &amp; Archiving</div>
           <table class="prop-table">
@@ -1941,7 +2030,7 @@
           </table>
         </div>
 
-        <!-- tab 2: Engineering & Design -->
+        <!-- Tab 2: Engineering & Design -->
         <div class="doc-prop-pane" id="pane-engineering">
           <div class="prop-section-title">Page Geometry &amp; Canvas Boundaries</div>
           <table class="prop-table">
@@ -1970,7 +2059,7 @@
           </table>
         </div>
 
-        <!-- tab 3: Accounting, Compliance & Legal -->
+        <!-- Tab 3: Accounting, Compliance & Legal -->
         <div class="doc-prop-pane" id="pane-compliance">
           <div class="prop-section-title">Document Security &amp; Permissions</div>
           <table class="prop-table">
@@ -2020,7 +2109,7 @@
           </table>
         </div>
 
-        <!-- tab 4: Changes & History -->
+        <!-- Tab 4: Changes & History -->
         <div class="doc-prop-pane" id="pane-history">
           <div class="prop-section-title">Document Timestamps &amp; Lifecycle</div>
           <table class="prop-table">
@@ -2057,14 +2146,14 @@
         </div>
       </div>
 
-      <!-- modal Footer with single OK button -->
+      <!-- Modal Footer with single OK button -->
       <div class="modal-footer" style="padding: 14px 20px; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; background: #f8fafc; border-radius: 0 0 12px 12px;">
         <button class="btn btn-primary" id="btn-doc-properties-ok" style="min-width: 100px; font-weight: 600;">OK</button>
       </div>
     </div>
   </div>
 
-  <!-- modal: Unlock Password-Protected PDF -->
+  <!-- Modal: Unlock Password-Protected PDF -->
   <div class="modal-overlay" id="modal-unlock-password" style="z-index: 100000;">
     <div class="modal-card" style="max-width: 440px; padding: 28px 24px;">
       <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
@@ -2108,7 +2197,7 @@
     </div>
   </div>
 
-  <!-- modal: Document Security & Password Protection Management -->
+  <!-- Modal: Document Security & Password Protection Management -->
   <div class="modal-overlay" id="modal-pdf-security" style="z-index: 100000;">
     <div class="modal-card" id="modal-card-security" style="max-width: 780px; width: 94%; max-height: 88vh; display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: 12px; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.45);">
       <div style="background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); color: #ffffff; padding: 12px 18px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;">
@@ -2126,7 +2215,7 @@
         <button class="thumb-btn" id="btn-close-security-modal" style="color: #94a3b8; font-size: 1.4rem; line-height: 1; border: none; background: transparent; cursor: pointer;">&times;</button>
       </div>
 
-      <!-- navigation Tabs: Security & Permissions Overview vs Set / Update Password -->
+      <!-- Navigation Tabs: Security & Permissions Overview vs Set / Update Password -->
       <div style="display: flex; border-bottom: 1px solid #e2e8f0; background: #f8fafc; padding: 0 18px;">
         <button id="tab-sec-status" type="button" style="padding: 10px 16px; font-size: 0.82rem; font-weight: 700; border: none; background: transparent; cursor: pointer; border-bottom: 2px solid #ea580c; color: #ea580c;">
           Security &amp; Permissions
@@ -2137,12 +2226,12 @@
       </div>
 
       <div style="padding: 16px 18px; overflow-y: auto; flex: 1;">
-        <!-- section A: Already Protected View (Two-Column Layout) -->
+        <!-- Section A: Already Protected View (Two-Column Layout) -->
         <div id="security-view-protected" style="display: none;">
           <div style="display: grid; grid-template-columns: 1fr 220px; gap: 16px; align-items: start;">
-            <!-- left Column: Informative Messages & Permissions Overview -->
+            <!-- Left Column: Informative Messages & Permissions Overview -->
             <div style="display: flex; flex-direction: column; gap: 10px;">
-              <!-- protection Status & Informative Write-up -->
+              <!-- Protection Status & Informative Write-up -->
               <div style="background: #fff7ed; border: 1px solid #fed7aa; border-radius: 8px; padding: 10px 12px;">
                 <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
                   <span style="font-size: 0.72rem; font-weight: 700; color: #9a3412; text-transform: uppercase;">Protection:</span>
@@ -2154,11 +2243,11 @@
                   Owner Permissions Active
                 </h4>
                 <div id="security-protection-desc" style="font-size: 0.74rem; color: #7c2d12; line-height: 1.35;">
-                  <!-- dynamic write-up inserted by populateProtectedSecurityView() -->
+                  <!-- Dynamic write-up inserted by populateProtectedSecurityView() -->
                 </div>
               </div>
 
-              <!-- password Status Summary -->
+              <!-- Password Status Summary -->
               <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
                 <div style="font-size: 0.72rem; font-weight: 700; color: #475569; text-transform: uppercase; margin-bottom: 6px;">Password Status</div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 0.74rem;">
@@ -2173,7 +2262,7 @@
                 </div>
               </div>
 
-              <!-- active Document Permissions & Policy for Regular Viewers -->
+              <!-- Active Document Permissions & Policy for Regular Viewers -->
               <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
                 <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                   <span style="font-size: 0.72rem; font-weight: 700; color: #475569; text-transform: uppercase;">External Viewer Policy:</span>
@@ -2188,7 +2277,7 @@
               </div>
             </div>
 
-            <!-- right Column: Actions & Session Privilege -->
+            <!-- Right Column: Actions & Session Privilege -->
             <div style="display: flex; flex-direction: column; gap: 8px; border-left: 1px solid #e2e8f0; padding-left: 16px;">
               <div id="security-session-privilege" style="display: flex; align-items: center; gap: 5px; font-size: 0.72rem; font-weight: 600; color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; padding: 6px 8px; border-radius: 6px; line-height: 1.3;">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg>
@@ -2218,11 +2307,11 @@
           </div>
         </div>
 
-        <!-- section B: Protect / Change Password Form -->
+        <!-- Section B: Protect / Change Password Form -->
         <div id="security-view-set" style="display: block;">
           <div id="security-modal-alert" class="security-alert-box"></div>
           <form id="form-set-security" onsubmit="return false;">
-            <!-- open Password -->
+            <!-- Open Password -->
             <div style="margin-bottom: 14px;">
               <label id="label-new-open-pwd" style="display: block; font-size: 0.82rem; font-weight: 700; color: #1e293b; margin-bottom: 4px;">
                 Document Open Password <span id="req-star-open-pwd" style="color: #ea580c;">*</span> <span id="opt-badge-open-pwd" style="display: none; font-size: 0.72rem; color: #64748b; font-weight: 500;">(Optional)</span>
@@ -2233,7 +2322,7 @@
                   👁
                 </button>
               </div>
-              <!-- strength meter bar -->
+              <!-- Strength meter bar -->
               <div style="margin-top: 6px; display: flex; align-items: center; gap: 8px;">
                 <div style="flex: 1; height: 5px; background: #e2e8f0; border-radius: 3px; overflow: hidden;">
                   <div id="pwd-strength-bar" style="height: 100%; width: 0%; transition: width 0.3s ease, background 0.3s ease;"></div>
@@ -2242,7 +2331,7 @@
               </div>
             </div>
 
-            <!-- confirm Password -->
+            <!-- Confirm Password -->
             <div style="margin-bottom: 16px;">
               <label id="label-confirm-open-pwd" style="display: block; font-size: 0.82rem; font-weight: 700; color: #1e293b; margin-bottom: 4px;">
                 Confirm Open Password <span id="req-star-confirm-pwd" style="color: #ea580c;">*</span> <span id="opt-badge-confirm-pwd" style="display: none; font-size: 0.72rem; color: #64748b; font-weight: 500;">(Optional)</span>
@@ -2256,7 +2345,7 @@
               <div id="pwd-match-indicator" style="font-size: 0.75rem; margin-top: 4px; min-height: 18px; font-weight: 500;"></div>
             </div>
 
-            <!-- optional Permissions / Owner Password Accordion -->
+            <!-- Optional Permissions / Owner Password Accordion -->
             <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; margin-bottom: 20px;">
               <label style="display: flex; align-items: center; gap: 8px; font-size: 0.82rem; font-weight: 700; color: #334155; cursor: pointer; user-select: none;">
                 <input type="checkbox" id="chk-enable-permissions" style="accent-color: #ea580c;" />
@@ -2319,7 +2408,7 @@
     </div>
   </div>
 
-  <!-- security Warning Modal: Incorrect Document Chosen -->
+  <!-- Security Warning Modal: Incorrect Document Chosen -->
   <div class="modal-overlay" id="modal-security-error" style="z-index: 100000; display: none;">
     <div class="modal-card" style="text-align: center; max-width: 440px; padding: 32px 24px;">
       <div style="width: 56px; height: 56px; background: #fee2e2; color: #dc2626; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
@@ -2337,7 +2426,7 @@
     </div>
   </div>
 
-  <!-- anti-Bot & Tor Security Block Full-Screen Overlay -->
+  <!-- Anti-Bot & Tor Security Block Full-Screen Overlay -->
   <div class="modal-overlay" id="security-lockdown-overlay" style="z-index: 1000000; background: #0b0f19; display: none;">
     <div class="modal-card" style="text-align: center; max-width: 520px; padding: 40px 32px; background: #111827; border: 1px solid #dc2626; box-shadow: 0 25px 50px -12px rgba(220, 38, 38, 0.25);">
       <div style="width: 68px; height: 68px; background: rgba(239, 68, 68, 0.15); color: #ef4444; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px; border: 2px solid #ef4444;">
@@ -2357,7 +2446,7 @@
     </div>
   </div>
 
-  <!-- connection Failure Non-Dismissible Modal Alert -->
+  <!-- Connection Failure Non-Dismissible Modal Alert -->
   <div class="modal-overlay" id="modal-connection-lost" style="z-index: 999990; background: rgba(15, 23, 42, 0.88); backdrop-filter: blur(4px); display: none;">
     <div class="modal-card" style="text-align: center; max-width: 500px; padding: 36px 28px; border: 1px solid #f59e0b; box-shadow: 0 20px 25px -5px rgba(245, 158, 11, 0.2);">
       <div style="width: 64px; height: 64px; background: #fef3c7; color: #d97706; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 18px;">
@@ -2387,7 +2476,7 @@
     </div>
   </div>
 
-  <!-- server Closed / Shutdown Overlay -->
+  <!-- Server Closed / Shutdown Overlay -->
   <div class="modal-overlay" id="server-closed-overlay" style="z-index: 1000100; background: rgba(15, 23, 42, 0.92);">
     <div class="modal-card" style="text-align: center; max-width: 480px; padding: 36px 28px; border: 1px solid #ef4444;">
       <h2 style="font-size: 1.25rem; font-weight: 700; color: #0f172a; margin-bottom: 10px;">Server Stopped</h2>
@@ -2398,7 +2487,7 @@
     </div>
   </div>
 
-  <!-- audit Action History Ledger Drawer -->
+  <!-- Audit Action History Ledger Drawer -->
   <div class="audit-drawer" id="drawer-audit-ledger">
     <div class="audit-drawer-header">
       <div style="display: flex; align-items: center; gap: 10px;">
@@ -2422,7 +2511,7 @@
       </div>
     </div>
     <div class="audit-drawer-body" id="audit-drawer-timeline">
-      <!-- dynamic Timeline Content -->
+      <!-- Dynamic Timeline Content -->
     </div>
     <div class="audit-drawer-footer">
       <span style="font-size: 0.75rem; color: #64748b;" id="audit-count-summary">0 actions logged</span>
@@ -2430,7 +2519,7 @@
     </div>
   </div>
 
-  <!-- professional Floating Document Loading Progress Bar (Docked at Bottom of Page) -->
+  <!-- Professional Floating Document Loading Progress Bar (Docked at Bottom of Page) -->
   <div id="pdf-loading-progress-container" class="pdf-loading-progress-container" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="PDF Document Loading Progress">
     <div class="pdf-loading-header">
       <div class="pdf-loading-file-info">
@@ -2460,7 +2549,7 @@
     </div>
   </div>
 
-  <!-- global Persistent Background Task Progress Card -->
+  <!-- Global Persistent Background Task Progress Card (Bottom-Right — stays visible 0% -> 100% -->
   <div id="bg-task-progress-card" class="bg-task-progress-card" role="status" aria-live="polite" style="display: none;">
     <div class="bg-task-queue-panel" id="bg-task-queue-panel" style="display: none;">
       <div class="bg-task-queue-header">
@@ -2488,15 +2577,15 @@
     </div>
   </div>
 
-  <!-- toast Notification Container -->
+  <!-- Toast Notification Container -->
   <div class="toast-container" id="toast-container"></div>
 
-  <!-- formatting Tooltip (Auto-dismissing) -->
+  <!-- Formatting Tooltip (Auto-dismissing) -->
   <div id="formatting-tooltip" class="formatting-tooltip"></div>
 
-  <!-- COMMERCIAL PDF FEATURE SUITE MODALS (10 Features - Clean Light Mode) -->
+  <!-- COMMERCIAL PDF FEATURE SUITE MODALS (10 Features — Clean Light Mode) -->
 
-  
+  <!-- 1. OCR Studio Modal -->
   <div class="modal-overlay" id="modal-ocr">
     <div class="modal-card cf-modal-card" style="max-width: 560px;">
       <div class="cf-modal-header">
@@ -2544,7 +2633,7 @@
     </div>
   </div>
 
-  
+  <!-- 2. Fill & Sign / Signature Vault Creator Modal -->
   <div class="modal-overlay" id="modal-signature-vault">
     <div class="modal-card cf-modal-card" style="max-width: 600px;">
       <div class="cf-modal-header">
@@ -2576,7 +2665,7 @@
           <div class="cf-grid-2">
             <div class="cf-field">
               <label for="sig-type-input">Full Name or Initials</label>
-              <input type="text" id="sig-type-input" class="cf-input" placeholder="e.g. Aarav Sharma">
+              <input type="text" id="sig-type-input" class="cf-input" placeholder="e.g. Workspace User">
             </div>
             <div class="cf-field">
               <label for="sig-type-style">Handwriting Style</label>
@@ -2609,7 +2698,7 @@
     </div>
   </div>
 
-  
+  <!-- 3. Headers, Footers & Dynamic Bates Numbering Modal -->
   <div class="modal-overlay" id="modal-headers-footers">
     <div class="modal-card cf-modal-card" style="max-width: 680px;">
       <div class="cf-modal-header">
@@ -2668,7 +2757,7 @@
     </div>
   </div>
 
-  
+  <!-- 4. Crop Pages & Auto-Deskew Modal -->
   <div class="modal-overlay" id="modal-crop-deskew">
     <div class="modal-card cf-modal-card" style="max-width: 540px;">
       <div class="cf-modal-header">
@@ -2712,7 +2801,7 @@
     </div>
   </div>
 
-  
+  <!-- 5. Dynamic Business Stamps, Circular Seal & Arrow Callout Studio Modal -->
   <div class="modal-overlay" id="modal-stamps">
     <div class="modal-card cf-modal-card" style="max-width: 650px;">
       <div class="cf-modal-header">
@@ -2723,19 +2812,19 @@
         <button type="button" class="modal-close cf-close-x" data-close-modal="modal-stamps">&times;</button>
       </div>
       <div class="cf-modal-body" style="gap: 10px;">
-        <!-- mode Switcher Tabs -->
+        <!-- Mode Switcher Tabs -->
         <div class="cf-stamp-tabs" role="tablist">
           <button type="button" class="cf-stamp-tab active" data-stamp-tab="rect" id="tab-stamp-rect" role="tab">Rectangular Stamp</button>
           <button type="button" class="cf-stamp-tab" data-stamp-tab="circular" id="tab-stamp-circular" role="tab">Circular Stamp</button>
           <button type="button" class="cf-stamp-tab" data-stamp-tab="callout" id="tab-stamp-callout" role="tab">Arrow Callout</button>
         </div>
 
-        <!-- live Transparent Checkerboard Preview -->
+        <!-- Live Transparent Checkerboard Preview (shown for Rectangular & Circular Stamps) -->
         <div class="cf-stamp-preview-wrap" id="stamp-preview-wrap">
           <img id="stamp-live-preview-img" alt="Stamp Live Preview" />
         </div>
 
-        <!-- shared Stamp Appearance & Typography Section (Rect & Circular) -->
+        <!-- Shared Stamp Appearance & Typography Section (Rect & Circular) -->
         <div id="stamp-shared-styling">
           <div class="cf-stamp-controls-row">
             <div class="cf-field" style="min-width: 96px;">
@@ -2793,7 +2882,7 @@
             </div>
           </div>
 
-          <!-- include Sub-Heading with 3 Checkboxes all on ONE line -->
+          <!-- Include Sub-Heading with 3 Checkboxes all on ONE line -->
           <div class="cf-include-box">
             <div class="cf-include-heading">Include</div>
             <div class="cf-include-row">
@@ -2813,7 +2902,7 @@
           </div>
         </div>
 
-        <!-- pane 1: Rectangular Stamp -->
+        <!-- Pane 1: Rectangular Stamp -->
         <div class="cf-stamp-pane active" id="stamp-pane-rect">
           <div class="cf-field">
             <label for="stamp-custom-text">Stamp Text (click a preset below or type custom text)</label>
@@ -2831,7 +2920,7 @@
           </div>
         </div>
 
-        <!-- pane 2: Circular Stamp -->
+        <!-- Pane 2: Circular Stamp -->
         <div class="cf-stamp-pane" id="stamp-pane-circular" style="display: none;">
           <div class="cf-grid-2">
             <div class="cf-field">
@@ -2849,7 +2938,7 @@
           </div>
         </div>
 
-        <!-- pane 3: Interactive Arrow Callout -->
+        <!-- Pane 3: Interactive Arrow Callout -->
         <div class="cf-stamp-pane" id="stamp-pane-callout" style="display: none;">
           <div class="cf-callout-hint">
             Click <strong>Click on Page to Place</strong>, then click directly on the exact word or spot where you want the arrow to point. Drag the callout box anywhere and the arrow automatically stays anchored &amp; stretches cleanly without thickening!
@@ -2922,7 +3011,7 @@
     </div>
   </div>
 
-  
+  <!-- 6A. Split / Extract Pages Modal -->
   <div class="modal-overlay" id="modal-split-extract">
     <div class="modal-card cf-modal-card" style="max-width: 500px;">
       <div class="cf-modal-header">
@@ -2957,7 +3046,7 @@
     </div>
   </div>
 
-  
+  <!-- 6B. Export Pages to PNG / JPG Modal -->
   <div class="modal-overlay" id="modal-export-images">
     <div class="modal-card cf-modal-card" style="max-width: 460px;">
       <div class="cf-modal-header">
@@ -2996,7 +3085,7 @@
     </div>
   </div>
 
-  
+  <!-- 6C. Images to PDF (Insert Into Open PDF or Create New + Auto-Deskew + Smart OCR) Modal -->
   <div class="modal-overlay" id="modal-images-to-pdf">
     <div class="modal-card cf-modal-card" style="max-width: 560px;">
       <div class="cf-modal-header">
@@ -3057,7 +3146,7 @@
     </div>
   </div>
 
-  
+  <!-- 7. Visual PDF Compare (Side-by-Side Diff) Modal -->
   <div class="modal-overlay" id="modal-compare-pdfs">
     <div class="modal-card cf-modal-card cf-compare-modal">
       <div class="cf-modal-header">
@@ -3093,7 +3182,7 @@
     </div>
   </div>
 
-  
+  <!-- 8. Add Hyperlink / Internal Page Jump Modal -->
   <div class="modal-overlay" id="modal-add-link">
     <div class="modal-card cf-modal-card" style="max-width: 460px;">
       <div class="cf-modal-header">
@@ -3131,7 +3220,7 @@
     </div>
   </div>
 
-  
+  <!-- 9. One-Click Flatten PDF & Privacy Metadata Sanitizer Modal -->
   <div class="modal-overlay" id="modal-flatten-sanitize">
     <div class="modal-card cf-modal-card" style="max-width: 560px;">
       <div class="cf-modal-header">
@@ -3164,7 +3253,7 @@
     </div>
   </div>
 
-  
+  <!-- 10. Batch Multi-PDF Studio Modal -->
   <div class="modal-overlay" id="modal-batch-studio">
     <div class="modal-card cf-modal-card" style="max-width: 620px;">
       <div class="cf-modal-header">
@@ -3205,7 +3294,7 @@
     </div>
   </div>
 
-  
+  <!-- 11. Enhance Quality Suite Modal (Movable, Checkbox-Driven, Real Progress Bar & Live -->
   <div class="modal-overlay" id="modal-enhance-quality">
     <div class="modal-card cf-modal-card eq-modal-card" style="max-width: 680px;">
       <div class="cf-modal-header">
@@ -3238,7 +3327,7 @@
         </div>
 
         <div class="eq-checklist">
-          
+          <!-- a. Review document with errors -->
           <div class="eq-option-card">
             <label class="eq-main-chk">
               <input type="checkbox" id="eq-chk-errors" checked>
@@ -3249,7 +3338,7 @@
             </label>
           </div>
 
-          
+          <!-- b. Smoothen fonts -->
           <div class="eq-option-card">
             <label class="eq-main-chk">
               <input type="checkbox" id="eq-chk-fonts" checked>
@@ -3263,7 +3352,7 @@
             </div>
           </div>
 
-          
+          <!-- c. Image enhancements -->
           <div class="eq-option-card">
             <label class="eq-main-chk">
               <input type="checkbox" id="eq-chk-images" checked>
@@ -3279,7 +3368,7 @@
             </div>
           </div>
 
-          
+          <!-- d. Uniformity -->
           <div class="eq-option-card">
             <label class="eq-main-chk">
               <input type="checkbox" id="eq-chk-uniformity" checked>
@@ -3317,7 +3406,7 @@
           </div>
         </div>
 
-        <!-- live Step-by-Step Progress Bar -->
+        <!-- Live Step-by-Step Progress Bar -->
         <div class="eq-progress-wrap" id="eq-progress-wrap" style="display:none;">
           <div class="eq-progress-head">
             <span id="eq-progress-label">Preparing enhancement pipeline...</span>
@@ -3328,7 +3417,7 @@
           </div>
         </div>
 
-        <!-- completion Report Box -->
+        <!-- Completion Report Box -->
         <div class="eq-report-box" id="eq-report-box" style="display:none;">
           <div class="eq-report-header">
             <span class="eq-report-title" id="eq-report-title">Enhancement Report</span>
@@ -3345,32 +3434,130 @@
     </div>
   </div>
 
-  
+  <!-- 12. Common Shapes Library Modal (Draw.io / MS Word–style Vector Gallery + Draw-on-Page) -->
   <div class="modal-overlay" id="modal-shapes-library">
-    <div class="modal-card cf-modal-card" style="max-width: 440px;">
-      <div class="cf-modal-header">
+    <div class="modal-card cf-modal-card shapes-modal-card">
+      <div class="cf-modal-header shapes-modal-header">
         <div>
-          <h3 class="cf-modal-title">Insert Shape</h3>
-          <p class="cf-modal-sub">Choose a shape to insert onto the active page (resize, tilt, recolor freely).</p>
+          <h3 class="cf-modal-title">Shapes Library</h3>
+          <p class="cf-modal-sub">Pick any shape, then drag directly on the page to draw (or click to place).</p>
         </div>
         <button type="button" class="modal-close cf-close-x" data-close-modal="modal-shapes-library">&times;</button>
       </div>
-      <div class="cf-modal-body">
-        <div class="shape-grid" id="shapes-library-grid">
-          <button type="button" class="shape-tile" data-shape="rect">▭<span>Rectangle</span></button>
-          <button type="button" class="shape-tile" data-shape="roundrect">▢<span>Rounded Rect</span></button>
-          <button type="button" class="shape-tile" data-shape="circle">◯<span>Circle / Oval</span></button>
-          <button type="button" class="shape-tile" data-shape="triangle">△<span>Triangle</span></button>
-          <button type="button" class="shape-tile" data-shape="arrow">➔<span>Right Arrow</span></button>
-          <button type="button" class="shape-tile" data-shape="star">★<span>5-Point Star</span></button>
-          <button type="button" class="shape-tile" data-shape="diamond">◇<span>Diamond</span></button>
-          <button type="button" class="shape-tile" data-shape="line">╱<span>Line</span></button>
+      <div class="shapes-toolbar-row">
+        <div class="shapes-search-wrap">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <circle cx="11" cy="11" r="7"></circle>
+            <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+          </svg>
+          <input type="text" id="shapes-search-input" placeholder="Search shapes (arrow, star, callout...)" autocomplete="off">
+        </div>
+        <div class="shapes-fill-toggle" role="group" aria-label="Shape fill style">
+          <button type="button" class="shapes-fill-btn active" id="btn-shape-style-outline" data-fill-mode="outline" title="Draw hollow outline shape">
+            <svg width="13" height="13" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="2.5" width="13" height="13" rx="2.5"/></svg>
+            Outline
+          </button>
+          <button type="button" class="shapes-fill-btn" id="btn-shape-style-filled" data-fill-mode="filled" title="Draw solid filled shape">
+            <svg width="13" height="13" viewBox="0 0 18 18" fill="currentColor" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="13" height="13" rx="2.5"/></svg>
+            Filled
+          </button>
+        </div>
+      </div>
+      <div class="cf-modal-body shapes-modal-body" id="shapes-library-grid">
+        <div class="shapes-category-group" data-category="basic">
+          <div class="shapes-category-title">Basic Shapes</div>
+          <div class="shape-grid">
+            <button type="button" class="shape-tile" data-shape="rect" data-keywords="rectangle box square frame" title="Rectangle — drag on page to draw">
+              <svg viewBox="0 0 40 32" fill="none"><rect x="4" y="5" width="32" height="22" stroke="currentColor" stroke-width="2.2"/></svg>
+              <span>Rectangle</span>
+            </button>
+            <button type="button" class="shape-tile" data-shape="roundrect" data-keywords="rounded rectangle box card pill" title="Rounded Rectangle — drag on page to draw">
+              <svg viewBox="0 0 40 32" fill="none"><rect x="4" y="5" width="32" height="22" rx="6" stroke="currentColor" stroke-width="2.2"/></svg>
+              <span>Rounded</span>
+            </button>
+            <button type="button" class="shape-tile" data-shape="circle" data-keywords="circle oval ellipse round" title="Circle / Oval — drag on page to draw">
+              <svg viewBox="0 0 40 32" fill="none"><ellipse cx="20" cy="16" rx="15" ry="11" stroke="currentColor" stroke-width="2.2"/></svg>
+              <span>Circle / Oval</span>
+            </button>
+            <button type="button" class="shape-tile" data-shape="triangle" data-keywords="triangle pyramid delta" title="Triangle — drag on page to draw">
+              <svg viewBox="0 0 40 32" fill="none"><polygon points="20,4 35,27 5,27" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>
+              <span>Triangle</span>
+            </button>
+            <button type="button" class="shape-tile" data-shape="diamond" data-keywords="diamond rhombus decision flowchart" title="Diamond / Decision — drag on page to draw">
+              <svg viewBox="0 0 40 32" fill="none"><polygon points="20,3 36,16 20,29 4,16" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>
+              <span>Diamond</span>
+            </button>
+            <button type="button" class="shape-tile" data-shape="pentagon" data-keywords="pentagon polygon 5 sides" title="Pentagon — drag on page to draw">
+              <svg viewBox="0 0 40 32" fill="none"><polygon points="20,3 35,13 29,28 11,28 5,13" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>
+              <span>Pentagon</span>
+            </button>
+            <button type="button" class="shape-tile" data-shape="hexagon" data-keywords="hexagon polygon 6 sides" title="Hexagon — drag on page to draw">
+              <svg viewBox="0 0 40 32" fill="none"><polygon points="11,4 29,4 36,16 29,28 11,28 4,16" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>
+              <span>Hexagon</span>
+            </button>
+            <button type="button" class="shape-tile" data-shape="star" data-keywords="star 5 point badge highlight" title="5-Point Star — drag on page to draw">
+              <svg viewBox="0 0 40 32" fill="none"><polygon points="20,3 24,12 34,13 26.5,19.5 28.5,29 20,24 11.5,29 13.5,19.5 6,13 16,12" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+              <span>5-Point Star</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="shapes-category-group" data-category="arrows">
+          <div class="shapes-category-title">Lines &amp; Arrows</div>
+          <div class="shape-grid">
+            <button type="button" class="shape-tile" data-shape="line" data-keywords="line straight divider connector" title="Straight Line — drag on page to draw">
+              <svg viewBox="0 0 40 32" fill="none"><line x1="5" y1="26" x2="35" y2="6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+              <span>Line</span>
+            </button>
+            <button type="button" class="shape-tile" data-shape="arrow-line" data-keywords="arrow line pointer connector vector" title="Line Arrow — drag from tail to tip">
+              <svg viewBox="0 0 40 32" fill="none"><line x1="5" y1="25" x2="33" y2="7" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><polyline points="24,6 34,6.5 31,16" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Line Arrow</span>
+            </button>
+            <button type="button" class="shape-tile" data-shape="arrow" data-keywords="right arrow block directional" title="Right Block Arrow — drag on page to draw">
+              <svg viewBox="0 0 40 32" fill="none"><polygon points="4,11 23,11 23,5 36,16 23,27 23,21 4,21" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/></svg>
+              <span>Right Arrow</span>
+            </button>
+            <button type="button" class="shape-tile" data-shape="double-arrow" data-keywords="double arrow bidirectional left right" title="Double Arrow — drag on page to draw">
+              <svg viewBox="0 0 40 32" fill="none"><polygon points="4,16 13,6 13,12 27,12 27,6 36,16 27,26 27,20 13,20 13,26" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+              <span>Double Arrow</span>
+            </button>
+            <button type="button" class="shape-tile" data-shape="chevron" data-keywords="chevron banner step process" title="Chevron — drag on page to draw">
+              <svg viewBox="0 0 40 32" fill="none"><polygon points="5,6 27,6 35,16 27,26 5,26 13,16" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/></svg>
+              <span>Chevron</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="shapes-category-group" data-category="flowchart">
+          <div class="shapes-category-title">Flowchart, Callouts &amp; Symbols</div>
+          <div class="shape-grid">
+            <button type="button" class="shape-tile" data-shape="parallelogram" data-keywords="parallelogram input output data flowchart" title="Data / Parallelogram — drag on page to draw">
+              <svg viewBox="0 0 40 32" fill="none"><polygon points="10,6 36,6 30,26 4,26" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>
+              <span>Data / Flow</span>
+            </button>
+            <button type="button" class="shape-tile" data-shape="callout" data-keywords="callout speech bubble comment dialog" title="Speech Callout — drag on page to draw">
+              <svg viewBox="0 0 40 32" fill="none"><path d="M6,5 H34 Q36,5 36,7 V20 Q36,22 34,22 H17 L9,29 V22 H6 Q4,22 4,20 V7 Q4,5 6,5 Z" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/></svg>
+              <span>Callout</span>
+            </button>
+            <button type="button" class="shape-tile" data-shape="cylinder" data-keywords="cylinder database storage drum flowchart" title="Database Cylinder — drag on page to draw">
+              <svg viewBox="0 0 40 32" fill="none"><ellipse cx="20" cy="8.5" rx="12" ry="4" stroke="currentColor" stroke-width="2.1"/><path d="M8,8.5 V23.5 C8,25.7 13.4,27.5 20,27.5 C26.6,27.5 32,25.7 32,23.5 V8.5" stroke="currentColor" stroke-width="2.1"/></svg>
+              <span>Database</span>
+            </button>
+            <button type="button" class="shape-tile" data-shape="plus" data-keywords="plus cross add medical symbol" title="Cross / Plus — drag on page to draw">
+              <svg viewBox="0 0 40 32" fill="none"><polygon points="16,4 24,4 24,12 33,12 33,20 24,20 24,28 16,28 16,20 7,20 7,12 16,12" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+              <span>Cross / Plus</span>
+            </button>
+            <button type="button" class="shape-tile" data-shape="check" data-keywords="check tick approve checkmark done" title="Checkmark — drag on page to draw">
+              <svg viewBox="0 0 40 32" fill="none"><polyline points="6,17 15,26 34,7" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Checkmark</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
   </div>
 
-  
+  <!-- 13. Page Background Color Modal -->
   <div class="modal-overlay" id="modal-page-bg">
     <div class="modal-card cf-modal-card" style="max-width: 440px;">
       <div class="cf-modal-header">
@@ -3410,29 +3597,29 @@
     </div>
   </div>
 
-  <!-- floating Emoji Picker Popover -->
+  <!-- Floating Emoji Picker Popover -->
   <div id="emoji-picker-popover" class="emoji-picker-popover" style="display:none;" role="dialog" aria-label="Emoji Picker"></div>
 
-  <!-- mobile Slide-Over Sidebar Backdrop & Bottom Thumb Toolbar -->
+  <!-- Mobile Slide-Over Sidebar Backdrop & Bottom Thumb Toolbar (iPad / iPhone / Android) -->
   <div id="mobile-sidebar-backdrop" class="mobile-sidebar-backdrop" aria-hidden="true"></div>
   <nav id="mobile-bottom-bar" class="mobile-bottom-bar" aria-label="Mobile Quick Actions">
-    <button type="button" class="mbb-btn" id="mbb-pages" data-mbb="pages"><span>📄</span><small>Pages</small></button>
+    <button type="button" class="mbb-btn" id="mbb-pages" data-mbb="pages"><span>📄</span><small>Organize</small></button>
     <button type="button" class="mbb-btn" id="mbb-edit" data-mbb="edit"><span>✏️</span><small>Edit</small></button>
-    <button type="button" class="mbb-btn" id="mbb-annotate" data-mbb="annotate"><span>🖍️</span><small>Mark</small></button>
+    <button type="button" class="mbb-btn" id="mbb-annotate" data-mbb="tools"><span>🧰</span><small>Tools</small></button>
     <button type="button" class="mbb-btn" id="mbb-insert" data-mbb="insert"><span>➕</span><small>Insert</small></button>
     <button type="button" class="mbb-btn mbb-enhance" id="mbb-enhance" data-mbb="enhance"><span>✨</span><small>Enhance</small></button>
     <button type="button" class="mbb-btn" id="mbb-undo" data-mbb="undo"><span>↩️</span><small>Undo</small></button>
     <button type="button" class="mbb-btn mbb-save" id="mbb-save" data-mbb="save"><span>💾</span><small>Save</small></button>
   </nav>
 
-  <!-- application Logic Scripts -->
-  <script src="js/landing.js?v=1.0.78"></script>
-  <script src="js/mobile-compat.js?v=1.0.76"></script>
-  <script src="js/responsive-header.js?v=1.0.76"></script>
+  <!-- Application Logic Scripts -->
+  <script src="js/landing.js?v=1.0.87"></script>
+  <script src="js/mobile-compat.js?v=1.0.90"></script>
+  <script src="js/responsive-header.js?v=1.0.90"></script>
   <script src="js/inline-text-editor.js?v=1.0.85"></script>
   <script src="js/interactive-table-overlay.js?v=1.0.85"></script>
   <script src="js/pdf-editor-engine.js?v=1.0.85"></script>
-  <script src="js/app.js?v=1.0.85"></script>
-  <script src="js/commercial-features.js?v=1.0.85"></script>
+  <script src="js/app.js?v=1.0.90"></script>
+  <script src="js/commercial-features.js?v=1.0.91"></script>
 </body>
 </html>

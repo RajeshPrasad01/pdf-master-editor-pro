@@ -1,0 +1,46 @@
+PDF Master Editor Pro
+Copyright (c) 2026 PDF Master Editor Pro Contributors
+
+This software is licensed under the GNU Affero General Public License v3.0
+(AGPL-3.0). See the LICENSE file in the repository root for full terms.
+
+By downloading, deploying, or using this application, you agree to abide by
+the GNU AGPL-3.0 license and the respective licensing terms of the third-party
+software and font providers listed below. For the latest authoritative license
+terms of each provider, please refer to the vendor's official license page:
+
+1. PyMuPDF / MuPDF — Artifex Software, Inc. (GNU AGPL-3.0 / Commercial)
+   https://github.com/pymupdf/PyMuPDF/blob/main/COPYING
+
+2. Mozilla PDF.js (bundled in js/vendor/) — Copyright 2023 Mozilla Foundation (Apache-2.0)
+   Local copy: js/vendor/LICENSE-PDFJS-APACHE-2.0.txt
+   Official:   https://github.com/mozilla/pdf.js/blob/master/LICENSE
+
+3. Tesseract OCR (CLI / Docker image) — Copyright 2006 Google Inc. & Contributors (Apache-2.0)
+   Official:   https://github.com/tesseract-ocr/tesseract/blob/main/LICENSE
+
+4. OpenCV (opencv-python-headless) — Intel Corp. & OpenCV Foundation (Apache-2.0)
+   Official:   https://opencv.org/license/
+
+5. Fabric.js (bundled in js/vendor/) — Copyright (c) 2008-2023 Printio & Contributors (MIT)
+   Local copy: js/vendor/LICENSE-FABRIC-MIT.txt
+   Official:   https://github.com/fabricjs/fabric.js/blob/master/LICENSE
+
+6. pdf-lib (bundled in js/vendor/) — Copyright (c) 2019 Andrew Dillon (MIT)
+   Local copy: js/vendor/LICENSE-PDFLIB-MIT.txt
+   Official:   https://github.com/Hopding/pdf-lib/blob/master/LICENSE.md
+
+7. Pillow — Secret Labs AB, Fredrik Lundh, Jeffrey A. Clark & Contributors (MIT-CMU)
+   Official:   https://github.com/python-pillow/Pillow/blob/main/LICENSE
+
+8. openpyxl — Eric Gazoni, Charlie Clark & Contributors (MIT)
+   Official:   https://foss.heptapod.net/openpyxl/openpyxl/-/blob/branch/default/LICENCE.rst
+
+9. NumPy — Copyright (c) 2005-2024 NumPy Developers (BSD-3-Clause)
+   Official:   https://github.com/numpy/numpy/blob/main/LICENSE.txt
+
+10. Bundled Open-Source Fonts (fonts/OFL.txt & css/fonts/OFL.txt) — SIL OFL-1.1
+    Carlito (Carlito Project Authors), Lato (tyPoland Lukasz Dziedzic),
+    Montserrat (Montserrat Project Authors), Poppins (Poppins Project Authors),
+    Source Sans 3 (Adobe).
+    Official:   https://openfontlicense.org/

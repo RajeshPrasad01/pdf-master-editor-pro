@@ -1,6 +1,6 @@
 # Contributing to PDF Master Editor Pro
 
-Thank you for testing and contributing to **PDF Master Editor Pro (`v0.1`)**! Feedback from real-world PDFs is the fastest way to make this tool better for everyone.
+Thank you for testing and contributing to **PDF Master Editor Pro (`v0.1`)**! Feedback from real-world PDFs is the fastest way to make this tool better for everyone. Contributions are accepted under this repository's **GNU AGPL-3.0** license (see `LICENSE` and `THIRD_PARTY_LICENSES.md`).
 
 ## How You Can Help
 

@@ -1,4 +1,4 @@
-// commercial PDF Feature Suite Frontend Controller for PDF Master Editor Pro
+// Commercial PDF Feature Suite Frontend Controller for PDF Master Editor Pro
 (function () {
   'use strict';
 
@@ -146,7 +146,7 @@
   async function applyMutatedPdf(updatedB64, prevBuffer, description, opts = {}) {
     const u8 = base64ToUint8Array(updatedB64);
     const newBuf = u8.buffer.slice(0);
-    // clear stale promoted PDF image copies
+    // Clear stale promoted PDF image copies (and if Fabric overlays were baked into the PDF prior to
     if (typeof window.clearImageSelection === 'function') {
       try { window.clearImageSelection(); } catch (_) {}
     }
@@ -168,7 +168,7 @@
     if (window.engine && typeof window.engine.applyNewPdfBytes === 'function') {
       await window.engine.applyNewPdfBytes(newBuf);
     }
-    // refresh backend image bounding boxes to match the new cropped/deskewed page
+    // Refresh backend image bounding boxes to match the new cropped/deskewed page coordinates
     if (window.engine && typeof window.engine.extractImageRects === 'function') {
       try { await window.engine.extractImageRects(newBuf); } catch (_) {}
     }
@@ -226,7 +226,16 @@
     syncCommercialToolPillStates();
   }
 
-  function switchSidebarTab(tabName) {
+  function switchSidebarTab(tabName, allowCollapse = false) {
+    const sidebar = document.getElementById('app-sidebar');
+    const activeBtn = document.querySelector(`.sidebar-tab-btn[data-sidebar-tab="${tabName}"]`);
+    if (allowCollapse && sidebar && activeBtn && activeBtn.classList.contains('active') && !sidebar.classList.contains('opt2-collapsed')) {
+      sidebar.classList.add('opt2-collapsed');
+      activeBtn.classList.remove('active');
+      activeBtn.setAttribute('aria-selected', 'false');
+      return;
+    }
+    if (sidebar) sidebar.classList.remove('opt2-collapsed');
     document.querySelectorAll('.sidebar-tab-btn').forEach(btn => {
       const isAct = btn.dataset.sidebarTab === tabName;
       btn.classList.toggle('active', isAct);
@@ -237,7 +246,9 @@
     });
   }
 
+  
   // CONTEXT-AWARE DYNAMIC FEATURE BAR CONTROLLER
+  
   let activeContextMode = null;
 
   function showContextBar(mode, badgeText, messageText, tintClass, buttons) {
@@ -282,7 +293,9 @@
     syncCommercialToolPillStates();
   }
 
+  
   // SCANNED DETECTION, OFFLINE OCR & TEXT EXTRACTION
+  
   let lastDetectInfo = null;
 
   async function detectDocumentIntelligence() {
@@ -303,10 +316,10 @@
           : 'Offline OCR engine not installed on server (install tesseract-ocr on Linux).';
       }
 
-      // refresh Bookmarks sidebar automatically
+      // Refresh Bookmarks sidebar automatically
       loadBookmarksFromPdf();
 
-      // context-aware popup priority: Interactive Forms OR Scanned PDF OCR bar
+      // Context-aware popup priority: Interactive Forms OR Scanned PDF OCR bar
       if (info.hasForms && info.formFieldCount > 0) {
         await activateAcroFormMode(true);
       } else if (info.scannedCount > 0) {
@@ -376,10 +389,12 @@
     }
   }
 
+  
   // FILL & SIGN, SAVED SIGNATURE VAULT & INTERACTIVE ACROFORMS
+  
   let sigDrawInk = '#0f172a';
   let sigDrawDirty = false;
-  let sigDrawnStrokes = []; // vector strokes for Line-Width-linked scalable signatures
+  let sigDrawnStrokes = []; // Vector strokes for Line-Width-linked scalable signatures
   let sigUploadedDataUrl = null;
   let activeFormFields = [];
 
@@ -448,7 +463,7 @@
       isVectorSignature: true,
       linkedLineWidth: lw
     });
-    // adjust inner strokeWidth inversely so visual thickness matches selected px
+    // Adjust inner strokeWidth inversely so visual thickness matches selected px cleanly
     paths.forEach(pt => pt.set('strokeWidth', lw));
     grp.dirty = true;
     pageModel.fabricCanvas.add(grp);
@@ -655,7 +670,7 @@
     showContextBar('fill_sign', 'Fill & Sign', 'Thickness follows ribbon Line Width (px). Stamp marks or signatures onto any page.', 'cfb-mint', btns);
   }
 
-  // build smooth midpoint Quadratic Bezier SVG path string
+  // Build smooth midpoint Quadratic Bezier SVG path string (infinitely smooth & compact ~1-3 KB!)
   function _pointsToSmoothSvgPath(pts) {
     if (!pts || pts.length === 0) return '';
     if (pts.length === 1) {
@@ -676,7 +691,7 @@
     return parts.join(' ');
   }
 
-  // tightly auto-crop transparent PNG canvas to actual ink bounds
+  // Tightly auto-crop transparent PNG canvas to actual ink bounds (high sharpness + compact vault
   function _cropCanvasToInkDataUrl(srcCanvas, pad = 10, maxOutW = 640) {
     try {
       const sw = srcCanvas.width;
@@ -716,7 +731,7 @@
   function initSignatureCreatorModal() {
     const canvas = document.getElementById('sig-draw-canvas');
     if (!canvas) return;
-    // upgrade backing buffer to crisp 2x HiDPI while keeping clean 520x160 CSS
+    // Upgrade backing buffer to crisp 2x HiDPI (1040x320) while keeping clean 520x160 CSS display!
     const SIG_SCALE = 2;
     const CSS_W = 520;
     const CSS_H = 160;
@@ -726,7 +741,7 @@
     const ctx = canvas.getContext('2d');
     let drawing = false;
     let currentStrokePts = [];
-    let strokePointsList = []; // array of { pts, color, width } in CSS coordinates for lossless
+    let strokePointsList = []; // Array of { pts, color, width } in CSS coordinates for lossless smooth redraw
 
     const drawSmoothPathOnCtx = (targetCtx, pts, color, baseW) => {
       if (!pts || pts.length === 0) return;
@@ -811,7 +826,7 @@
     const moveDraw = (e) => {
       if (!drawing) return;
       e.preventDefault();
-      // capture high-frequency coalesced events for silky-smooth uninterrupted
+      // Capture high-frequency coalesced events for silky-smooth uninterrupted pen/mouse curves!
       const events = (typeof e.getCoalescedEvents === 'function' && e.getCoalescedEvents().length > 0)
         ? e.getCoalescedEvents()
         : [e];
@@ -892,7 +907,7 @@
       reader.onload = () => {
         const img = new Image();
         img.onload = () => {
-          // high-DPI with smooth soft alpha matting + tight auto-crop
+          // High-DPI (960px) with smooth soft alpha matting (no jagged halo or broken thin ink!) + tight
           const tmp = document.createElement('canvas');
           const maxW = 960;
           const sc = Math.min(1, maxW / Math.max(1, img.width));
@@ -904,7 +919,7 @@
           tctx.drawImage(img, 0, 0, tmp.width, tmp.height);
           const idata = tctx.getImageData(0, 0, tmp.width, tmp.height);
           const d = idata.data;
-          // estimate paper background brightness from corners
+          // Estimate paper background brightness from corners
           const samplePts = [0, (tmp.width - 1) * 4, (tmp.height - 1) * tmp.width * 4, (tmp.width * tmp.height - 1) * 4];
           let bgSum = 0, bgCnt = 0;
           for (const idx of samplePts) {
@@ -948,7 +963,7 @@
           return null;
         }
         return {
-          // tightly cropped crisp HiDPI thumbnail + compact lossless Bezier vectorPaths
+          // Tightly cropped crisp HiDPI thumbnail (~4-8 KB) + compact lossless Bezier vectorPaths (~1-3 KB)!
           dataUrl: _cropCanvasToInkDataUrl(canvas, 14, 420),
           vectorPaths: [...sigDrawnStrokes],
           inkColor: sigDrawInk
@@ -961,7 +976,7 @@
           return null;
         }
         const lw = getActiveLineWidth();
-        // 2x Retina typed signature rendered & tightly auto-cropped
+        // 2x Retina typed signature rendered & tightly auto-cropped!
         const tc = document.createElement('canvas');
         tc.width = 1120;
         tc.height = 280;
@@ -1016,7 +1031,7 @@
     document.getElementById('btn-sig-save-place')?.addEventListener('click', () => handleSave(true));
   }
 
-  // interactive AcroForm Overlays
+  // Interactive AcroForm Overlays
   function clearAcroFormOverlays() {
     document.querySelectorAll('.cf-acroform-layer').forEach(el => el.remove());
     activeFormFields = [];
@@ -1049,7 +1064,7 @@
             id: 'cfb-btn-sign-vault',
             label: 'Add Signature',
             onClick: () => {
-              // use an already stored signature instead of creating another one
+              // Use an already stored signature instead of creating another one.
               const stored = loadSignatureVault();
               if (stored.length === 1) {
                 placeSavedSignature(stored[0]);
@@ -1162,7 +1177,9 @@
     }
   }
 
+  
   // HEADERS, FOOTERS & BATES NUMBERING
+  
   let lastFocusedHfSlot = null;
 
   function initHeadersFootersModal() {
@@ -1267,7 +1284,9 @@
     updatePreview();
   }
 
+  
   // VISUAL PAGE CROPPING, AUTO-TRIM & AUTO-DESKEW
+  
   let visualCropState = null;
   let visualCropCleanup = null;
 
@@ -1426,9 +1445,11 @@
     }
   }
 
-  // DYNAMIC RECTANGULAR & CIRCULAR STAMPS, CLICK-TO-POINT ARROW CALLOUTS &
+  
+  // DYNAMIC RECTANGULAR & CIRCULAR STAMPS, CLICK-TO-POINT ARROW CALLOUTS & COMMENTS EXPORT
+  
   let activeStampTab = 'rect';
-  let editingStampTarget = null; // { obj, pageIndex } when double-clicking / editing an existing
+  let editingStampTarget = null; // { obj, pageIndex } when double-clicking / editing an existing stamp
   let calloutPlacementCleanup = null;
 
   function buildStampMetaLine(cfg) {
@@ -1535,7 +1556,7 @@
     const mainPx = Math.round(cfg.fontSize * scale);
     const metaPx = Math.max(20, Math.round(Math.min(26, cfg.fontSize * 0.48) * scale));
 
-    // measure text so rectangular stamp fits wide labels cleanly without clipping
+    // Measure text so rectangular stamp fits wide labels cleanly without clipping
     const measC = document.createElement('canvas');
     const mCtx = measC.getContext('2d');
     mCtx.font = `${fStyle}${mainPx}px ${cfg.fontFamily}`;
@@ -1604,7 +1625,7 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    // for Devanagari / Indic scripts, segment by whole words
+    // For Devanagari / Indic scripts, segment by whole words (preserving continuous shirorekha
     const hasIndic = /[\u0900-\u0D7F]/.test(text);
     let chars;
     if (hasIndic) {
@@ -1617,14 +1638,14 @@
     }
     const widths = chars.map(ch => Math.max(4, ctx.measureText(ch).width + (hasIndic ? 1 : 2)));
     const totalArcLen = widths.reduce((a, b) => a + b, 0);
-    // cap total sweep angle to ~220 degrees so top & bottom arcs never collide
+    // Cap total sweep angle to ~220 degrees so top & bottom arcs never collide
     const maxAngle = Math.PI * 1.18;
     const rawAngle = totalArcLen / Math.max(20, radius);
     const scaleA = rawAngle > maxAngle ? (maxAngle / rawAngle) : 1.0;
     const totalAngle = rawAngle * scaleA;
 
     if (!isBottom) {
-      // top arc: left-to-right centered at -PI/2
+      // Top arc: left-to-right centered at -PI/2
       let curAngle = -Math.PI / 2 - totalAngle / 2;
       for (let i = 0; i < chars.length; i++) {
         const charAngle = (widths[i] / Math.max(20, radius)) * scaleA;
@@ -1637,7 +1658,7 @@
         curAngle += charAngle;
       }
     } else {
-      // bottom arc: left-to-right (right-side-up) centered at +PI/2
+      // Bottom arc: left-to-right (right-side-up!) centered at +PI/2
       let curAngle = Math.PI / 2 + totalAngle / 2;
       for (let i = 0; i < chars.length; i++) {
         const charAngle = (widths[i] / Math.max(20, radius)) * scaleA;
@@ -1713,7 +1734,7 @@
       ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
       ctx.stroke();
 
-      // subtle decorative stars on left & right equator when top/bottom arc text
+      // Subtle decorative stars on left & right equator when top/bottom arc text exists
       if (cfg.topText || cfg.bottomText || metaLine) {
         ctx.fillStyle = cfg.fontColor;
         ctx.font = `700 22px ${cfg.fontFamily}`;
@@ -1739,7 +1760,7 @@
       _drawCurvedArcText(ctx, bottomArcStr, cx, cy, ringMidR, true, `${fStyle}${bPx}px ${cfg.fontFamily}`, cfg.fontColor);
     }
 
-    // center text inside the inner circle
+    // Center text inside the inner circle
     ctx.fillStyle = cfg.fontColor;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1864,7 +1885,7 @@
     stampObj.stampType = nextCfg.stampType || stampObj.stampType || 'rect';
     const dataUrl = renderStampDataUrlFromConfig(nextCfg);
 
-    // preserve visual bounding width/height & center/top-left across re-renders
+    // Preserve visual bounding width/height & center/top-left across re-renders
     const prevVisW = (stampObj.width || 180) * (stampObj.scaleX || 1);
     const prevVisH = (stampObj.height || 180) * (stampObj.scaleY || 1);
     const imgEl = new Image();
@@ -1992,7 +2013,7 @@
     );
   }
 
-  // dynamic Click-to-Point Rubber-Band Arrow Callout Engine
+  // Dynamic Click-to-Point Rubber-Band Arrow Callout Engine
   function teardownArrowCalloutPlacement() {
     if (typeof calloutPlacementCleanup === 'function') {
       try { calloutPlacementCleanup(); } catch (_) {}
@@ -2049,7 +2070,7 @@
     const dy = ay - bCy;
     const dist = Math.hypot(dx, dy);
 
-    // exact ray-rectangle intersection so arrow shaft starts cleanly at the callout
+    // Exact ray-rectangle intersection so arrow shaft starts cleanly at the callout frame edge
     let sx = bCx;
     let sy = bCy;
     if (dist > 1) {
@@ -2062,7 +2083,7 @@
       sy = bCy + dy * t;
     }
 
-    // strictly constant thin/chosen arrow strokeWidth - never thickens when dragged
+    // Strictly constant thin/chosen arrow strokeWidth — NEVER thickens when dragged far!
     const fixedW = Math.max(1, Math.min(6, Number(cfg.arrowWidth) || 2));
     const headW = Math.max(7, Math.min(18, 5.5 + fixedW * 2.1));
     const headH = Math.max(9, Math.min(22, 7.5 + fixedW * 2.4));
@@ -2073,7 +2094,7 @@
     const ux = segDist > 0.5 ? segDx / segDist : 0;
     const uy = segDist > 0.5 ? segDy / segDist : 1;
 
-    // pull shaft endpoint slightly back inside the triangle base so the tip is
+    // Pull shaft endpoint slightly back inside the triangle base so the tip is razor sharp at (ax, ay)
     const shaftEndX = segDist > headH ? (ax - ux * (headH * 0.72)) : ax;
     const shaftEndY = segDist > headH ? (ay - uy * (headH * 0.72)) : ay;
     const headCenterX = ax - ux * (headH * 0.48);
@@ -2166,7 +2187,7 @@
       ]
     );
 
-    // inject compact inline Arrow Width & Color controls right into the contextual
+    // Inject compact inline Arrow Width & Color controls right into the contextual bar
     const actionsEl = document.getElementById('cfb-actions');
     if (actionsEl) {
       const stopAll = (ev) => { ev.stopPropagation(); };
@@ -2207,7 +2228,7 @@
       bgIn.addEventListener('input', (ev) => {
         ev.stopPropagation();
         updateCalloutStyle(fc, calloutId, { bgColor: bgIn.value, isTransparent: false });
-        // update BG toggle button text in-place without destroying dropdown/color inputs
+        // Update BG toggle button text in-place without destroying dropdown/color inputs
         const bgBtn = Array.from(actionsEl.querySelectorAll('button')).find(b => /BG:/i.test(b.textContent || ''));
         if (bgBtn) bgBtn.textContent = 'BG: Solid Fill';
       });
@@ -2227,7 +2248,7 @@
     const pw = pageModel.width || 595;
     const ph = pageModel.height || 842;
     const boxW = 175;
-    // smartly place callout box near the clicked target point without ever clipping
+    // Smartly place callout box near the clicked target point without ever clipping off page edges
     let boxLeft = anchorX + 58;
     if (boxLeft + boxW + 20 > pw) boxLeft = Math.max(16, anchorX - boxW - 58);
     let boxTop = anchorY - 56;
@@ -2312,7 +2333,7 @@
       calloutConfig: { ...cfg }
     });
 
-    // live rubber-band arrow geometry binding: box drag/resize/edit OR anchor drag
+    // Live rubber-band arrow geometry binding: box drag/resize/edit OR anchor drag keeps arrow pinned
     const onLiveSync = () => syncCalloutGeometry(fc, calloutId);
     box.on('moving', onLiveSync);
     box.on('scaling', onLiveSync);
@@ -2401,7 +2422,7 @@
       ]
     );
 
-    // quick inline arrow width + transparent toggle right in placement bar
+    // Quick inline arrow width + transparent toggle right in placement bar
     const actionsEl = document.getElementById('cfb-actions');
     if (actionsEl) {
       const widthSel = document.createElement('select');
@@ -2430,7 +2451,7 @@
       btn.addEventListener('click', () => switchStampModalTab(btn.dataset.stampTab || 'rect'));
     });
 
-    // transparent BG toggle enables/disables BG color picker cleanly
+    // Transparent BG toggle enables/disables BG color picker cleanly
     const stampTrans = document.getElementById('stamp-bg-transparent');
     const stampBgIn = document.getElementById('stamp-bg-color');
     stampTrans?.addEventListener('change', () => {
@@ -2444,7 +2465,7 @@
       if (callBgIn) callBgIn.disabled = !!callTrans.checked;
     });
 
-    // bold / Italic style toggles in modal
+    // Bold / Italic style toggles in modal
     ['stamp-style-bold', 'stamp-style-italic'].forEach(id => {
       document.getElementById(id)?.addEventListener('click', (e) => {
         e.currentTarget.classList.toggle('active');
@@ -2457,7 +2478,7 @@
       });
     });
 
-    // live preview updates for every stamp field
+    // Live preview updates for every stamp field
     [
       'stamp-font-color', 'stamp-bg-color', 'stamp-show-border', 'stamp-font-family',
       'stamp-font-size', 'stamp-inc-user', 'stamp-inc-date', 'stamp-inc-time',
@@ -2469,7 +2490,7 @@
       el.addEventListener('change', updateStampLivePreview);
     });
 
-    // preset chips populate label & update preview (double-click places immediately)
+    // Preset chips populate label & update preview (double-click places immediately!)
     document.querySelectorAll('.cf-stamp-preset').forEach(btn => {
       const presetColor = btn.dataset.stampColor || '#1d4ed8';
       btn.style.color = presetColor;
@@ -2494,7 +2515,7 @@
       });
     });
 
-    // primary modal action button
+    // Primary modal action button (Place Rect / Place Circular / Click-to-Point Callout / Update
     document.getElementById('btn-place-custom-stamp')?.addEventListener('click', () => {
       if (activeStampTab === 'callout') {
         startArrowCalloutPlacementMode(readCalloutModalConfig());
@@ -2567,7 +2588,9 @@
     toast(`Exported ${all.length} comment(s) to ${stem}_comments_summary.html`, 'success', 3200);
   }
 
+  
   // SPLIT/EXTRACT, WORD/EXCEL/IMAGES EXPORT & IMAGES-TO-PDF
+  
   function initSplitAndConvertModals() {
     const modeSel = document.getElementById('split-mode-select');
     const rangeGrp = document.getElementById('split-range-group');
@@ -2645,7 +2668,7 @@
       }
     });
 
-    // images to PDF
+    // Images to PDF (smartly preserves open PDF by inserting/replacing selected empty page +
     const imgInput = document.getElementById('img2pdf-file-input');
     const imgListEl = document.getElementById('img2pdf-file-list');
     const destGroup = document.getElementById('img2pdf-dest-group');
@@ -2658,7 +2681,7 @@
       if (docOpen && insertModeSel) {
         const pIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
         const pm = window.engine && window.engine.pages ? window.engine.pages[pIdx] : null;
-        // auto-select Replace Selected Empty Page when active page is blank/empty, else
+        // Auto-select Replace Selected Empty Page when active page is blank/empty, else Insert After
         const isBlankish = !!(pm && (pm.isBlank || !pm.sourcePdfBytes || (pm.pageElement && !pm.pageElement.querySelector('.textLayer span') && (!pm.fabricCanvas || pm.fabricCanvas.getObjects().length === 0))));
         const repOpt = insertModeSel.querySelector('option[value="replace_current"]');
         if (repOpt) repOpt.textContent = isBlankish ? `Replace Selected Empty Page (Page ${pIdx + 1})` : `Replace Current Page (Page ${pIdx + 1})`;
@@ -2678,7 +2701,7 @@
       }
     });
 
-    // sync destination selector every time the Images-to-PDF modal opens
+    // Sync destination selector every time the Images-to-PDF modal opens
     ['btn-convert-images-to-pdf', 'btn-file-images-to-pdf'].forEach(btnId => {
       document.getElementById(btnId)?.addEventListener('click', () => {
         setTimeout(syncImg2PdfDestinationUI, 10);
@@ -2806,7 +2829,9 @@
     });
   }
 
+  
   // VISUAL PDF COMPARE (SIDE-BY-SIDE DIFF)
+  
   let compareResultData = null;
   let activeChangeIdx = -1;
 
@@ -2819,7 +2844,7 @@
     const oldPane = document.getElementById('compare-old-pages');
     const newPane = document.getElementById('compare-new-pages');
 
-    // synchronized scrolling between Old & New panes
+    // Synchronized scrolling between Old & New panes
     let syncingScroll = false;
     let compareJumpLockUntil = 0;
     const syncScroll = (src, dst) => {
@@ -2872,7 +2897,7 @@
       const targetOld = document.getElementById(`cmp-old-page-${ch.pageIndex}`);
       const targetNew = document.getElementById(`cmp-new-page-${ch.pageIndex}`);
 
-      // pause cross-pane sync briefly so both panes smoothly roll to their exact
+      // Pause cross-pane sync briefly so BOTH panes smoothly roll to their exact change Y without
       compareJumpLockUntil = Date.now() + 650;
       document.querySelectorAll('.cf-diff-active-focus').forEach(el => el.remove());
 
@@ -2889,7 +2914,7 @@
           const fracY = Math.max(0, Math.min(1, changeRect[1] / pdfH));
           focusOffsetY = Math.round(fracY * renH);
 
-          // highlight exact target change box visibly
+          // Highlight exact target change box visibly
           const marker = document.createElement('div');
           marker.className = 'cf-diff-active-focus';
           marker.style.cssText = `position:absolute;pointer-events:none;z-index:12;border:2.5px solid #2563eb;border-radius:4px;box-shadow:0 0 0 4px rgba(37,99,235,0.28);background:rgba(37,99,235,0.10);left:${(changeRect[0] / Math.max(1, pdfW)) * 100}%;top:${(changeRect[1] / Math.max(1, pdfH)) * 100}%;width:${Math.max(2, ((changeRect[2] - changeRect[0]) / Math.max(1, pdfW)) * 100)}%;height:${Math.max(1.5, ((changeRect[3] - changeRect[1]) / Math.max(1, pdfH)) * 100)}%;`;
@@ -3005,7 +3030,9 @@
     }
   }
 
+  
   // BOOKMARKS (TOC) EDITOR & CLICKABLE HYPERLINK TOOL
+  
   let bookmarksState = [];
   let pendingLinkRect = null;
 
@@ -3145,7 +3172,7 @@
     document.querySelectorAll('.cf-link-overlay').forEach(el => el.remove());
   }
 
-  // find the topmost linkable Fabric object under the centre of a drawn link
+  // Find the topmost linkable Fabric object under the centre of a drawn link rectangle and attach
   function attachLinkToObjectUnderRect(pending, info) {
     try {
       const pm = window.engine && window.engine.pages && window.engine.pages[pending.pageIndex];
@@ -3168,7 +3195,7 @@
         relRect: [Math.min(...us), Math.min(...vs), Math.max(...us), Math.max(...vs)]
       };
       hit.hoverCursor = 'pointer';
-      // draw live rotated-aware hyperlink underline/outline on canvas so rotating an
+      // Draw live rotated-aware hyperlink underline/outline on canvas so rotating an image rotates the
       if (!fc._linkIndicatorRenderBound) {
         fc._linkIndicatorRenderBound = true;
         fc.on('after:render', () => {
@@ -3208,7 +3235,7 @@
     }
   }
 
-  // follow a link stored on a Fabric object (Ctrl/Cmd+Click test)
+  // Follow a link stored on a Fabric object (Ctrl/Cmd+Click test).
   function followObjectLinkAt(e, wrap, pIdx) {
     const pm = window.engine && window.engine.pages && window.engine.pages[pIdx];
     const fc = pm && pm.fabricCanvas;
@@ -3233,7 +3260,7 @@
 
   async function startAddLinkMode() {
     if (!requireDoc()) return;
-    // if an interactive table is currently open, commit it first so any table cell
+    // If an interactive table is currently open, commit it first so any table cell text can be
     if (window.InteractiveTableOverlay && window.InteractiveTableOverlay.activeTable && typeof window.InteractiveTableOverlay.commitActiveTable === 'function') {
       try { await window.InteractiveTableOverlay.commitActiveTable(); } catch (_) {}
     }
@@ -3329,7 +3356,7 @@
         return;
       }
       try {
-        // attach the link to the object under the drawn box so the
+        // Attach the link to the object under the drawn box (image / text box / table / shape / emoji) so
         const attachedObj = attachLinkToObjectUnderRect(pendingLinkRect, { type: linkType, target, drawUnderline: !!document.getElementById('link-draw-underline')?.checked });
         if (attachedObj) {
           const linkPageNo = (pendingLinkRect.pageIndex || 0) + 1;
@@ -3359,7 +3386,9 @@
     });
   }
 
+  
   // ONE-CLICK FLATTEN PDF & PRIVACY METADATA SANITIZER
+  
   async function openFlattenSanitizeModal() {
     if (!requireDoc()) return;
     openModal('modal-flatten-sanitize');
@@ -3417,7 +3446,9 @@
     });
   }
 
+  
   // FIND & REPLACE (Ctrl+F), PRO READING MODES & BATCH STUDIO
+  
   let searchHits = []; // [{ pageIndex, el, spanEl, occurrenceOnPage }]
   let activeHitIdx = -1;
 
@@ -3564,7 +3595,7 @@
     document.getElementById('fr-replace-one-btn')?.addEventListener('click', () => runNativeSearchReplace(false));
     document.getElementById('fr-replace-all-btn')?.addEventListener('click', () => runNativeSearchReplace(true));
 
-    // ctrl+F global shortcut
+    // Ctrl+F global shortcut
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
         if (hasOpenDoc()) {
@@ -3578,12 +3609,12 @@
       }
     });
 
-    // pro Reading Modes (View dropdown)
+    // Pro Reading Modes (View dropdown)
     const btnSingle = document.getElementById('btn-view-single');
     const btnTwo = document.getElementById('btn-view-two-page');
     const btnComfort = document.getElementById('btn-view-comfort');
 
-    // fit both pages of the book spread inside the available viewport
+    // Fit BOTH pages of the book spread inside the available viewport (never clipped on the
     let preSpreadZoomPct = null;
     const fitSpreadZoom = () => {
       try {
@@ -3713,7 +3744,9 @@
     });
   }
 
+  
   // ENHANCE QUALITY SUITE (ERRORS, FONT SMOOTHING, IMAGES, UNIFORMITY)
+  
   let enhancePassCount = 0;
 
   function _resolveDocFontStackForUniformity(rawFont, cleanFont) {
@@ -3834,7 +3867,7 @@
       const idata = ctx.getImageData(0, 0, c.width, c.height);
       const d = idata.data;
       const [tr, tg, tb] = Array.isArray(pageBgRgb) && pageBgRgb.length === 3 ? pageBgRgb : [255, 255, 255];
-      // gently white-balance near-white background pixels toward page tone + subtle
+      // Gently white-balance near-white background pixels toward page tone + subtle contrast lift
       for (let i = 0; i < d.length; i += 4) {
         if (d[i + 3] < 20) continue;
         const luma = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
@@ -3843,7 +3876,7 @@
           d[i + 1] = Math.round(d[i + 1] * 0.35 + tg * 0.65);
           d[i + 2] = Math.round(d[i + 2] * 0.35 + tb * 0.65);
         } else {
-          // mild contrast clarity boost on midtones/darks
+          // Mild contrast clarity boost on midtones/darks
           d[i] = Math.max(0, Math.min(255, Math.round((d[i] - 128) * 1.07 + 128)));
           d[i + 1] = Math.max(0, Math.min(255, Math.round((d[i + 1] - 128) * 1.07 + 128)));
           d[i + 2] = Math.max(0, Math.min(255, Math.round((d[i + 2] - 128) * 1.07 + 128)));
@@ -3875,6 +3908,7 @@
     const domStrokeW = Math.max(0.75, Math.min(3.5, Number(profile.strokeWidth) || 1.25));
     const domStrokeCol = profile.strokeColor || '#334155';
 
+    // 1. Sync top ribbon default controls so future inserted text/shapes immediately match the
     const fontSel = document.getElementById('tool-font-family');
     if (fontSel) {
       const existing = Array.from(fontSel.options).find(o => o.value === domFontStack);
@@ -3897,6 +3931,7 @@
       sizeIn.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
+    // 2. Harmonize existing user-inserted overlay TextBoxes, Rectangles & Images (recording atomic
     const prevSnapshots = [];
     const newSnapshots = [];
     let textCount = 0;
@@ -3917,7 +3952,7 @@
         if (obj.isCalloutBox || obj.isCalloutFrame || obj.isCalloutShaft || obj.isCalloutHead || obj.isCalloutAnchor) continue;
         if (obj.isEditableStamp || obj.isVectorSignature || obj.isVectorFormMark || obj.isFormDot || obj.isFormDateMark) continue;
 
-        // harmonize inserted TextBoxes
+        // Harmonize inserted TextBoxes
         if (obj.type === 'textbox' || obj.type === 'i-text' || obj.type === 'text') {
           try {
             const prev = _captureUniformityObjectSnapshot(obj, pIdx);
@@ -3956,7 +3991,7 @@
             failures.push(`Text box on Page ${pIdx + 1}: ${exT.message}`);
           }
         }
-        // harmonize inserted Rectangles / Shapes
+        // Harmonize inserted Rectangles / Shapes
         else if (obj.type === 'rect') {
           try {
             const prev = _captureUniformityObjectSnapshot(obj, pIdx);
@@ -3975,7 +4010,7 @@
             failures.push(`Shape on Page ${pIdx + 1}: ${exR.message}`);
           }
         }
-        // harmonize user-inserted Images (exclude promoted native PDF images)
+        // Harmonize user-inserted Images (exclude promoted native PDF images)
         else if (obj.type === 'image' && !obj.isPromotedPdfImage) {
           try {
             const prev = _captureUniformityObjectSnapshot(obj, pIdx);
@@ -4202,7 +4237,7 @@
           setProgress(8 + Math.round(((idx + 1) / totalSteps) * 82), `Completed ${st.label}`);
         }
 
-        // apply updated PDF bytes into viewer first
+        // Apply updated PDF bytes into viewer first (without recording separate Undo yet — we record 1
         let newBufForUndo = prevBuffer ? prevBuffer.slice(0) : null;
         if (pdfMutated && workingB64) {
           setProgress(93, 'Rendering enhanced pages...');
@@ -4239,7 +4274,7 @@
           }
         }
 
-        // apply Document Uniformity harmonization to overlay TextBoxes, Rectangles &
+        // Apply Document Uniformity harmonization to overlay TextBoxes, Rectangles & Images
         let prevOverlaySnaps = [];
         let newOverlaySnaps = [];
         if (doUniformity && uniformityProfile) {
@@ -4277,7 +4312,7 @@
           overallPill.textContent = `${avgPct}% ${overallState === 'failed' ? 'Failed' : (overallState === 'partial' ? 'Partial' : 'Success')}`;
         }
 
-        // record ONE atomic Undo/Redo entry covering both PDF byte upgrades and
+        // Record ONE atomic Undo/Redo entry covering both PDF byte upgrades and Uniformity overlay
         if ((pdfMutated || prevOverlaySnaps.length > 0) && typeof window.recordAction === 'function') {
           window.recordAction({
             type: 'PDF_BYTES_MUTATION',
@@ -4292,7 +4327,7 @@
           if (undoBtn) undoBtn.style.display = 'inline-flex';
         }
 
-        // audit Ledger consolidated entry
+        // Audit Ledger consolidated entry
         const summaryLine = stageResults.map(r => `${r.id}:${r.percent}%`).join(', ');
         auditAction(
           'ENHANCE_QUALITY',
@@ -4316,8 +4351,9 @@
     });
   }
 
-  // universal Smooth Drag-and-Move for all Modal Dialogs & Floating Contextual Bar
+  // Universal Smooth Drag-and-Move for ALL Modal Dialogs & Floating Contextual Bar (Items #6 & #7)
   function initDraggablePopups() {
+    // 1. Make every modal-card draggable by its header bar (.cf-modal-header / .modal-header)
     document.querySelectorAll('.modal-overlay .modal-card').forEach(card => {
       const header = card.querySelector('.cf-modal-header, .modal-header');
       if (!header || header._dragBound) return;
@@ -4330,7 +4366,7 @@
         if (e.target.closest('button, input, select, textarea, a, label')) return;
         e.preventDefault();
         const rect = card.getBoundingClientRect();
-        // convert to viewport-fixed coordinates on first drag so it moves freely
+        // Convert to viewport-fixed coordinates on first drag so it moves freely anywhere
         card.style.position = 'fixed';
         card.style.margin = '0';
         card.style.left = `${Math.round(rect.left)}px`;
@@ -4361,12 +4397,12 @@
       });
     });
 
-    // freely draggable so it never blocks document text
+    // 2. Make the Contextual Feature Bar (#contextual-feature-bar — Sign, Stamps, Callout, OCR, Crop)
     const cfb = document.getElementById('contextual-feature-bar');
     if (cfb && !cfb._dragBound) {
       cfb._dragBound = true;
       cfb.title = 'Drag empty area or badge to move bar out of the way (double-click badge to re-dock)';
-      // prevent clicks/selects inside contextual bar
+      // Prevent clicks/selects inside contextual bar (e.g. Arrow Callout 2px dropdown) from dismissing
       cfb.addEventListener('click', (e) => e.stopPropagation());
       cfb.addEventListener('mousedown', (e) => {
         e.stopPropagation();
@@ -4415,17 +4451,225 @@
     }
   }
 
-  // SHAPES LIBRARY, PAGE BACKGROUND, FONT +/-, BULLETS, EMOJI
+  
+  // DRAW.IO / WORD-STYLE SHAPES LIBRARY + INTERACTIVE DRAW-ON-PAGE,
+  
+  const SHAPE_LABELS = {
+    rect: 'Rectangle',
+    roundrect: 'Rounded Rectangle',
+    circle: 'Circle / Oval',
+    triangle: 'Triangle',
+    diamond: 'Diamond',
+    pentagon: 'Pentagon',
+    hexagon: 'Hexagon',
+    star: '5-Point Star',
+    line: 'Straight Line',
+    'arrow-line': 'Line Arrow',
+    arrow: 'Right Arrow',
+    'double-arrow': 'Double Arrow',
+    chevron: 'Chevron',
+    parallelogram: 'Data / Parallelogram',
+    callout: 'Speech Callout',
+    cylinder: 'Database Cylinder',
+    plus: 'Cross / Plus',
+    check: 'Checkmark'
+  };
+
+  function isLineLikeShape(kind) {
+    return kind === 'line' || kind === 'arrow-line' || kind === 'check';
+  }
+
+  function buildFabricShape(shapeKind, spec) {
+    if (typeof fabric === 'undefined') return null;
+    const kind = shapeKind || 'rect';
+    const left = Number(spec.left || 0);
+    const top = Number(spec.top || 0);
+    const w = Math.max(4, Number(spec.width || 140));
+    const h = Math.max(4, Number(spec.height || 90));
+    const strokeCol = spec.stroke || '#2563eb';
+    const strokeW = Math.max(1, Number(spec.strokeWidth || 2));
+    const isFilled = !!spec.filled && !isLineLikeShape(kind);
+    const fillVal = isFilled ? strokeCol : 'transparent';
+
+    const common = {
+      left,
+      top,
+      stroke: strokeCol,
+      strokeWidth: strokeW,
+      strokeUniform: true,
+      strokeLineJoin: 'round',
+      strokeLineCap: 'round',
+      fill: fillVal,
+      selectable: true,
+      evented: true,
+      cornerStyle: 'circle',
+      cornerColor: '#2563eb',
+      transparentCorners: false,
+      borderColor: '#2563eb'
+    };
+
+    const makePoly = (normPts) => {
+      const pts = normPts.map(([nx, ny]) => ({ x: nx * w, y: ny * h }));
+      return new fabric.Polygon(pts, { ...common, left, top });
+    };
+
+    let obj = null;
+    if (kind === 'rect') {
+      obj = new fabric.Rect({ ...common, width: w, height: h });
+    } else if (kind === 'roundrect') {
+      const r = Math.min(18, Math.max(6, Math.min(w, h) * 0.18));
+      obj = new fabric.Rect({ ...common, width: w, height: h, rx: r, ry: r });
+    } else if (kind === 'circle') {
+      obj = new fabric.Ellipse({ ...common, rx: w / 2, ry: h / 2 });
+    } else if (kind === 'triangle') {
+      obj = new fabric.Triangle({ ...common, width: w, height: h });
+    } else if (kind === 'diamond') {
+      obj = makePoly([[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]]);
+    } else if (kind === 'pentagon') {
+      obj = makePoly([[0.5, 0], [1, 0.38], [0.81, 1], [0.19, 1], [0, 0.38]]);
+    } else if (kind === 'hexagon') {
+      obj = makePoly([[0.25, 0], [0.75, 0], [1, 0.5], [0.75, 1], [0.25, 1], [0, 0.5]]);
+    } else if (kind === 'star') {
+      const pts = [];
+      for (let k = 0; k < 10; k++) {
+        const rad = (k % 2 === 0) ? 0.5 : 0.21;
+        const ang = (Math.PI / 5) * k - Math.PI / 2;
+        pts.push([0.5 + rad * Math.cos(ang), 0.5 + rad * Math.sin(ang)]);
+      }
+      obj = makePoly(pts);
+    } else if (kind === 'arrow') {
+      obj = makePoly([
+        [0, 0.28], [0.62, 0.28], [0.62, 0],
+        [1, 0.5], [0.62, 1], [0.62, 0.72], [0, 0.72]
+      ]);
+    } else if (kind === 'double-arrow') {
+      obj = makePoly([
+        [0, 0.5], [0.28, 0], [0.28, 0.28], [0.72, 0.28], [0.72, 0],
+        [1, 0.5], [0.72, 1], [0.72, 0.72], [0.28, 0.72], [0.28, 1]
+      ]);
+    } else if (kind === 'chevron') {
+      obj = makePoly([[0, 0], [0.74, 0], [1, 0.5], [0.74, 1], [0, 1], [0.26, 0.5]]);
+    } else if (kind === 'parallelogram') {
+      obj = makePoly([[0.2, 0], [1, 0], [0.8, 1], [0, 1]]);
+    } else if (kind === 'plus') {
+      obj = makePoly([
+        [0.34, 0], [0.66, 0], [0.66, 0.34], [1, 0.34],
+        [1, 0.66], [0.66, 0.66], [0.66, 1], [0.34, 1],
+        [0.34, 0.66], [0, 0.66], [0, 0.34], [0.34, 0.34]
+      ]);
+    } else if (kind === 'callout') {
+      const r = Math.min(10, Math.min(w, h) * 0.12);
+      const bh = h * 0.74;
+      const d = `M ${r} 0 H ${w - r} Q ${w} 0 ${w} ${r} V ${bh - r} Q ${w} ${bh} ${w - r} ${bh} H ${w * 0.38} L ${w * 0.16} ${h} V ${bh} H ${r} Q 0 ${bh} 0 ${bh - r} V ${r} Q 0 0 ${r} 0 Z`;
+      obj = new fabric.Path(d, { ...common, left, top });
+    } else if (kind === 'cylinder') {
+      const ry = Math.max(6, Math.min(22, h * 0.16));
+      const d = `M 0 ${ry} A ${w / 2} ${ry} 0 1 0 ${w} ${ry} A ${w / 2} ${ry} 0 1 0 0 ${ry} Z M 0 ${ry} V ${h - ry} A ${w / 2} ${ry} 0 0 0 ${w} ${h - ry} V ${ry}`;
+      obj = new fabric.Path(d, { ...common, left, top });
+    } else if (kind === 'check') {
+      const d = `M ${w * 0.08} ${h * 0.54} L ${w * 0.38} ${h * 0.88} L ${w * 0.94} ${h * 0.12}`;
+      obj = new fabric.Path(d, { ...common, left, top, fill: 'transparent', strokeWidth: Math.max(3, strokeW + 1) });
+    } else if (kind === 'arrow-line') {
+      const x1 = (typeof spec.x1 === 'number') ? spec.x1 : left;
+      const y1 = (typeof spec.y1 === 'number') ? spec.y1 : top + h / 2;
+      const x2 = (typeof spec.x2 === 'number') ? spec.x2 : left + w;
+      const y2 = (typeof spec.y2 === 'number') ? spec.y2 : top + h / 2;
+      const ang = Math.atan2(y2 - y1, x2 - x1);
+      const len = Math.hypot(x2 - x1, y2 - y1);
+      const headLen = Math.max(10, Math.min(24, len * 0.28 + strokeW * 2));
+      const spread = Math.PI / 6.5;
+      const hx1 = x2 - headLen * Math.cos(ang - spread);
+      const hy1 = y2 - headLen * Math.sin(ang - spread);
+      const hx2 = x2 - headLen * Math.cos(ang + spread);
+      const hy2 = y2 - headLen * Math.sin(ang + spread);
+      const d = `M ${x1} ${y1} L ${x2} ${y2} M ${hx1} ${hy1} L ${x2} ${y2} L ${hx2} ${hy2}`;
+      obj = new fabric.Path(d, { ...common, fill: 'transparent', strokeWidth: Math.max(2, strokeW) });
+    } else if (kind === 'line') {
+      const x1 = (typeof spec.x1 === 'number') ? spec.x1 : left;
+      const y1 = (typeof spec.y1 === 'number') ? spec.y1 : top;
+      const x2 = (typeof spec.x2 === 'number') ? spec.x2 : left + w;
+      const y2 = (typeof spec.y2 === 'number') ? spec.y2 : top;
+      obj = new fabric.Line([x1, y1, x2, y2], {
+        stroke: strokeCol,
+        strokeWidth: Math.max(2, strokeW),
+        strokeUniform: true,
+        strokeLineCap: 'round',
+        selectable: true,
+        evented: true,
+        cornerStyle: 'circle',
+        cornerColor: '#2563eb'
+      });
+    } else {
+      obj = new fabric.Rect({ ...common, width: w, height: h });
+    }
+
+    if (obj) {
+      obj.isCustomShape = true;
+      obj.shapeKind = kind;
+      obj.isFilledRect = isFilled;
+      obj.isLineLikeShape = isLineLikeShape(kind);
+    }
+    return obj;
+  }
+
+  window.PDFShapeLibrary = {
+    LABELS: SHAPE_LABELS,
+    isLineLike: isLineLikeShape,
+    buildFabricShape
+  };
+
   function initProEnhancementsAndShortcuts() {
+    // 1. Draw.io / MS Word-Style Shapes Library (18 vector shapes + choose & drag-draw on page!)
+    let preferredShapeFillMode = 'outline'; // 'outline' | 'filled'
+    const shapesModalBody = document.getElementById('shapes-library-grid');
+    const shapesSearchInput = document.getElementById('shapes-search-input');
+    const btnOutline = document.getElementById('btn-shape-style-outline');
+    const btnFilled = document.getElementById('btn-shape-style-filled');
+
+    const syncFillToggleUI = (mode) => {
+      preferredShapeFillMode = (mode === 'filled') ? 'filled' : 'outline';
+      btnOutline?.classList.toggle('active', preferredShapeFillMode === 'outline');
+      btnFilled?.classList.toggle('active', preferredShapeFillMode === 'filled');
+      shapesModalBody?.classList.toggle('shapes-preview-filled', preferredShapeFillMode === 'filled');
+    };
+    btnOutline?.addEventListener('click', () => syncFillToggleUI('outline'));
+    btnFilled?.addEventListener('click', () => syncFillToggleUI('filled'));
+
+    const filterShapeTiles = (query) => {
+      if (!shapesModalBody) return;
+      const q = String(query || '').trim().toLowerCase();
+      shapesModalBody.querySelectorAll('.shapes-category-group').forEach(grp => {
+        let visibleCount = 0;
+        grp.querySelectorAll('.shape-tile').forEach(tile => {
+          const hay = `${tile.dataset.shape || ''} ${tile.dataset.keywords || ''} ${tile.textContent || ''}`.toLowerCase();
+          const show = !q || hay.includes(q);
+          tile.style.display = show ? '' : 'none';
+          if (show) visibleCount += 1;
+        });
+        grp.style.display = visibleCount > 0 ? '' : 'none';
+      });
+    };
+    shapesSearchInput?.addEventListener('input', () => filterShapeTiles(shapesSearchInput.value));
+
     document.getElementById('btn-insert-shapes-library')?.addEventListener('click', () => {
       if (!requireDoc()) return;
+      if (shapesSearchInput) {
+        shapesSearchInput.value = '';
+        filterShapeTiles('');
+      }
       openModal('modal-shapes-library');
     });
-    document.getElementById('shapes-library-grid')?.addEventListener('click', (e) => {
+
+    shapesModalBody?.addEventListener('click', (e) => {
       const tile = e.target.closest('.shape-tile');
       if (!tile || !requireDoc()) return;
       const shapeKind = tile.dataset.shape || 'rect';
       closeModal('modal-shapes-library');
+      if (typeof window.armInteractiveShapeTool === 'function') {
+        window.armInteractiveShapeTool(shapeKind, { filled: preferredShapeFillMode === 'filled' });
+        return;
+      }
+      // Safe fallback if armInteractiveShapeTool is unavailable
       const pIdx = (typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0);
       const pm = window.engine && window.engine.pages && window.engine.pages[pIdx];
       const fc = pm && pm.fabricCanvas;
@@ -4434,42 +4678,11 @@
       const strokeW = Math.max(1, (typeof window.getActiveStrokeWidth === 'function' ? window.getActiveStrokeWidth() : 2) || 2);
       const cx = Math.max(60, Math.round((pm.width || 595) * 0.35));
       const cy = Math.max(80, Math.round((pm.height || 842) * 0.25));
-      const common = {
-        left: cx, top: cy, stroke: strokeCol, strokeWidth: strokeW, fill: 'transparent',
-        selectable: true, evented: true, cornerStyle: 'circle', cornerColor: '#2563eb'
-      };
-      let obj = null;
-      if (shapeKind === 'rect') {
-        obj = new fabric.Rect({ ...common, width: 150, height: 80 });
-      } else if (shapeKind === 'roundrect') {
-        obj = new fabric.Rect({ ...common, width: 150, height: 80, rx: 14, ry: 14 });
-      } else if (shapeKind === 'circle') {
-        obj = new fabric.Ellipse({ ...common, rx: 65, ry: 45 });
-      } else if (shapeKind === 'triangle') {
-        obj = new fabric.Triangle({ ...common, width: 120, height: 105 });
-      } else if (shapeKind === 'arrow') {
-        obj = new fabric.Polygon([
-          { x: 0, y: 20 }, { x: 85, y: 20 }, { x: 85, y: 0 },
-          { x: 135, y: 35 }, { x: 85, y: 70 }, { x: 85, y: 50 }, { x: 0, y: 50 }
-        ], { ...common });
-      } else if (shapeKind === 'star') {
-        const pts = [];
-        for (let k = 0; k < 10; k++) {
-          const rad = (k % 2 === 0) ? 55 : 24;
-          const ang = (Math.PI / 5) * k - Math.PI / 2;
-          pts.push({ x: 55 + rad * Math.cos(ang), y: 55 + rad * Math.sin(ang) });
-        }
-        obj = new fabric.Polygon(pts, { ...common });
-      } else if (shapeKind === 'diamond') {
-        obj = new fabric.Polygon([
-          { x: 60, y: 0 }, { x: 120, y: 45 }, { x: 60, y: 90 }, { x: 0, y: 45 }
-        ], { ...common });
-      } else if (shapeKind === 'line') {
-        obj = new fabric.Line([cx, cy, cx + 160, cy], { stroke: strokeCol, strokeWidth: Math.max(2, strokeW), selectable: true, evented: true });
-      }
+      const obj = buildFabricShape(shapeKind, {
+        left: cx, top: cy, width: 150, height: 90,
+        stroke: strokeCol, strokeWidth: strokeW, filled: preferredShapeFillMode === 'filled'
+      });
       if (obj) {
-        obj.isCustomShape = true;
-        obj.shapeKind = shapeKind;
         fc.add(obj);
         fc.setActiveObject(obj);
         fc.renderAll();
@@ -4479,10 +4692,10 @@
         if (typeof window.markUnsavedChanges === 'function') window.markUnsavedChanges();
         if (typeof window.handleObjectSelection === 'function') window.handleObjectSelection(pm, obj);
         auditAction('INSERT_SHAPE', `Inserted ${shapeKind} shape on Page ${pIdx + 1}`, pIdx);
-        toast(`Inserted ${shapeKind} shape — drag corners to resize or top handle to tilt.`, 'success', 2400);
       }
     });
 
+    // 2. Page Background Color Modal
     const pgBgScope = document.getElementById('page-bg-scope');
     const pgBgRange = document.getElementById('page-bg-range');
     const pgBgInput = document.getElementById('page-bg-color-input');
@@ -4530,8 +4743,9 @@
       }
     });
 
+    // 3. Increase / Decrease Font Size by 1pt (works for selected native PDF text, Edit Text
     const stepFontSize = (delta) => {
-      // if user selected native PDF text directly, mutate its font size directly
+      // If user selected native PDF text directly (without entering Edit Text mode), mutate its font
       if (typeof window.stepSelectedNativeTextFontSize === 'function' && window.stepSelectedNativeTextFontSize(delta)) {
         return;
       }
@@ -4544,12 +4758,13 @@
     };
     const btnFsUp = document.getElementById('btn-font-size-up');
     const btnFsDn = document.getElementById('btn-font-size-down');
-    // prevent mousedown focus-steal from collapsing the user's selected PDF text
+    // Prevent mousedown focus-steal from collapsing the user's selected PDF text before click fires!
     btnFsUp?.addEventListener('mousedown', (e) => e.preventDefault());
     btnFsDn?.addEventListener('mousedown', (e) => e.preventDefault());
     btnFsUp?.addEventListener('click', () => stepFontSize(1));
     btnFsDn?.addEventListener('click', () => stepFontSize(-1));
 
+    // 4. Bullet Library
     const bulletSel = document.getElementById('bullet-library-select');
     const BULLET_STRIP_RE = /^\s*(?:[•○■★➤✓\-*]|\d+\.)\s+/;
     const applyBulletToText = (raw, sym) => {
@@ -4564,21 +4779,21 @@
       const sym = bulletSel.value;
       bulletSel.value = '';
       if (!sym) return;
-      // case A: Active interactive table cell
+      // Case A: Active interactive table cell
       if (window.InteractiveTableOverlay && window.InteractiveTableOverlay.activeTable && window.InteractiveTableOverlay._activeFocusedCell) {
         const cell = window.InteractiveTableOverlay._activeFocusedCell;
         cell.innerText = applyBulletToText(cell.innerText || '', sym);
         toast(sym === 'none' ? 'Removed bullets from table cell' : `Applied "${sym}" bullets to table cell`, 'success', 1800);
         return;
       }
-      // case B: Active inline text editor
+      // Case B: Active inline text editor
       if (window.InlineTextEditor && window.InlineTextEditor.activeEditor && window.InlineTextEditor.activeEditor.inputEl) {
         const el = window.InlineTextEditor.activeEditor.inputEl;
         el.innerText = applyBulletToText(el.innerText || '', sym);
         toast(sym === 'none' ? 'Removed bullets' : `Applied "${sym}" bullets`, 'success', 1800);
         return;
       }
-      // case C: Active Fabric TextBox
+      // Case C: Active Fabric TextBox (or insert a new bulleted TextBox on current page)
       let activeTb = null;
       let activePm = null;
       if (window.engine && Array.isArray(window.engine.pages)) {
@@ -4631,82 +4846,217 @@
       }
     });
 
-    const EMOJIS = ['✅', '❌', '⭐', '👍', '⚠️', '📌', '🔥', '💡', '❤️', '🎉', '📄', '✏️', '🔒', '📞', '📧', '📅', '⏰', '🏆', '➡️', '✔️'];
+    // 5. Tabbed Pro Emoji Dropdown Popover (Smileys, Gestures, Status, Office, Arrows —
+    const EMOJI_CATEGORIES = [
+      {
+        id: 'smileys',
+        icon: '😀',
+        label: 'Smileys & Faces',
+        emojis: [
+          '😀', '😃', '😄', '😁', '😅',
+          '😂', '🤣', '😊', '😇', '🙂',
+          '😉', '😌', '😍', '🥰', '😘',
+          '😋', '😎', '🤩', '🥳', '🤔',
+          '🤨', '😐', '😮', '😢', '😭'
+        ]
+      },
+      {
+        id: 'gestures',
+        icon: '👍',
+        label: 'Gestures & Reactions',
+        emojis: [
+          '👍', '👎', '👏', '🙌', '🤝',
+          '🙏', '👌', '✌️', '🤞', '🤟',
+          '💪', '👋', '✍️', '👆', '👇',
+          '👉', '👈', '☝️', '❤️', '🎉'
+        ]
+      },
+      {
+        id: 'status',
+        icon: '✅',
+        label: 'Status & Badges',
+        emojis: [
+          '✅', '❌', '✔️', '✖️', '⚠️',
+          '❗', '❓', 'ℹ️', '⭕', '🚫',
+          '🔴', '🟡', '🟢', '🔵', '⭐',
+          '🌟', '🔥', '💡', '📌', '🏆'
+        ]
+      },
+      {
+        id: 'office',
+        icon: '📄',
+        label: 'Office & Documents',
+        emojis: [
+          '📄', '📃', '📑', '📊', '📈',
+          '📉', '📋', '📁', '📂', '📎',
+          '✏️', '🖊️', '🔒', '🔓', '🔑',
+          '📞', '📧', '📅', '⏰', '🔍'
+        ]
+      },
+      {
+        id: 'arrows',
+        icon: '➡️',
+        label: 'Arrows & Symbols',
+        emojis: [
+          '➡️', '⬅️', '⬆️', '⬇️', '↗️',
+          '↘️', '↙️', '↖️', '↔️', '↕️',
+          '🔄', '🔁', '▶️', '◀️', '⏫',
+          '⏬', '➕', '➖', '💬', '🏁'
+        ]
+      }
+    ];
     const emojiBtn = document.getElementById('btn-insert-emoji');
     const emojiPop = document.getElementById('emoji-picker-popover');
+    const closeEmojiPop = () => {
+      if (!emojiPop) return;
+      emojiPop.style.display = 'none';
+      emojiPop.classList.remove('open');
+      emojiBtn?.setAttribute('aria-expanded', 'false');
+    };
+    const insertChosenEmoji = (em) => {
+      closeEmojiPop();
+      if (!requireDoc()) return;
+      const pIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
+      const pm = window.engine.pages[pIdx];
+      if (!pm || !pm.fabricCanvas) return;
+      const fc = pm.fabricCanvas;
+      const active = fc.getActiveObject();
+      if (active && active.isEditing && typeof active.insertChars === 'function') {
+        active.insertChars(em);
+        fc.renderAll();
+        return;
+      }
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.font = '96px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(em, 64, 68);
+      fabric.Image.fromURL(c.toDataURL('image/png'), (img) => {
+        img.set({
+          left: Math.round((pm.width || 595) * 0.42),
+          top: Math.round((pm.height || 842) * 0.28),
+          scaleX: 0.35, scaleY: 0.35,
+          selectable: true, evented: true, cornerStyle: 'circle', cornerColor: '#2563eb'
+        });
+        img.isEmojiObject = true;
+        img.emojiChar = em;
+        fc.add(img);
+        fc.setActiveObject(img);
+        fc.renderAll();
+        if (typeof window.recordAction === 'function') {
+          window.recordAction({ type: 'add', pageIndex: pIdx, object: img, subType: `Emoji (${em})` });
+        }
+        if (typeof window.markUnsavedChanges === 'function') window.markUnsavedChanges();
+        if (typeof window.handleObjectSelection === 'function') window.handleObjectSelection(pm, img);
+        auditAction('INSERT_EMOJI', `Inserted emoji ${em} on Page ${pIdx + 1}`, pIdx);
+        toast(`Inserted ${em} — drag corners to increase or reduce size!`, 'success', 2200);
+      });
+    };
+
     if (emojiPop && !emojiPop._populated) {
       emojiPop._populated = true;
-      EMOJIS.forEach(em => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'emoji-tile-btn';
-        b.textContent = em;
-        b.title = `Insert ${em}`;
-        b.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          emojiPop.style.display = 'none';
-          if (!requireDoc()) return;
-          const pIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
-          const pm = window.engine.pages[pIdx];
-          if (!pm || !pm.fabricCanvas) return;
-          const fc = pm.fabricCanvas;
-          // if editing a TextBox, insert emoji inline; otherwise insert a crisp resizable
-          const active = fc.getActiveObject();
-          if (active && active.isEditing && typeof active.insertChars === 'function') {
-            active.insertChars(em);
-            fc.renderAll();
-            return;
-          }
-          // render crisp high-DPI emoji PNG so it displays identically in all PDF viewers
-          const c = document.createElement('canvas');
-          c.width = 128; c.height = 128;
-          const ctx = c.getContext('2d');
-          ctx.font = '96px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(em, 64, 68);
-          fabric.Image.fromURL(c.toDataURL('image/png'), (img) => {
-            img.set({
-              left: Math.round((pm.width || 595) * 0.42),
-              top: Math.round((pm.height || 842) * 0.28),
-              scaleX: 0.35, scaleY: 0.35,
-              selectable: true, evented: true, cornerStyle: 'circle', cornerColor: '#2563eb'
-            });
-            img.isEmojiObject = true;
-            img.emojiChar = em;
-            fc.add(img);
-            fc.setActiveObject(img);
-            fc.renderAll();
-            if (typeof window.recordAction === 'function') {
-              window.recordAction({ type: 'add', pageIndex: pIdx, object: img, subType: `Emoji (${em})` });
-            }
-            if (typeof window.markUnsavedChanges === 'function') window.markUnsavedChanges();
-            if (typeof window.handleObjectSelection === 'function') window.handleObjectSelection(pm, img);
-            auditAction('INSERT_EMOJI', `Inserted emoji ${em} on Page ${pIdx + 1}`, pIdx);
-            toast(`Inserted ${em} — drag corners to increase or reduce size!`, 'success', 2200);
-          });
-        });
-        emojiPop.appendChild(b);
+      emojiPop.innerHTML = '';
+
+      const hdr = document.createElement('div');
+      hdr.className = 'emoji-popover-header';
+      hdr.innerHTML = '<span id="emoji-popover-cat-label">Smileys &amp; Faces</span><button type="button" class="emoji-popover-close" aria-label="Close Emoji Picker">&times;</button>';
+      hdr.querySelector('.emoji-popover-close')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        closeEmojiPop();
       });
+      emojiPop.appendChild(hdr);
+
+      const tabsRow = document.createElement('div');
+      tabsRow.className = 'emoji-popover-tabs';
+      tabsRow.setAttribute('role', 'tablist');
+      tabsRow.setAttribute('aria-label', 'Emoji Categories');
+      emojiPop.appendChild(tabsRow);
+
+      const grid = document.createElement('div');
+      grid.className = 'emoji-popover-grid';
+      emojiPop.appendChild(grid);
+
+      const catLabelEl = hdr.querySelector('#emoji-popover-cat-label');
+
+      const renderEmojiCategory = (catId) => {
+        const cat = EMOJI_CATEGORIES.find(c => c.id === catId) || EMOJI_CATEGORIES[0];
+        if (catLabelEl) catLabelEl.textContent = cat.label;
+        tabsRow.querySelectorAll('.emoji-tab-btn').forEach(tb => {
+          const isAct = tb.dataset.emojiTab === cat.id;
+          tb.classList.toggle('active', isAct);
+          tb.setAttribute('aria-selected', isAct ? 'true' : 'false');
+        });
+        grid.innerHTML = '';
+        cat.emojis.forEach(em => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'emoji-tile-btn';
+          b.textContent = em;
+          b.title = `Insert ${em}`;
+          b.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            insertChosenEmoji(em);
+          });
+          grid.appendChild(b);
+        });
+      };
+
+      EMOJI_CATEGORIES.forEach((cat, idx) => {
+        const tb = document.createElement('button');
+        tb.type = 'button';
+        tb.className = 'emoji-tab-btn' + (idx === 0 ? ' active' : '');
+        tb.dataset.emojiTab = cat.id;
+        tb.setAttribute('role', 'tab');
+        tb.setAttribute('aria-selected', idx === 0 ? 'true' : 'false');
+        tb.title = cat.label;
+        tb.textContent = cat.icon;
+        tb.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          renderEmojiCategory(cat.id);
+        });
+        tabsRow.appendChild(tb);
+      });
+
+      renderEmojiCategory('smileys');
     }
     emojiBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
       if (!emojiPop) return;
-      if (emojiPop.style.display === 'grid') {
-        emojiPop.style.display = 'none';
+      if (emojiPop.classList.contains('open')) {
+        closeEmojiPop();
       } else {
+        document.querySelectorAll('.pro-menu-anchor.open').forEach(a => a.classList.remove('open'));
+        document.getElementById('opt2-color-popover')?.classList.remove('open');
+        document.getElementById('opt2-account-menu')?.classList.remove('open');
+        emojiPop.style.display = 'block';
+        emojiPop.classList.add('open');
+        emojiBtn.setAttribute('aria-expanded', 'true');
         const r = emojiBtn.getBoundingClientRect();
-        emojiPop.style.left = `${Math.max(8, Math.min(window.innerWidth - 220, r.left))}px`;
-        emojiPop.style.top = `${r.bottom + 6}px`;
-        emojiPop.style.display = 'grid';
+        const popW = emojiPop.offsetWidth || 268;
+        const popH = emojiPop.offsetHeight || 286;
+        const leftPos = Math.max(8, Math.min(window.innerWidth - popW - 8, r.left - Math.round((popW - r.width) / 2)));
+        let topPos = r.bottom + 6;
+        if (topPos + popH > window.innerHeight - 10) {
+          topPos = Math.max(8, r.top - popH - 6);
+        }
+        emojiPop.style.left = `${Math.round(leftPos)}px`;
+        emojiPop.style.top = `${Math.round(topPos)}px`;
       }
     });
     document.addEventListener('click', (e) => {
-      if (emojiPop && emojiPop.style.display !== 'none' && !emojiPop.contains(e.target) && e.target !== emojiBtn) {
-        emojiPop.style.display = 'none';
+      if (emojiPop && emojiPop.classList.contains('open') && !emojiPop.contains(e.target) && !emojiBtn?.contains(e.target)) {
+        closeEmojiPop();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && emojiPop && emojiPop.classList.contains('open')) {
+        closeEmojiPop();
       }
     });
 
+    // 7. Ctrl+Click Hyperlink testing directly inside the PDF viewer
     document.getElementById('pages-container')?.addEventListener('click', async (e) => {
       if (!(e.ctrlKey || e.metaKey)) return;
       const wrap = e.target.closest('.page-wrapper');
@@ -4755,13 +5105,14 @@
       } catch (_) {}
     });
 
+    // 8. Complete Global Keyboard Shortcuts from Shortcut Keys/keys_v1.txt
     document.addEventListener('keydown', (e) => {
       const mod = e.ctrlKey || e.metaKey;
       const key = (e.key || '').toLowerCase();
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
       const isTextInput = tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable);
 
-      // find / Replace (Ctrl+F, Ctrl+H)
+      // Find / Replace (Ctrl+F, Ctrl+H)
       if (mod && key === 'f') {
         e.preventDefault();
         openFindReplaceBar(false);
@@ -4772,7 +5123,7 @@
         openFindReplaceBar(true);
         return;
       }
-      // file shortcuts: Ctrl+N, Ctrl+O, Ctrl+S / Ctrl+Shift+S, Ctrl+P, Ctrl+W
+      // File shortcuts: Ctrl+N (New blank page), Ctrl+O (Open), Ctrl+S / Ctrl+Shift+S (Save/Save As)
       if (mod && key === 'n' && !e.shiftKey) {
         e.preventDefault();
         document.getElementById('btn-add-blank-page')?.click();
@@ -4812,7 +5163,7 @@
         }
         return;
       }
-      // paste as plain text: Ctrl+Shift+V
+      // Paste as plain text: Ctrl+Shift+V
       if (mod && e.shiftKey && key === 'v') {
         if (!isTextInput && typeof window._performEditPaste === 'function') {
           e.preventDefault();
@@ -4820,7 +5171,7 @@
           return;
         }
       }
-      // zoom: Ctrl + / - / 0
+      // Zoom: Ctrl + / - / 0
       if (mod && (e.key === '+' || e.key === '=')) {
         e.preventDefault();
         document.getElementById('btn-zoom-in')?.click();
@@ -4836,7 +5187,7 @@
         if (typeof window._setZoomLevel === 'function') window._setZoomLevel(1.0);
         return;
       }
-      // font size step: Ctrl+] / Ctrl+[
+      // Font size step: Ctrl+] / Ctrl+[
       if (mod && e.key === ']') {
         e.preventDefault();
         stepFontSize(1);
@@ -4847,10 +5198,10 @@
         stepFontSize(-1);
         return;
       }
-      // skip object/alignment/duplicate/nudge shortcuts while typing inside
+      // Skip object/alignment/duplicate/nudge shortcuts while typing inside inputs/contenteditable
       if (isTextInput) return;
 
-      // formatting: Ctrl+L / E / R (Align Left / Center / Right)
+      // Formatting: Ctrl+L / E / R (Align Left / Center / Right)
       if (mod && (key === 'l' || key === 'e' || key === 'r')) {
         if (typeof window._handleAlignmentClick === 'function') {
           e.preventDefault();
@@ -4858,7 +5209,7 @@
           return;
         }
       }
-      // duplicate selected object: Ctrl+D
+      // Duplicate selected object: Ctrl+D (with Undo support; never duplicates locked text markup)
       if (mod && key === 'd') {
         let activeObj = null, activePm = null;
         if (window.engine && Array.isArray(window.engine.pages)) {
@@ -4883,7 +5234,7 @@
           return;
         }
       }
-      // pageUp / PageDown & Home / End page navigation (keys_v1.txt)
+      // PageUp / PageDown & Home / End page navigation (keys_v1.txt)
       if (e.key === 'PageDown' || e.key === 'PageUp') {
         const vp = document.getElementById('viewport');
         if (vp && hasOpenDoc()) {
@@ -4901,7 +5252,7 @@
           return;
         }
       }
-      // arrow keys: Nudge selected object by 1px (Shift+Arrow = 10px)
+      // Arrow keys: Nudge selected object by 1px (Shift+Arrow = 10px)
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
         let activeObj = null, activePm = null;
         if (window.engine && Array.isArray(window.engine.pages)) {
@@ -4926,15 +5277,17 @@
     });
   }
 
+  
   // INITIALIZATION & MENU WIRING
+  
   document.addEventListener('DOMContentLoaded', () => {
     initDraggablePopups();
-    // sidebar 3-tab switcher
+    // Left Rail / Sidebar tab switcher (clicking active tab collapses drawer)
     document.querySelectorAll('.sidebar-tab-btn').forEach(btn => {
-      btn.addEventListener('click', () => switchSidebarTab(btn.dataset.sidebarTab || 'pages'));
+      btn.addEventListener('click', () => switchSidebarTab(btn.dataset.sidebarTab || 'pages', true));
     });
 
-    // modal close buttons & backdrop dismissal
+    // Modal close buttons & backdrop dismissal
     document.querySelectorAll('[data-close-modal]').forEach(btn => {
       btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
     });
@@ -4958,7 +5311,7 @@
     });
     document.getElementById('btn-convert-extract-text')?.addEventListener('click', runExtractAllText);
 
-    // fill & Sign, Signature Vault & AcroForms
+    // Fill & Sign, Signature Vault & AcroForms
     initSignatureCreatorModal();
     renderSignatureVaultSidebar();
     document.getElementById('btn-insert-fill-sign')?.addEventListener('click', () => { if (requireDoc()) showFillSignContextBar(); });
@@ -4977,11 +5330,11 @@
       b.addEventListener('click', () => placeQuickFormMark(b.dataset.quickMark || '✓'));
     });
 
-    // headers, Footers & Bates
+    // Headers, Footers & Bates
     initHeadersFootersModal();
     document.getElementById('btn-insert-headers-footers')?.addEventListener('click', () => { if (requireDoc()) openModal('modal-headers-footers'); });
 
-    // crop & Auto-Deskew
+    // Crop & Auto-Deskew
     document.getElementById('btn-pages-crop')?.addEventListener('click', () => { if (requireDoc()) openModal('modal-crop-deskew'); });
     document.getElementById('btn-pages-deskew')?.addEventListener('click', () => runDeskewAction('all'));
     document.getElementById('btn-start-visual-crop')?.addEventListener('click', startVisualCropMode);
@@ -4999,21 +5352,21 @@
       });
     });
 
-    // stamps Studio, Dynamic Arrow Callout & Export Comments Summary
+    // Stamps Studio (Rectangular + Circular), Dynamic Arrow Callout & Export Comments Summary
     initStampsStudioModal();
 
-    // split/Extract, Export DOCX/XLSX/Images, Images-to-PDF
+    // Split/Extract, Export DOCX/XLSX/Images, Images-to-PDF
     initSplitAndConvertModals();
     document.getElementById('btn-pages-split-extract')?.addEventListener('click', () => { if (requireDoc()) openModal('modal-split-extract'); });
     document.getElementById('btn-convert-images')?.addEventListener('click', () => { if (requireDoc()) openModal('modal-export-images'); });
     document.getElementById('btn-convert-images-to-pdf')?.addEventListener('click', () => openModal('modal-images-to-pdf'));
     document.getElementById('btn-file-images-to-pdf')?.addEventListener('click', () => openModal('modal-images-to-pdf'));
 
-    // visual PDF Compare
+    // Visual PDF Compare
     initCompareModal();
     document.getElementById('btn-annotate-compare')?.addEventListener('click', () => { if (requireDoc()) openModal('modal-compare-pdfs'); });
 
-    // bookmarks & Hyperlinks
+    // Bookmarks & Hyperlinks
     initLinksModal();
     document.getElementById('btn-pages-bookmarks')?.addEventListener('click', () => {
       if (!requireDoc()) return;
@@ -5037,20 +5390,20 @@
     document.getElementById('btn-bookmark-save-pdf')?.addEventListener('click', saveBookmarksToPdf);
     document.getElementById('btn-insert-hyperlink')?.addEventListener('click', startAddLinkMode);
 
-    // flatten & Sanitize
+    // Flatten & Sanitize
     initFlattenSanitizeModal();
     document.getElementById('btn-protect-flatten-sanitize')?.addEventListener('click', openFlattenSanitizeModal);
 
-    // find & Replace, View Modes & Batch Studio
+    // Find & Replace, View Modes & Batch Studio
     initFindReplaceAndViewModes();
     initBatchStudioModal();
     document.getElementById('btn-file-batch-studio')?.addEventListener('click', () => openModal('modal-batch-studio'));
     document.getElementById('btn-convert-batch-studio')?.addEventListener('click', () => openModal('modal-batch-studio'));
 
-    // enhance Quality Suite
+    // Enhance Quality Suite
     initEnhanceQualityModal();
 
-    // shapes Library, Page Background, Font +/-, Bullets, Emoji, Shortcuts &
+    // Shapes Library, Page Background, Font +/-, Bullets, Emoji, Shortcuts & Two-Page Auto-Fit
     initProEnhancementsAndShortcuts();
   });
 
@@ -5117,12 +5470,12 @@
       }
     },
     onSelectionCleared() {
-      // if focus just moved to a control inside #contextual-feature-bar
+      // If focus just moved to a control inside #contextual-feature-bar (e.g. Arrow 2px dropdown), keep
       const cfbEl = document.getElementById('contextual-feature-bar');
       if (cfbEl && document.activeElement && cfbEl.contains(document.activeElement)) {
         return;
       }
-      // fade callout anchor rings cleanly when deselected so document stays clean
+      // Fade callout anchor rings cleanly when deselected so document stays clean
       if (window.engine && Array.isArray(window.engine.pages)) {
         window.engine.pages.forEach(pm => {
           if (!pm || !pm.fabricCanvas) return;

@@ -7,7 +7,7 @@ import hashlib
 import pymupdf
 from PIL import Image, ImageFilter, ImageEnhance, ImageChops, ImageOps
 
-# guard against Pillow DecompressionBomb OOM while supporting high-res scanned
+# Guard against Pillow DecompressionBomb OOM while supporting high-res scanned pages (~200 MP)
 Image.MAX_IMAGE_PIXELS = 200_000_000
 
 VALID_IMAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png')
@@ -75,7 +75,7 @@ def convert_to_monochrome_safe(img, bg_factor=1.0):
 
 
 def _is_flat_graphic(pil_im):
-    """fast content-type detector (Adobe-style): distinguishes flat UI screenshots."""
+    """Fast content-type detector (Adobe-style): distinguishes flat UI screenshots,"""
     try:
         thumb = pil_im.convert('RGB')
         if thumb.width > 128 or thumb.height > 128:
@@ -86,8 +86,8 @@ def _is_flat_graphic(pil_im):
         return False
 
 
-def _save_pdf_optimized(doc, is_orig_enc=False, password=None, orig_perms=0, subset_fonts=True):
-    """saves PDF with Adobe-style structural optimization."""
+def _save_pdf_optimized(doc, is_orig_enc=False, password=None, orig_perms=0, subset_fonts=True, fast_mode=False):
+    """Saves PDF with Adobe-style structural optimization:"""
     if subset_fonts:
         try:
             doc.subset_fonts()
@@ -95,13 +95,10 @@ def _save_pdf_optimized(doc, is_orig_enc=False, password=None, orig_perms=0, sub
             pass
 
     save_kwargs = dict(
-        garbage=4,
+        garbage=3 if fast_mode else 3,
         deflate=True,
-        deflate_images=True,
         deflate_fonts=True,
-        clean=True,
     )
-    # enable PDF 1.5 compressed object streams if supported by installed PyMuPDF
     try:
         import inspect
         sig = inspect.signature(doc.tobytes)
@@ -121,15 +118,23 @@ def _save_pdf_optimized(doc, is_orig_enc=False, password=None, orig_perms=0, sub
 
 
 def _compute_xref_effective_dpi_map(doc):
-    """computes each image XRef's maximum rendered DPI across all pages where it."""
+    """Computes each unique image XRef's rendered DPI quickly (resolves each unique XRef on"""
     eff_dpi_map = {}
+    page_count = len(doc)
+    # On large PDFs (> 40 pages), resolve each unique XRef once instead of scanning 170x repeated
+    stop_after_first = (page_count > 40)
     for page in doc:
         try:
-            for img_info in page.get_images(full=True):
+            imgs = page.get_images(full=True)
+            if not imgs:
+                continue
+            for img_info in imgs:
                 xref = img_info[0]
+                if stop_after_first and xref in eff_dpi_map:
+                    continue
                 px_w = img_info[2] or 0
                 px_h = img_info[3] or 0
-                if px_w <= 0 or px_h <= 0:
+                if px_w <= 2 or px_h <= 2:
                     continue
                 rects = page.get_image_rects(xref)
                 if not rects:
@@ -148,22 +153,23 @@ def _compute_xref_effective_dpi_map(doc):
 def _encode_single_image(pil_im, orig_raw_len, orig_w, orig_h, eff_dpi, target_dpi, scale_ratio,
                          jpeg_q, c_mode, sharpen, bg_clean, has_alpha, flatten_alpha=False,
                          prefer_smaller=True):
-    """encodes a single PIL image using Adobe-style smart rules."""
-    # compute smart resize factor: combine effective-DPI cap with manual scale_ratio
+    """Encodes a single PIL image using Adobe-style smart rules:"""
+    # Compute smart resize factor: combine effective-DPI cap with manual scale_ratio
     resize_factor = 1.0
     if target_dpi and eff_dpi and eff_dpi > (target_dpi * 1.05):
         resize_factor = min(resize_factor, target_dpi / eff_dpi)
     if scale_ratio and scale_ratio < 0.98:
-        # respect explicit manual scale down even if effective DPI metadata is
+        # Respect explicit manual scale down even if effective DPI metadata is unavailable
         resize_factor = min(resize_factor, scale_ratio)
 
     if resize_factor < 0.96:
         new_w = max(8, int(round(orig_w * resize_factor)))
         new_h = max(8, int(round(orig_h * resize_factor)))
         if new_w < orig_w or new_h < orig_h:
-            pil_im = pil_im.resize((new_w, new_h), Image.Resampling.LANCZOS)
+            resamp = Image.Resampling.BILINEAR if (orig_w * orig_h > 1_200_000) else Image.Resampling.LANCZOS
+            pil_im = pil_im.resize((new_w, new_h), resamp)
 
-    # optionally flatten alpha onto white in extreme target-size emergencies
+    # Optionally flatten alpha onto white in extreme target-size emergencies
     if has_alpha and flatten_alpha:
         bg = Image.new('RGB', pil_im.size, (255, 255, 255))
         rgba = pil_im.convert('RGBA')
@@ -171,7 +177,7 @@ def _encode_single_image(pil_im, orig_raw_len, orig_w, orig_h, eff_dpi, target_d
         pil_im = bg
         has_alpha = False
 
-    # optional visual enhancements (preserving alpha band)
+    # Optional visual enhancements (preserving alpha band)
     if sharpen > 0.0 or bg_clean > 1.0:
         alpha_band = None
         if has_alpha and pil_im.mode in ('RGBA', 'LA'):
@@ -226,13 +232,13 @@ def _encode_single_image(pil_im, orig_raw_len, orig_w, orig_h, eff_dpi, target_d
                 mono_im.save(out_b, format='PNG', optimize=True)
 
     else:
-        # smart Full-Color mode
+        # Smart Full-Color mode
         if has_alpha:
             safe_im = pil_im.convert('RGBA') if pil_im.mode not in ('RGBA', 'LA', 'P') else pil_im
             safe_im.save(out_b, format='PNG', optimize=True)
         else:
             rgb_im = pil_im.convert('RGB')
-            # progressive JPEG with 4:2:0 chroma subsampling (Adobe photo standard)
+            # Progressive JPEG with 4:2:0 chroma subsampling (Adobe photo standard)
             jpg_buf = io.BytesIO()
             try:
                 rgb_im.save(jpg_buf, format='JPEG', quality=jpeg_q, optimize=True, progressive=True, subsampling=2)
@@ -241,12 +247,12 @@ def _encode_single_image(pil_im, orig_raw_len, orig_w, orig_h, eff_dpi, target_d
                 rgb_im.save(jpg_buf, format='JPEG', quality=jpeg_q, optimize=True)
             best_bytes = jpg_buf.getvalue()
 
-            # for flat graphics/screenshots/charts, compare adaptive indexed PNG vs JPEG
-            if jpeg_q >= 25 and _is_flat_graphic(rgb_im):
+            # For flat graphics/screenshots/charts, compare adaptive indexed PNG vs JPEG and pick smaller
+            if jpeg_q >= 25 and (rgb_im.width * rgb_im.height <= 2_500_000) and _is_flat_graphic(rgb_im):
                 try:
                     png_buf = io.BytesIO()
                     pal_im = rgb_im.convert('P', palette=Image.Palette.ADAPTIVE, colors=64)
-                    pal_im.save(png_buf, format='PNG', optimize=True)
+                    pal_im.save(png_buf, format='PNG', compress_level=4, optimize=False)
                     png_bytes = png_buf.getvalue()
                     if len(png_bytes) < len(best_bytes):
                         best_bytes = png_bytes
@@ -255,7 +261,7 @@ def _encode_single_image(pil_im, orig_raw_len, orig_w, orig_h, eff_dpi, target_d
             out_b = io.BytesIO(best_bytes)
 
     encoded = out_b.getvalue()
-    # never-bloat per-image guard when no deliberate color/sharpen/bg visual
+    # Never-bloat per-image guard when no deliberate color/sharpen/bg visual transform was requested
     if prefer_smaller and c_mode == 'color' and sharpen <= 0.0 and bg_clean <= 1.0 and orig_raw_len > 0:
         if len(encoded) >= orig_raw_len:
             return None
@@ -263,7 +269,7 @@ def _encode_single_image(pil_im, orig_raw_len, orig_w, orig_h, eff_dpi, target_d
 
 
 def probe_pdf_components(pdf_bytes, password=None):
-    """rapidly probes the PDF structure using PyMuPDF and computes both exact."""
+    """Rapidly probes the PDF structure using PyMuPDF and computes BOTH exact component"""
     doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     try:
         is_enc = bool(doc.is_encrypted)
@@ -335,31 +341,37 @@ def probe_pdf_components(pdf_bytes, password=None):
             except Exception as e:
                 log_diagnostic_exception("Probing page contents stream", "probe_pdf_components", e)
 
-        has_native_text = any(len(page.get_text().strip()) > 0 for page in doc)
+        # Fast non-blocking text detection (check first 5 pages instead of extracting text on all 171
+        has_native_text = any(len(doc[pi].get_text().strip()) > 0 for pi in range(min(5, len(doc))))
         page_count = len(doc)
         image_bytes = min(total_bytes, image_bytes)
         font_bytes = min(total_bytes, font_bytes)
         content_bytes = min(total_bytes, content_bytes)
         other_bytes = max(0, total_bytes - (image_bytes + font_bytes + content_bytes))
 
-        # measure real lossless optimization
+        # Fast structural lossless floor estimate:
         lossless_bytes = total_bytes
-        try:
-            d_lossless = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+        if page_count <= 25 and total_bytes <= 4 * 1024 * 1024:
             try:
-                if d_lossless.is_encrypted and password:
-                    d_lossless.authenticate(password)
-                ll_out = _save_pdf_optimized(d_lossless, is_orig_enc=is_enc, password=password, orig_perms=orig_perms, subset_fonts=True)
-                lossless_bytes = min(total_bytes, len(ll_out))
-            finally:
-                d_lossless.close()
-        except Exception:
-            lossless_bytes = total_bytes
+                d_lossless = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+                try:
+                    if d_lossless.is_encrypted and password:
+                        d_lossless.authenticate(password)
+                    ll_out = _save_pdf_optimized(d_lossless, is_orig_enc=is_enc, password=password, orig_perms=orig_perms, subset_fonts=True, fast_mode=True)
+                    lossless_bytes = min(total_bytes, len(ll_out))
+                finally:
+                    d_lossless.close()
+            except Exception:
+                lossless_bytes = total_bytes
+        else:
+            est_font_save = int(font_bytes * 0.35) if font_bytes > 64 * 1024 else 0
+            est_obj_save = int(other_bytes * 0.15)
+            lossless_bytes = max(2048, total_bytes - est_font_save - est_obj_save)
 
-        # non-image floor after font subsetting & object stream compression
+        # Non-image floor after font subsetting & object stream compression
         non_image_floor_bytes = max(2048, lossless_bytes - image_bytes)
 
-        # sample up to 3 largest images to measure real empirical compression ratios
+        # Sample up to 2 largest images (3 on small docs) to measure empirical compression ratios fast!
         sample_ratios = {
             "color_q70": 0.72,
             "color_q40": 0.45,
@@ -372,7 +384,7 @@ def probe_pdf_components(pdf_bytes, password=None):
         }
         if largest_images:
             largest_images.sort(reverse=True)
-            samples = largest_images[:3]
+            samples = largest_images[:(2 if page_count > 30 else 3)]
             sample_orig_sum = 0
             acc = {k: 0 for k in sample_ratios}
             for sz, sxref in samples:
@@ -441,8 +453,9 @@ def probe_pdf_components(pdf_bytes, password=None):
 
 def _run_single_compression_pass(input_bytes, quality=35, dpi=150, c_mode='color', sharpen=0.0,
                                  bg_clean=1.0, scale=1.0, password=None, log_fn=None,
-                                 flatten_alpha=False, scrub_metadata=False, subset_fonts=True):
-    """executes a single Adobe-style optimization pass using PyMuPDF + Pillow."""
+                                 flatten_alpha=False, scrub_metadata=False, subset_fonts=True,
+                                 eff_dpi_map=None, image_extract_cache=None):
+    """Executes a single Adobe-style optimization pass using PyMuPDF + Pillow:"""
     doc = pymupdf.open(stream=input_bytes, filetype="pdf")
     try:
         is_orig_enc = bool(doc.is_encrypted)
@@ -450,7 +463,8 @@ def _run_single_compression_pass(input_bytes, quality=35, dpi=150, c_mode='color
         if is_orig_enc and password:
             doc.authenticate(password)
 
-        eff_dpi_map = _compute_xref_effective_dpi_map(doc)
+        if eff_dpi_map is None:
+            eff_dpi_map = _compute_xref_effective_dpi_map(doc)
         processed_xrefs = set()
         encoded_hash_cache = {}
 
@@ -467,30 +481,52 @@ def _run_single_compression_pass(input_bytes, quality=35, dpi=150, c_mode='color
                 processed_xrefs.add(xref)
 
                 try:
-                    ext_data = doc.extract_image(xref)
-                    if not ext_data or not ext_data.get('image'):
+                    # Reuse cached raw image + smask bytes across multi-tier target passes (zero duplicate
+                    if image_extract_cache is not None and xref in image_extract_cache:
+                        cached_entry = image_extract_cache[xref]
+                    else:
+                        ext_data = doc.extract_image(xref)
+                        if not ext_data or not ext_data.get('image'):
+                            cached_entry = None
+                        else:
+                            sm_bytes = None
+                            if smask_xref > 0:
+                                try:
+                                    sm_data = doc.extract_image(smask_xref)
+                                    if sm_data and sm_data.get('image'):
+                                        sm_bytes = sm_data['image']
+                                except Exception as e_sm:
+                                    log_diagnostic_exception(f"Loading SMask {smask_xref} for xref {xref}", "_run_single_compression_pass", e_sm, log_fn=log_fn)
+                            cached_entry = (ext_data['image'], sm_bytes)
+                        if image_extract_cache is not None:
+                            image_extract_cache[xref] = cached_entry
+
+                    if not cached_entry:
                         continue
 
-                    raw_bytes = ext_data['image']
+                    raw_bytes, sm_bytes = cached_entry
                     raw_len = len(raw_bytes)
+                    # Skip tiny <= 2KB icons/logos unless color/monochrome transform was requested
+                    if raw_len <= 2048 and c_mode == 'color' and sharpen <= 0.0 and bg_clean <= 1.0:
+                        continue
+
                     pil_im = Image.open(io.BytesIO(raw_bytes))
                     orig_w, orig_h = pil_im.width, pil_im.height
+                    if orig_w <= 2 and orig_h <= 2:
+                        continue
 
-                    # synchronize separate /SMask as alpha channel before scaling
                     smask_merged = False
-                    if smask_xref > 0:
+                    if sm_bytes:
                         try:
-                            sm_data = doc.extract_image(smask_xref)
-                            if sm_data and sm_data.get('image'):
-                                sm_im = Image.open(io.BytesIO(sm_data['image'])).convert('L')
-                                if sm_im.size != pil_im.size:
-                                    sm_im = sm_im.resize(pil_im.size, Image.Resampling.LANCZOS)
-                                rgba_im = pil_im.convert('RGBA')
-                                rgba_im.putalpha(sm_im)
-                                pil_im = rgba_im
-                                smask_merged = True
+                            sm_im = Image.open(io.BytesIO(sm_bytes)).convert('L')
+                            if sm_im.size != pil_im.size:
+                                sm_im = sm_im.resize(pil_im.size, Image.Resampling.BILINEAR)
+                            rgba_im = pil_im.convert('RGBA')
+                            rgba_im.putalpha(sm_im)
+                            pil_im = rgba_im
+                            smask_merged = True
                         except Exception as e_sm:
-                            log_diagnostic_exception(f"Loading SMask {smask_xref} for xref {xref}", "_run_single_compression_pass", e_sm, log_fn=log_fn)
+                            log_diagnostic_exception(f"Merging SMask {smask_xref} for xref {xref}", "_run_single_compression_pass", e_sm, log_fn=log_fn)
 
                     has_alpha = (
                         smask_merged
@@ -508,7 +544,6 @@ def _run_single_compression_pass(input_bytes, quality=35, dpi=150, c_mode='color
                     if encoded_bytes is None:
                         continue
 
-                    # deduplicate identical encoded streams across pages via SHA-256
                     h_key = hashlib.sha256(encoded_bytes).hexdigest()
                     if h_key not in encoded_hash_cache:
                         encoded_hash_cache[h_key] = encoded_bytes
@@ -525,12 +560,13 @@ def _run_single_compression_pass(input_bytes, quality=35, dpi=150, c_mode='color
 
         if scrub_metadata:
             try:
-                doc.scrub(attached_files=True, clean_pages=True, embedded_files=False, xml_metadata=True)
+                # Never pass clean_pages=True here — it re-parses every vector stream and causes 504 timeouts on
+                doc.scrub(attached_files=True, clean_pages=False, embedded_files=False, xml_metadata=True)
             except Exception as e_sc:
                 log_diagnostic_exception("Scrubbing PDF metadata", "_run_single_compression_pass", e_sc, log_fn=log_fn)
 
         compressed_bytes = _save_pdf_optimized(
-            doc, is_orig_enc=is_orig_enc, password=password, orig_perms=orig_perms, subset_fonts=subset_fonts
+            doc, is_orig_enc=is_orig_enc, password=password, orig_perms=orig_perms, subset_fonts=subset_fonts, fast_mode=True
         )
     finally:
         doc.close()
@@ -540,7 +576,12 @@ def _run_single_compression_pass(input_bytes, quality=35, dpi=150, c_mode='color
 def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_factor=1.0,
                        target_size_bytes=None, color_mode='color', scale_factor=1.0,
                        is_extreme=False, log_fn=None, password=None):
-    """smart Adobe-inspired PDF Compression Engine supporting two clean."""
+    """Smart Adobe-inspired PDF Compression Engine supporting two clean mutually-exclusive modes"""
+    import time as _time
+    start_ts = _time.monotonic()
+    # Hard safety deadline well below Nginx proxy_read_timeout so users ALWAYS receive a valid result
+    max_search_seconds = 45.0
+
     def _log(msg):
         if log_fn:
             log_fn(msg)
@@ -553,11 +594,26 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
     is_extreme = bool(is_extreme)
     is_group2 = has_target or is_extreme
 
-    breakdown = probe_pdf_components(input_bytes, password=password)
+    # Precompute effective DPI map & lightweight stats ONCE (shared across all passes — zero
+    shared_eff_dpi_map = {}
+    shared_img_cache = {}
+    img_count_fast = 0
+    page_count_fast = 0
+    try:
+        _d_meta = pymupdf.open(stream=input_bytes, filetype="pdf")
+        try:
+            if _d_meta.is_encrypted and password:
+                _d_meta.authenticate(password)
+            page_count_fast = len(_d_meta)
+            shared_eff_dpi_map = _compute_xref_effective_dpi_map(_d_meta)
+            img_count_fast = len(shared_eff_dpi_map)
+        finally:
+            _d_meta.close()
+    except Exception:
+        pass
 
     _log("=================== SMART PDF COMPRESSION PIPELINE ===================")
-    _log(f"Input Document Size      : {orig_size_kb:.2f} KB ({len(input_bytes):,} bytes)")
-    _log(f"Component Breakdown      : Images: {breakdown['image_kb']} KB ({breakdown['image_count']}) | Fonts: {breakdown['font_kb']} KB | Vectors: {breakdown['content_kb']} KB | Lossless Floor: {breakdown['lossless_kb']} KB")
+    _log(f"Input Document Size      : {orig_size_kb:.2f} KB ({len(input_bytes):,} bytes) | {page_count_fast} page(s), {img_count_fast} unique image(s)")
 
     # MODE A: Manual Optimization (Group 1)
     if not is_group2:
@@ -585,23 +641,23 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
             log_fn=_log,
             flatten_alpha=False,
             scrub_metadata=False,
-            subset_fonts=True
+            subset_fonts=True,
+            eff_dpi_map=shared_eff_dpi_map,
+            image_extract_cache=shared_img_cache
         )
 
-        # never-bloat guard in standard color mode with no intentional visual transform
         if c_mode == 'color' and sharpen_factor == 0.0 and bg_factor <= 1.0 and len(compressed_data) > len(input_bytes):
             _log("Note: Output exceeded original size; retaining original compact PDF.")
             compressed_data = input_bytes
 
         new_size_kb = len(compressed_data) / 1024.0
         reduction = round(((orig_size_kb - new_size_kb) / orig_size_kb) * 100.0, 2) if orig_size_kb > 0 else 0.0
-        _log(f"Final Manual Result      : {orig_size_kb:.2f} KB -> {new_size_kb:.2f} KB ({-reduction:+.1f}%)")
+        _log(f"Final Manual Result      : {orig_size_kb:.2f} KB -> {new_size_kb:.2f} KB ({-reduction:+.1f}%) in {_time.monotonic()-start_ts:.1f}s")
         return compressed_data, orig_size_kb, new_size_kb, reduction, True
 
-    # MODE B: Group 2 - Target Maximum File Size Limit / Extreme Mode
+    # MODE B: Group 2 — Target Maximum File Size Limit / Extreme Mode
     _log(f"Active Mode              : GROUP 2 ({'Target Limit: ' + str(round(target_limit/1024.0, 1)) + ' KB' if has_target else 'Extreme Auto-Optimization'}) | Group 1 overrides IGNORED")
 
-    # extreme Mode without explicit target limit: run aggressive Adobe-style
     if is_extreme and not has_target:
         compressed_data = _run_single_compression_pass(
             input_bytes,
@@ -615,17 +671,18 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
             log_fn=_log,
             flatten_alpha=True,
             scrub_metadata=True,
-            subset_fonts=True
+            subset_fonts=True,
+            eff_dpi_map=shared_eff_dpi_map,
+            image_extract_cache=shared_img_cache
         )
         if len(compressed_data) > len(input_bytes):
             compressed_data = input_bytes
         new_size_kb = len(compressed_data) / 1024.0
         reduction = round(((orig_size_kb - new_size_kb) / orig_size_kb) * 100.0, 2) if orig_size_kb > 0 else 0.0
-        _log(f"Final Extreme Result     : {orig_size_kb:.2f} KB -> {new_size_kb:.2f} KB ({-reduction:+.1f}%)")
+        _log(f"Final Extreme Result     : {orig_size_kb:.2f} KB -> {new_size_kb:.2f} KB ({-reduction:+.1f}%) in {_time.monotonic()-start_ts:.1f}s")
         return compressed_data, orig_size_kb, new_size_kb, reduction, True
 
-    # strict Target Maximum File Size Optimization
-    best_under_target = None  # highest-quality candidate that satisfies len(b) <= target_limit
+    best_under_target = None
     smallest_overall = input_bytes
     final_desc = "Original"
 
@@ -643,7 +700,9 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
             log_fn=_log,
             flatten_alpha=flatten_alpha,
             scrub_metadata=scrub,
-            subset_fonts=True
+            subset_fonts=True,
+            eff_dpi_map=shared_eff_dpi_map,
+            image_extract_cache=shared_img_cache
         )
         kb = len(cand) / 1024.0
         _log(f"  [{label}] Mode={c_mode.upper()}, DPI={dpi}, Q={quality}% -> {kb:.2f} KB (Limit: {target_limit/1024.0:.1f} KB)")
@@ -651,14 +710,14 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
             smallest_overall = cand
             final_desc = label
         if len(cand) <= target_limit:
-            # prefer highest quality
             if best_under_target is None or len(cand) > len(best_under_target):
                 best_under_target = cand
                 final_desc = label
             return True, cand
         return False, cand
 
-    # stage 1: Lossless font subsetting + PDF 1.5 object streams + metadata scrub
+    # Stage 1: Fast Lossless pass (font subsetting + object streams + metadata scrub, NO clean_pages!)
+    ll_len = len(input_bytes)
     try:
         d_ll = pymupdf.open(stream=input_bytes, filetype="pdf")
         try:
@@ -666,13 +725,14 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
             perms = d_ll.permissions
             if is_enc and password:
                 d_ll.authenticate(password)
-            d_ll.scrub(attached_files=True, clean_pages=True, embedded_files=False, xml_metadata=True)
-            ll_bytes = _save_pdf_optimized(d_ll, is_orig_enc=is_enc, password=password, orig_perms=perms, subset_fonts=True)
-            _log(f"  [Stage 1 Lossless] Font subset + Object streams + Metadata scrub -> {len(ll_bytes)/1024.0:.2f} KB")
-            if len(ll_bytes) < len(smallest_overall):
+            d_ll.scrub(attached_files=True, clean_pages=False, embedded_files=False, xml_metadata=True)
+            ll_bytes = _save_pdf_optimized(d_ll, is_orig_enc=is_enc, password=password, orig_perms=perms, subset_fonts=True, fast_mode=True)
+            ll_len = len(ll_bytes)
+            _log(f"  [Stage 1 Lossless] Font subset + Object streams + Metadata scrub -> {ll_len/1024.0:.2f} KB")
+            if ll_len < len(smallest_overall):
                 smallest_overall = ll_bytes
                 final_desc = "Stage 1 Lossless"
-            if len(ll_bytes) <= target_limit:
+            if ll_len <= target_limit:
                 best_under_target = ll_bytes
                 final_desc = "Stage 1 Lossless (Zero Image Loss)"
         finally:
@@ -680,45 +740,52 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
     except Exception as e_ll:
         log_diagnostic_exception("Stage 1 lossless optimization", "compress_pdf_bytes", e_ll, log_fn=_log)
 
-    # stage 2: High-fidelity Full-Color effective-DPI tiers
-    if best_under_target is None:
-        # tiers ordered from highest fidelity down to compact color
-        color_tiers = [
-            ("Color High",     70, 150, 1.00, False),
-            ("Color Balanced", 45, 140, 0.90, False),
-            ("Color Compact",  28, 110, 0.75, False),
-            ("Color Ultra",    16,  90, 0.60, True),
+    # Smart Ratio-Guided Tier Selection (jumps straight to the realistic tier instead of wasting 12
+    if best_under_target is None and img_count_fast > 0:
+        needed_ratio = target_limit / float(max(1, ll_len))
+        all_tiers = [
+            # (label, quality, dpi, color_mode, scale, flatten_alpha)
+            ("Color High",          70, 150, 'color',      1.00, False),
+            ("Color Balanced",      45, 140, 'color',      0.90, False),
+            ("Color Compact",       28, 110, 'color',      0.75, False),
+            ("Color Ultra",         16,  90, 'color',      0.60, True),
+            ("Extreme Color 72DPI", 10,  72, 'color',      0.50, True),
+            ("Extreme Color 48DPI",  6,  48, 'color',      0.32, True),
+            ("Extreme Gray 60DPI",  10,  60, 'grayscale',  0.42, True),
+            ("Extreme B&W 72DPI",   10,  72, 'monochrome', 0.48, True),
         ]
-        prev_fail_tier = None
-        for label, q, dpi, sc, fl_a in color_tiers:
-            hit, _ = _try_candidate(label, q, dpi, 'color', sc, flatten_alpha=fl_a, scrub=True)
-            if hit:
-                # optional 1-step midpoint quality boost between failed higher tier & passing
-                if prev_fail_tier is not None:
-                    mid_q = int((prev_fail_tier[1] + q) / 2)
-                    mid_dpi = int((prev_fail_tier[2] + dpi) / 2)
-                    mid_sc = round((prev_fail_tier[3] + sc) / 2.0, 2)
-                    if mid_q > q + 3:
-                        _try_candidate("Color Refined", mid_q, mid_dpi, 'color', mid_sc, flatten_alpha=fl_a, scrub=True)
-                break
-            prev_fail_tier = (label, q, dpi, sc, fl_a)
+        # Start near the estimated tier so we converge in 2-3 passes instead of 8-12!
+        if needed_ratio >= 0.78:
+            start_idx = 0
+        elif needed_ratio >= 0.55:
+            start_idx = 1
+        elif needed_ratio >= 0.35:
+            start_idx = 2
+        elif needed_ratio >= 0.22:
+            start_idx = 3
+        else:
+            start_idx = 4
 
-    # stage 3: Auto-Extreme Escalation
-    if best_under_target is None:
-        extreme_tiers = [
-            ("Extreme Color 72DPI",  10, 72, 'color',     0.50, True),
-            ("Extreme Color 55DPI",   7, 55, 'color',     0.38, True),
-            ("Extreme Color 42DPI",   5, 42, 'color',     0.28, True),
-            ("Extreme Gray 72DPI",   14, 72, 'grayscale', 0.50, True),
-            ("Extreme Gray 50DPI",    7, 50, 'grayscale', 0.35, True),
-            ("Extreme Gray 36DPI",    5, 36, 'grayscale', 0.25, True),
-            ("Extreme B&W 96DPI",    10, 96, 'monochrome', 0.60, True),
-            ("Extreme B&W 60DPI",    10, 60, 'monochrome', 0.40, True),
-        ]
-        for label, q, dpi, cm, sc, fl_a in extreme_tiers:
+        prev_fail_tier = None
+        for idx_t in range(start_idx, len(all_tiers)):
+            if (_time.monotonic() - start_ts) >= max_search_seconds:
+                _log("  [Time Guard] Returning best achieved compression within time budget.")
+                break
+            label, q, dpi, cm, sc, fl_a = all_tiers[idx_t]
             hit, _ = _try_candidate(label, q, dpi, cm, sc, flatten_alpha=fl_a, scrub=True)
             if hit:
+                # If we jumped directly onto a passing tier and still have time, try 1 higher-quality refinement!
+                if prev_fail_tier is None and idx_t > 0 and (_time.monotonic() - start_ts) < (max_search_seconds * 0.6):
+                    hi = all_tiers[idx_t - 1]
+                    _try_candidate(hi[0] + " (Boost)", hi[1], hi[2], hi[3], hi[4], flatten_alpha=hi[5], scrub=True)
+                elif prev_fail_tier is not None and cm == prev_fail_tier[3] and (_time.monotonic() - start_ts) < (max_search_seconds * 0.7):
+                    mid_q = int((prev_fail_tier[1] + q) / 2)
+                    mid_dpi = int((prev_fail_tier[2] + dpi) / 2)
+                    mid_sc = round((prev_fail_tier[4] + sc) / 2.0, 2)
+                    if mid_q > q + 3:
+                        _try_candidate("Refined", mid_q, mid_dpi, cm, mid_sc, flatten_alpha=fl_a, scrub=True)
                 break
+            prev_fail_tier = (label, q, dpi, cm, sc, fl_a)
 
     if best_under_target is not None:
         compressed_data = best_under_target
@@ -732,7 +799,7 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
 
     _log("----------------------- FINAL SUMMARY -----------------------")
     _log(f"Original File Size   : {orig_size_kb:.2f} KB")
-    _log(f"Compressed File Size : {new_size_kb:.2f} KB ({-reduction:+.1f}%)")
+    _log(f"Compressed File Size : {new_size_kb:.2f} KB ({-reduction:+.1f}%) in {_time.monotonic()-start_ts:.1f}s")
     _log(f"Strategy Selected    : {final_desc}")
     _log(f"Target Status        : {'STRICT TARGET MET' if achieved_within_target else 'PHYSICAL FLOOR REACHED'}")
     _log("=============================================================")

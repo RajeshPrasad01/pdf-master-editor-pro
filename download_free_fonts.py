@@ -494,6 +494,36 @@ def _clean_negative_cache(target_dir: str, clear_all: bool = False) -> int:
         return 0
 
 
+def _confirm_third_party_license() -> bool:
+    """Display third-party font licensing terms and wait for explicit Y/Yes or N/No."""
+    print("=" * 72)
+    print("  THIRD-PARTY LICENSING TERMS & DISCLAIMER")
+    print("=" * 72)
+    print("  This tool downloads open-source fonts directly from third-party")
+    print("  vendors into your local fonts_cache/ folder:")
+    print("    - Google Fonts (SIL OFL-1.1 / Apache-2.0): https://fonts.google.com/attribution")
+    print("    - Adobe Source & IBM Plex (SIL OFL-1.1)  : https://openfontlicense.org/")
+    print("    - Microsoft Selawik & Cascadia (SIL OFL) : https://github.com/microsoft/cascadia-code/blob/main/LICENSE")
+    print("    - STIX Two Text & Math (SIL OFL-1.1)     : https://github.com/stipub/stixfonts/blob/master/OFL.txt")
+    print("    - Application License (GNU AGPL-3.0)     : https://www.gnu.org/licenses/agpl-3.0.en.html")
+    print("")
+    print("  By running this application and downloading these fonts, you agree")
+    print("  to abide by the licensing terms of the respective third-party vendors.")
+    print("=" * 72)
+    while True:
+        try:
+            ans = input("Do you accept these licensing terms and wish to continue? [Y/N]: ").strip().lower()
+        except (KeyboardInterrupt, EOFError):
+            print("\n[ABORTED] Licensing terms not accepted. No fonts were downloaded.")
+            return False
+        if ans in ("y", "yes"):
+            return True
+        if ans in ("n", "no"):
+            print("[ABORTED] Licensing terms declined. Exiting without downloading fonts.")
+            return False
+        # keep waiting on empty or unrecognized input until Y/Yes, N/No, or Ctrl+C
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Download freely licensed open-source fonts (Google, Microsoft, Adobe, IBM, STIX) into pdfEditor's fonts_cache/."
@@ -525,7 +555,15 @@ def main():
         action="store_true",
         help="Show what would be downloaded without writing files",
     )
+    parser.add_argument(
+        "--accept-license",
+        action="store_true",
+        help="Non-interactive flag confirming acceptance of third-party font licensing terms",
+    )
     args = parser.parse_args()
+
+    if not args.accept_license and not _confirm_third_party_license():
+        return 1
 
     target_dir = os.path.abspath(args.dir)
     if not args.dry_run:
