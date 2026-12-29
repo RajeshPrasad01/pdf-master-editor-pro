@@ -8269,7 +8269,16 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         if clean_path.startswith('/fonts/'):
             font_filename = os.path.basename(clean_path)
-            if not re.fullmatch(r'[A-Za-z0-9._\-]+\.(?:ttf|otf|ttc|woff2?)', font_filename, flags=re.IGNORECASE):
+            _safe_font_chars = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-')
+            _safe_font_exts = frozenset({'.ttf', '.otf', '.ttc', '.woff', '.woff2'})
+            _f_stem, _f_ext = os.path.splitext(font_filename)
+            if (
+                len(font_filename) > 128
+                or _f_ext.lower() not in _safe_font_exts
+                or not _f_stem
+                or '..' in _f_stem
+                or not set(_f_stem).issubset(_safe_font_chars)
+            ):
                 self.send_error(404, "Font not found")
                 return
             served_path = None
@@ -8288,14 +8297,18 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     _PRIVATE_RUNTIME_DIRS.get('fonts_cache'),
                 ]
                 for base_dir in font_base_dirs:
-                    if not base_dir:
+                    if not base_dir or not os.path.isdir(base_dir):
                         continue
                     real_base = os.path.realpath(base_dir)
-                    real_fc = os.path.realpath(os.path.join(real_base, font_filename))
                     try:
-                        if os.path.commonpath([real_fc, real_base]) != real_base:
-                            continue
-                    except ValueError:
+                        dir_entries = os.listdir(real_base)
+                    except OSError:
+                        continue
+                    matched_entry = next((e for e in dir_entries if e == font_filename), None)
+                    if not matched_entry:
+                        continue
+                    real_fc = os.path.normpath(os.path.realpath(os.path.join(real_base, matched_entry)))
+                    if not real_fc.startswith(real_base + os.sep):
                         continue
                     if os.path.isfile(real_fc):
                         served_path = real_fc
@@ -8773,19 +8786,11 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             return
 
         if self.path in ('/api/session/history', '/api/session-history'):
-            post_data = self.rfile.read(content_length) if content_length > 0 else b'{}'
-            req_user = ''
-            try:
-                _hp = json.loads(post_data.decode('utf-8')) if post_data else {}
-                req_user = _sanitize_display_name(_hp.get('userName'))
-            except Exception:
-                req_user = ''
+            if content_length > 0:
+                self.rfile.read(content_length)  # drain body cleanly; never reflect request body into response
             sess = ensure_session_metadata(verified_sid, self.get_client_ip(), self.headers.get('User-Agent', ''))
             history_list, resolved_user = get_merged_session_history(verified_sid, sess)
-            hdr_u = _sanitize_display_name(self.headers.get('X-User-Name') or req_user)
-            safe_user = _sanitize_display_name(resolved_user) or 'User'
-            if safe_user == 'User' and hdr_u and hdr_u != 'User':
-                safe_user = hdr_u
+            safe_user = html.escape(_sanitize_display_name(resolved_user) or 'User', quote=True)
 
             payload_bytes = json.dumps({
                 'success': True,

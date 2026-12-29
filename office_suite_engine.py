@@ -1197,35 +1197,33 @@ def _markdown_to_html(md_text: str) -> str:
             _flush_lists()
             out.append("<hr/>")
             continue
-        m_h = re.match(r"^(#{1,4})[ \t]+([^\r\n]*)$", st)
-        if m_h:
+        hash_count = len(st) - len(st.lstrip("#"))
+        if 1 <= hash_count <= 4 and len(st) > hash_count and st[hash_count] in (" ", "\t"):
             _flush_lists()
-            lvl = len(m_h.group(1))
-            out.append(f"<h{lvl}>{_inline_md(m_h.group(2))}</h{lvl}>")
+            out.append(f"<h{hash_count}>{_inline_md(st[hash_count:].lstrip(' \t'))}</h{hash_count}>")
             continue
         if st.startswith("> "):
             _flush_lists()
             out.append(f"<blockquote>{_inline_md(st[2:])}</blockquote>")
             continue
-        m_ul = re.match(r"^[-*+][ \t]+([^\r\n]*)$", st)
-        if m_ul:
+        if len(st) >= 2 and st[0] in ("-", "*", "+") and st[1] in (" ", "\t"):
             if in_ol:
                 out.append("</ol>")
                 in_ol = False
             if not in_ul:
                 out.append("<ul>")
                 in_ul = True
-            out.append(f"<li>{_inline_md(m_ul.group(1))}</li>")
+            out.append(f"<li>{_inline_md(st[2:].lstrip(' \t'))}</li>")
             continue
-        m_ol = re.match(r"^\d{1,6}\.[ \t]+([^\r\n]*)$", st)
-        if m_ol:
+        ol_num, ol_sep, ol_rest = st.partition(".")
+        if ol_sep and 1 <= len(ol_num) <= 6 and ol_num.isdigit() and ol_rest[:1] in (" ", "\t"):
             if in_ul:
                 out.append("</ul>")
                 in_ul = False
             if not in_ol:
                 out.append("<ol>")
                 in_ol = True
-            out.append(f"<li>{_inline_md(m_ol.group(1))}</li>")
+            out.append(f"<li>{_inline_md(ol_rest[1:].lstrip(' \t'))}</li>")
             continue
         _flush_lists()
         out.append(f"<p>{_inline_md(st)}</p>")

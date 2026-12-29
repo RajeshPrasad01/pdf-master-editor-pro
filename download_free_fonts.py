@@ -316,13 +316,13 @@ def _safe_child_path(base_dir: str, filename: str) -> str:
     return real_dest
 
 
-def _file_is_cached(dest_path: str) -> bool:
-    real_dest = os.path.realpath(dest_path)
-    real_parent = os.path.realpath(os.path.dirname(real_dest))
+def _file_is_cached(target_dir: str, filename: str) -> bool:
     try:
-        if os.path.commonpath([real_dest, real_parent]) != real_parent:
-            return False
+        real_dir = _resolve_safe_target_dir(target_dir)
+        real_dest = _safe_child_path(real_dir, filename)
     except ValueError:
+        return False
+    if not real_dest.startswith(real_dir + os.sep):
         return False
     if not os.path.isfile(real_dest) or os.path.getsize(real_dest) <= 1000:
         return False
@@ -369,8 +369,7 @@ def _download_google_family(family_title: str, target_dir: str, dry_run: bool = 
 
     for variant, weight, italic in STANDARD_VARIANTS:
         dest_fn = f"{compact}-{variant}.ttf"
-        dest_p = os.path.join(target_dir, dest_fn)
-        if _file_is_cached(dest_p):
+        if _file_is_cached(target_dir, dest_fn):
             stats["skipped"] += 1
             continue
         if dry_run:
@@ -419,7 +418,7 @@ def _download_google_family(family_title: str, target_dir: str, dry_run: bool = 
 def _download_microsoft_selawik(target_dir: str, dry_run: bool = False) -> dict:
     """Fetch Microsoft's official open-source Selawik (Segoe UI metric twin) from GitHub Releases."""
     stats = {"downloaded": 0, "skipped": 0, "errors": 0}
-    needed = [fn for fn in SELAWIK_FILE_MAP.values() if not _file_is_cached(os.path.join(target_dir, fn))]
+    needed = [fn for fn in SELAWIK_FILE_MAP.values() if not _file_is_cached(target_dir, fn)]
     stats["skipped"] = len(SELAWIK_FILE_MAP) - len(needed)
     if not needed:
         return stats
@@ -436,7 +435,7 @@ def _download_microsoft_selawik(target_dir: str, dry_run: bool = False) -> dict:
                 base_l = os.path.basename(info.filename.replace("\\", "/")).lower()
                 if base_l in SELAWIK_FILE_MAP:
                     out_fn = SELAWIK_FILE_MAP[base_l]
-                    if _file_is_cached(os.path.join(target_dir, out_fn)):
+                    if _file_is_cached(target_dir, out_fn):
                         continue
                     data = zf.read(info)
                     if _is_valid_sfnt(data):
@@ -461,7 +460,7 @@ def _download_microsoft_cascadia(target_dir: str, dry_run: bool = False) -> dict
         "CascadiaMono-Italic.ttf": "CascadiaMono-Italic.ttf",
         "CascadiaMono-BoldItalic.ttf": "CascadiaMono-BoldItalic.ttf",
     }
-    needed = [fn for fn in target_map.values() if not _file_is_cached(os.path.join(target_dir, fn))]
+    needed = [fn for fn in target_map.values() if not _file_is_cached(target_dir, fn)]
     stats["skipped"] = len(target_map) - len(needed)
     if not needed:
         return stats
@@ -493,7 +492,7 @@ def _download_microsoft_cascadia(target_dir: str, dry_run: bool = False) -> dict
                 base = os.path.basename(low_name)
                 if base in target_map:
                     out_fn = target_map[base]
-                    if _file_is_cached(os.path.join(target_dir, out_fn)):
+                    if _file_is_cached(target_dir, out_fn):
                         continue
                     data = zf.read(info)
                     if _is_valid_sfnt(data):
