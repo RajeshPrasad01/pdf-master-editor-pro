@@ -282,26 +282,29 @@ def _is_valid_sfnt(data: bytes) -> bool:
     return bool(data and len(data) > 1000 and data[:4] in (b"\x00\x01\x00\x00", b"true", b"OTTO"))
 
 
-def _resolve_safe_target_dir(raw_dir: str) -> str:
-    """Validates and normalizes target font cache directory against allowed base roots."""
-    candidate = os.path.realpath(os.path.abspath(str(raw_dir or os.path.join(SCRIPT_DIR, "fonts_cache"))))
-    allowed_roots = [
-        os.path.realpath(SCRIPT_DIR),
+def _resolve_safe_target_dir_with_root(raw_dir: str) -> tuple:
+    """Validates and normalizes target font cache directory strictly inside an allowed base root."""
+    real_script = os.path.realpath(SCRIPT_DIR)
+    default_dir = os.path.realpath(os.path.join(real_script, "fonts_cache"))
+    if not raw_dir:
+        return real_script, default_dir
+    candidate = os.path.normpath(os.path.realpath(os.path.abspath(str(raw_dir))))
+    allowed_roots = (
+        real_script,
         os.path.realpath(os.path.expanduser("~")),
         os.path.realpath("/opt/pdfeditor"),
         os.path.realpath("/app"),
-    ]
-    allowed_match = False
+    )
     for root in allowed_roots:
-        try:
-            if os.path.commonpath([candidate, root]) == root:
-                allowed_match = True
-                break
-        except ValueError:
-            continue
-    if not allowed_match:
-        raise ValueError(f"Target directory outside allowed roots: {candidate}")
-    return candidate
+        if candidate.startswith(root + os.sep):
+            return root, candidate
+    raise ValueError(f"Target directory outside allowed roots: {candidate}")
+
+
+def _resolve_safe_target_dir(raw_dir: str) -> str:
+    """Validates and normalizes target font cache directory against allowed base roots."""
+    _, safe_dir = _resolve_safe_target_dir_with_root(raw_dir)
+    return safe_dir
 
 
 def _safe_child_path(base_dir: str, filename: str) -> str:
@@ -626,7 +629,11 @@ def main():
     if not args.accept_license and not _confirm_third_party_license():
         return 1
 
-    target_dir = _resolve_safe_target_dir(args.dir)
+    safe_root, target_dir = _resolve_safe_target_dir_with_root(args.dir)
+    safe_root = os.path.realpath(safe_root)
+    target_dir = os.path.realpath(target_dir)
+    if not target_dir.startswith(safe_root + os.sep):
+        raise ValueError(f"Target directory outside allowed roots: {target_dir}")
     if not args.dry_run:
         try:
             os.makedirs(target_dir, exist_ok=True)
@@ -717,10 +724,11 @@ def main():
     neg_cleared = 0
     if not args.dry_run:
         neg_cleared = _clean_negative_cache(target_dir, clear_all=args.clear_neg_cache)
-        try:
-            os.utime(target_dir, None)
-        except Exception:
-            pass
+        if target_dir.startswith(safe_root + os.sep):
+            try:
+                os.utime(target_dir, None)
+            except Exception:
+                pass
 
     # Compute final folder disk stats
     font_files = []

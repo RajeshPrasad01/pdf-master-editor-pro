@@ -4673,9 +4673,19 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                         v_rule_xs.add(int(round(dr.x1 / 4.0)))
 
             tab_body_lines = [ln for ln in body_vis_lines if ln.get("_tab_segments")]
+            def _is_toc_trailing_page_num(raw_txt: str) -> bool:
+                s_val = (raw_txt or "").rstrip()
+                if not s_val:
+                    return False
+                idx = len(s_val)
+                while idx > 0 and s_val[idx - 1].isdigit() and (len(s_val) - idx) < 4:
+                    idx -= 1
+                if idx == len(s_val) or (idx > 0 and s_val[idx - 1].isdigit()):
+                    return False
+                return s_val[:idx].endswith((" ", "\t", "..."))
             toc_like_lines = sum(
                 1 for ln in tab_body_lines
-                if re.search(r'(?:\.{3,}|[ \t])\d{1,4}$', (ln.get("_text") or "").rstrip())
+                if _is_toc_trailing_page_num(ln.get("_text") or "")
             )
             is_toc_page = len(tab_body_lines) >= 4 and (toc_like_lines / float(max(1, len(tab_body_lines)))) >= 0.60
             has_grid_geometry = (len(v_rule_xs) >= 3 and len(h_rule_ys) >= 2) or (len(cell_col_xs) >= 2 and body_draw_count >= 4)
