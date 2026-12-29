@@ -14,7 +14,8 @@
   <img src="https://img.shields.io/badge/Streaming-Up%20to%202%20GB-059669?style=for-the-badge" alt="Streaming up to 2 GB">
   <a href="https://ghcr.io/rajeshprasad01/pdf-master-editor-pro"><img src="https://img.shields.io/badge/Docker-Multi--Arch%20(GHCR)-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker Multi-Arch (GHCR)"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GNU%20AGPL--3.0-DC2626?style=for-the-badge" alt="GNU AGPL-3.0"></a>
-  <a href="sonar-project.properties"><img src="https://img.shields.io/badge/SonarCloud-Ready-F3702A?style=for-the-badge&logo=sonarcloud&logoColor=white" alt="SonarCloud Ready"></a>
+  <a href="https://sonarcloud.io/summary/new_code?id=RajeshPrasad01_pdf-master-editor-pro"><img src="https://img.shields.io/sonar/quality_gate/RajeshPrasad01_pdf-master-editor-pro?server=https%3A%2F%2Fsonarcloud.io&style=for-the-badge&logo=sonarcloud&logoColor=white&label=SonarCloud" alt="SonarCloud Quality Gate"></a>
+  <a href="https://github.com/RajeshPrasad01/pdf-master-editor-pro/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/RajeshPrasad01/pdf-master-editor-pro/codeql.yml?branch=main&style=for-the-badge&logo=github&logoColor=white&label=CodeQL" alt="CodeQL Security Analysis"></a>
   <a href=".coderabbit.yaml"><img src="https://img.shields.io/badge/CodeRabbit-Configured-7C3AED?style=for-the-badge" alt="CodeRabbit Configured"></a>
 </p>
 
@@ -230,9 +231,14 @@ For private vulnerability reporting, see **[SECURITY.md](SECURITY.md)**.
 
 ## Code Quality, CI/CD &amp; Repository Security
 
-- **SonarCloud:** Configured via [`sonar-project.properties`](sonar-project.properties) (vendored libraries, fonts, and static docs excluded).
+- **SonarQube Cloud:** Live Quality Gate &amp; Automatic Analysis configured via [`.sonarcloud.properties`](.sonarcloud.properties) and [`sonar-project.properties`](sonar-project.properties) (vendored libraries, fonts, and static docs excluded).
+  <br/>
+  <a href="https://sonarcloud.io/summary/new_code?id=RajeshPrasad01_pdf-master-editor-pro"><img src="https://sonarcloud.io/api/project_badges/measure?project=RajeshPrasad01_pdf-master-editor-pro&metric=alert_status" alt="Quality Gate Status" /></a>
+  <a href="https://sonarcloud.io/summary/new_code?id=RajeshPrasad01_pdf-master-editor-pro"><img src="https://sonarcloud.io/api/project_badges/measure?project=RajeshPrasad01_pdf-master-editor-pro&metric=security_rating" alt="Security Rating" /></a>
+  <a href="https://sonarcloud.io/summary/new_code?id=RajeshPrasad01_pdf-master-editor-pro"><img src="https://sonarcloud.io/api/project_badges/measure?project=RajeshPrasad01_pdf-master-editor-pro&metric=reliability_rating" alt="Reliability Rating" /></a>
+  <a href="https://sonarcloud.io/summary/new_code?id=RajeshPrasad01_pdf-master-editor-pro"><img src="https://sonarcloud.io/api/project_badges/measure?project=RajeshPrasad01_pdf-master-editor-pro&metric=sqale_rating" alt="Maintainability Rating" /></a>
 - **CodeRabbit:** Configured via [`.coderabbit.yaml`](.coderabbit.yaml) for automated pull request reviews.
-- **GitHub CodeQL:** Automated Python &amp; JavaScript static security scanning via [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml).
+- **GitHub CodeQL:** Automated Python &amp; JavaScript static security scanning via [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml) (0 open alerts).
 - **Dependabot:** Weekly dependency update checks for `pip`, `docker`, and `github-actions` via [`.github/dependabot.yml`](.github/dependabot.yml).
 - **Multi-Arch Docker Build (GHCR):** Automated GitHub Actions workflow via [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml).
 
