@@ -1,4 +1,8 @@
-// Cross-Device & Mobile Browser Compatibility Engine (PDF Master Editor Pro)
+/**
+ * Cross-Device & Mobile Browser Compatibility Engine (PDF Master Editor Pro)
+ * Supports: iPad (iPadOS Safari/Chrome), iPhone (iOS Safari), Android (Chrome/Samsung/Firefox),
+ * and Desktop Chrome, Firefox, Edge, and Safari — 100% browser-only.
+ */
 (function () {
   'use strict';
 
@@ -77,7 +81,7 @@
     };
   }
 
-  // Cap canvas DPR on iOS / Android / tablets to avoid iOS Safari GPU canvas memory crashes (~256MB
+  // Cap canvas DPR on iOS / Android / tablets to avoid iOS Safari GPU canvas memory crashes (~256MB cap)
   function getSafePixelRatio() {
     const dpr = window.devicePixelRatio || 1;
     if (isIOS || isAndroid || (isCoarsePointer && window.innerWidth <= 1099)) {
@@ -165,7 +169,7 @@
 
     applyTouchFabricDefaults();
 
-    // 1. Mobile / Phone Slide-Over Sidebar Drawer (unblocks Option 2 .opt2-collapsed & z-index
+    // 1. Mobile / Phone Slide-Over Sidebar Drawer (unblocks Option 2 .opt2-collapsed & z-index cleanly!)
     const toggleBtn = document.getElementById('btn-mobile-sidebar-toggle');
     const backdrop = document.getElementById('mobile-sidebar-backdrop');
     const sidebarEl = document.getElementById('app-sidebar');
@@ -241,7 +245,7 @@
         if (tab) activateDrawerTab(tab);
       });
     });
-    // Auto-close mobile drawer when user taps a tool/modal button inside
+    // Auto-close mobile drawer when user taps a tool/modal button inside Convert/Protect/Sign/Bookmarks panes
     sidebarEl?.addEventListener('click', (e) => {
       if (window.innerWidth > 767 || !document.body.classList.contains('mobile-sidebar-open')) return;
       const actionBtn = e.target.closest('.opt2-drawer-action-item, #btn-sidebar-new-sig, #btn-add-blank-page, #btn-merge-pdf');
@@ -371,23 +375,29 @@
       }, { passive: true });
     });
 
-    // 5. Auto-Fit on Resize / Orientation Change on Tablets & Phones
+    // 5. Auto-Fit on Resize / Orientation Change on Tablets & Phones (rAF-deferred to avoid forced reflow violations)
     let resizeTimer = null;
+    let lastObservedWidth = window.innerWidth;
     const handleViewportChange = () => {
       if (resizeTimer) clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
-        if (window.innerWidth <= 1099 && window.engine && window.engine.pages && window.engine.pages.length > 0) {
-          autoFitToViewport();
-        }
-        if (window.innerWidth >= 1100) {
-          setDrawerOpen(false);
-        }
-      }, 220);
+        const curW = window.innerWidth;
+        const widthChanged = Math.abs(curW - lastObservedWidth) >= 8;
+        lastObservedWidth = curW;
+        window.requestAnimationFrame(() => {
+          if (widthChanged && curW <= 1099 && window.engine && window.engine.pages && window.engine.pages.length > 0) {
+            autoFitToViewport();
+          }
+          if (curW >= 1100) {
+            setDrawerOpen(false);
+          }
+        });
+      }, 240);
     };
     window.addEventListener('resize', handleViewportChange);
     window.addEventListener('orientationchange', handleViewportChange);
 
-    // 6. Offset floating text-selection toolbar upward on touchscreens so iOS/Android native callout
+    // 6. Offset floating text-selection toolbar upward on touchscreens so iOS/Android native callout never hides it
     if (isCoarsePointer) {
       const tb = document.getElementById('text-selection-toolbar');
       if (tb && typeof MutationObserver !== 'undefined') {

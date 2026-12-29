@@ -1,30 +1,44 @@
-# Python
+# Python virtual environments & caches
+venv/
+.venv/
 __pycache__/
 *.py[cod]
 *$py.class
-.venv/
-venv/
-env/
+.pytest_cache/
 
-# Runtime & cache folders
-fonts_cache/
+# Runtime data, streaming sessions & local logs
 logs/
-outputs/
 temp/
 temp_compression/
+streaming_sessions/
+sessions_store/
+outputs/
+fonts_cache/
 backup/
-*.log
-
-# Environment & secrets
-.env
-.session_secret
+backups/
+*.bak
+*.p12
+*.pfx
 *.pem
 *.key
+.env
+.session_secret
 
-# Node / IDE / OS
-node_modules/
-dist/
-.vscode/
-.idea/
+# OS / IDE clutter
 .DS_Store
 Thumbs.db
+.vscode/
+.idea/
+
+# Local-only internal release guides, previews & QA/deployment tools
+github_security_sonar_coderabbit_guide.html
+github_v0.2_publish_and_docker_guide.html
+github_*.html
+landing_previews/
+Playwright/
+issue_tracker/
+menu-map.json
+crawl-menus.js
+deploy_to_server_50.ps1
+test_*.py
+check_annots.py

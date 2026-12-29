@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""real Static Security & Hygiene Scanner for PDF Master Editor Pro."""
+"""
+Real Static Security & Hygiene Scanner for PDF Master Editor Pro.
+Performs honest AST, regex, JS sink, secrets, dependency, and HTTP-security-header checks
+across actual workspace source files and emits an HTML-escaped light-mode report.
+Never hardcodes PASS results — status is computed directly from findings.
+"""
 
 import ast
 import datetime

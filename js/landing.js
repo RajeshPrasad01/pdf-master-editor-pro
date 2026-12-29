@@ -1,4 +1,8 @@
-// PDF Editor — Pro Landing Page Controller & PDF User Metadata Utility
+/**
+ * PDF Editor — Pro Landing Page Controller & PDF User Metadata Utility
+ * Handles mandatory Full Name & E-mail onboarding, privacy exclusion toggle,
+ * seamless transition into the main editor, and standards-compliant PDF Info metadata updates.
+ */
 (function () {
   'use strict';
 
@@ -72,7 +76,10 @@
     return out;
   }
 
-  // Append active user's Full Name (and conditionally E-mail when privacy checkbox is unchecked)
+  /**
+   * Append active user's Full Name (and conditionally E-mail when privacy checkbox is unchecked)
+   * into a PDFLib.PDFDocument's Info metadata dictionary while preserving existing metadata.
+   */
   function applyUserMetadataToPdfDoc(pdfDoc) {
     if (!pdfDoc) return;
     try {
@@ -99,8 +106,11 @@
         existingAuthor = stripEmailFromString(existingAuthor, email);
       }
 
+      const modifierEntry = fullName ? ((!excludeEmail && email) ? `${fullName} <${email}>` : fullName) : '';
+      let finalAuthorList = [];
+
       if (fullName) {
-        const authorEntry = (!excludeEmail && email) ? `${fullName} <${email}>` : fullName;
+        const authorEntry = modifierEntry;
         const segments = existingAuthor
           ? existingAuthor.split(/\s*;\s*/).map(s => s.trim()).filter(Boolean)
           : [];
@@ -122,11 +132,50 @@
           segments.push(authorEntry);
         }
 
+        finalAuthorList = segments.slice();
         const finalAuthor = segments.join('; ');
         if (typeof pdfDoc.setAuthor === 'function') {
           pdfDoc.setAuthor(finalAuthor);
         }
       }
+
+      // Preserve original CreationDate if present; only initialize for brand-new documents
+      let existingCreationDate = null;
+      try {
+        existingCreationDate = (typeof pdfDoc.getCreationDate === 'function') ? pdfDoc.getCreationDate() : null;
+      } catch (_) {}
+      const nowDate = new Date();
+      if (!existingCreationDate && typeof pdfDoc.setCreationDate === 'function') {
+        try { pdfDoc.setCreationDate(nowDate); } catch (_) {}
+      }
+
+      // Preserve original Producer and append PDF Master Editor Pro
+      let existingProducer = '';
+      try {
+        existingProducer = String((typeof pdfDoc.getProducer === 'function' ? pdfDoc.getProducer() : '') || '').trim();
+      } catch (_) {}
+      if (excludeEmail && email) {
+        existingProducer = stripEmailFromString(existingProducer, email);
+      }
+      const nextProducer = existingProducer
+        ? (existingProducer.toLowerCase().includes('pdf master editor pro') ? existingProducer : `${existingProducer}; PDF Master Editor Pro`)
+        : 'PDF Master Editor Pro';
+      try {
+        if (typeof pdfDoc.setProducer === 'function') pdfDoc.setProducer(nextProducer);
+      } catch (_) {}
+
+      // Record /LastModifiedBy on Info dict (strictly honoring excludeEmail)
+      try {
+        if (modifierEntry && typeof pdfDoc.getInfoDict === 'function' && typeof PDFLib !== 'undefined' && PDFLib.PDFName) {
+          const infoDict = pdfDoc.getInfoDict();
+          const valObj = (PDFLib.PDFHexString && typeof PDFLib.PDFHexString.fromText === 'function')
+            ? PDFLib.PDFHexString.fromText(modifierEntry)
+            : PDFLib.PDFString.of(modifierEntry);
+          if (infoDict && typeof infoDict.set === 'function') {
+            infoDict.set(PDFLib.PDFName.of('LastModifiedBy'), valObj);
+          }
+        }
+      } catch (_) {}
 
       // 2. Update /Keywords and optional /ContactEmail Info key cleanly
       let existingKwRaw = '';
@@ -199,16 +248,135 @@
 
       try {
         if (typeof pdfDoc.setModificationDate === 'function') {
-          pdfDoc.setModificationDate(new Date());
+          pdfDoc.setModificationDate(nowDate);
         }
       } catch (_) {}
+
+      // 3. Embed standards-compliant ISO 16684-1 XMP Metadata stream (/Type /Metadata /Subtype /XML)
+      //    including xmpMM:DocumentID, xmpMM:InstanceID, CreateDate, ModifyDate, LastModifiedBy & xmpMM:History!
+      try {
+        if (typeof PDFLib !== 'undefined' && pdfDoc.context && pdfDoc.catalog && typeof pdfDoc.context.stream === 'function') {
+          const escXml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+          const fmtIsoLocal = (dObj) => {
+            const d = (dObj instanceof Date && !isNaN(dObj.getTime())) ? dObj : nowDate;
+            const pad = (n) => String(Math.floor(Math.abs(n))).padStart(2, '0');
+            const off = -d.getTimezoneOffset();
+            const sign = off >= 0 ? '+' : '-';
+            return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${sign}${pad(off / 60)}:${pad(off % 60)}`;
+          };
+          const randUuid = () => 'uuid:' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+            const r = (Math.random() * 16) | 0;
+            return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+          });
+          // Read existing XMP if present to preserve DocumentID & prior xmpMM:History entries
+          let existingXmp = '';
+          try {
+            const metaRef = pdfDoc.catalog.get(PDFLib.PDFName.of('Metadata'));
+            if (metaRef) {
+              const metaObj = pdfDoc.context.lookup(metaRef);
+              if (metaObj && metaObj.contents) {
+                existingXmp = new TextDecoder('utf-8', { fatal: false }).decode(metaObj.contents);
+              }
+            }
+          } catch (_) {}
+
+          const mDocId = existingXmp.match(/DocumentID[^>]*>([^<]+)<|xmpMM:DocumentID=["']([^"']+)["']/i);
+          const docId = (mDocId && (mDocId[1] || mDocId[2])) || randUuid();
+          const mOrigId = existingXmp.match(/OriginalDocumentID[^>]*>([^<]+)<|xmpMM:OriginalDocumentID=["']([^"']+)["']/i);
+          const origDocId = (mOrigId && (mOrigId[1] || mOrigId[2])) || docId;
+          const instId = randUuid();
+          const createIso = fmtIsoLocal(existingCreationDate || nowDate);
+          const modIso = fmtIsoLocal(nowDate);
+          const docTitle = (pdfDoc.getTitle && pdfDoc.getTitle()) || '';
+          const docSubj = (pdfDoc.getSubject && pdfDoc.getSubject()) || '';
+          const docCreator = (pdfDoc.getCreator && pdfDoc.getCreator()) || 'PDF Master Editor Pro';
+          const docKw = kwList.join('; ');
+
+          let priorHistoryXml = '';
+          const mHistSeq = existingXmp.match(/<xmpMM:History[\s\S]*?<rdf:Seq>([\s\S]*?)<\/rdf:Seq>/i);
+          if (mHistSeq && mHistSeq[1] && mHistSeq[1].trim()) {
+            priorHistoryXml = mHistSeq[1].trim() + '\n';
+          } else {
+            const origCreatorStr = existingAuthor ? `Original document created by ${existingAuthor}` : 'Original document created';
+            priorHistoryXml =
+              `          <rdf:li rdf:parseType="Resource">\n` +
+              `            <stEvt:action>created</stEvt:action>\n` +
+              `            <stEvt:instanceID>${escXml(randUuid())}</stEvt:instanceID>\n` +
+              `            <stEvt:when>${escXml(createIso)}</stEvt:when>\n` +
+              `            <stEvt:softwareAgent>${escXml(existingProducer || docCreator)}</stEvt:softwareAgent>\n` +
+              `            <stEvt:changed>/</stEvt:changed>\n` +
+              `            <stEvt:parameters>${escXml(origCreatorStr)}</stEvt:parameters>\n` +
+              `          </rdf:li>\n`;
+          }
+
+          const saveParams = modifierEntry ? `Saved PDF | Modified by: ${modifierEntry}` : 'Saved PDF';
+          const newEvtXml =
+            `          <rdf:li rdf:parseType="Resource">\n` +
+            `            <stEvt:action>saved</stEvt:action>\n` +
+            `            <stEvt:instanceID>${escXml(instId)}</stEvt:instanceID>\n` +
+            `            <stEvt:when>${escXml(modIso)}</stEvt:when>\n` +
+            `            <stEvt:softwareAgent>PDF Master Editor Pro</stEvt:softwareAgent>\n` +
+            `            <stEvt:changed>/content; /metadata</stEvt:changed>\n` +
+            `            <stEvt:parameters>${escXml(saveParams)}</stEvt:parameters>\n` +
+            `          </rdf:li>`;
+
+          const authorsXml = finalAuthorList.length
+            ? `      <dc:creator><rdf:Seq>${finalAuthorList.map(a => `<rdf:li>${escXml(a)}</rdf:li>`).join('')}</rdf:Seq></dc:creator>\n`
+            : '';
+
+          const xmpStr =
+            '<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>\n' +
+            '<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="PDF Master Editor Pro ISO-16684-1">\n' +
+            '  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n' +
+            '    <rdf:Description rdf:about=""\n' +
+            '      xmlns:dc="http://purl.org/dc/elements/1.1/"\n' +
+            '      xmlns:pdf="http://ns.adobe.com/pdf/1.3/"\n' +
+            '      xmlns:xmp="http://ns.adobe.com/xap/1.0/"\n' +
+            '      xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"\n' +
+            '      xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#"\n' +
+            '      xmlns:pdfx="http://ns.adobe.com/pdfx/1.3/">\n' +
+            '      <dc:format>application/pdf</dc:format>\n' +
+            `      <dc:title><rdf:Alt><rdf:li xml:lang="x-default">${escXml(docTitle)}</rdf:li></rdf:Alt></dc:title>\n` +
+            authorsXml +
+            (docSubj ? `      <dc:description><rdf:Alt><rdf:li xml:lang="x-default">${escXml(docSubj)}</rdf:li></rdf:Alt></dc:description>\n` : '') +
+            (docKw ? `      <pdf:Keywords>${escXml(docKw)}</pdf:Keywords>\n` : '') +
+            `      <pdf:Producer>${escXml(nextProducer)}</pdf:Producer>\n` +
+            `      <xmp:CreatorTool>${escXml(docCreator)}</xmp:CreatorTool>\n` +
+            `      <xmp:CreateDate>${escXml(createIso)}</xmp:CreateDate>\n` +
+            `      <xmp:ModifyDate>${escXml(modIso)}</xmp:ModifyDate>\n` +
+            `      <xmp:MetadataDate>${escXml(modIso)}</xmp:MetadataDate>\n` +
+            `      <xmpMM:DocumentID>${escXml(docId)}</xmpMM:DocumentID>\n` +
+            `      <xmpMM:OriginalDocumentID>${escXml(origDocId)}</xmpMM:OriginalDocumentID>\n` +
+            `      <xmpMM:InstanceID>${escXml(instId)}</xmpMM:InstanceID>\n` +
+            (modifierEntry ? `      <pdfx:LastModifiedBy>${escXml(modifierEntry)}</pdfx:LastModifiedBy>\n` : '') +
+            '      <xmpMM:History>\n        <rdf:Seq>\n' +
+            priorHistoryXml + newEvtXml + '\n        </rdf:Seq>\n      </xmpMM:History>\n' +
+            '    </rdf:Description>\n' +
+            '  </rdf:RDF>\n' +
+            '</x:xmpmeta>\n' +
+            '<?xpacket end="w"?>';
+
+          const xmpBytes = new TextEncoder().encode(xmpStr);
+          const xmpStream = pdfDoc.context.stream(xmpBytes, {
+            Type: 'Metadata',
+            Subtype: 'XML',
+            Length: xmpBytes.length
+          });
+          const xmpRef = pdfDoc.context.register(xmpStream);
+          pdfDoc.catalog.set(PDFLib.PDFName.of('Metadata'), xmpRef);
+        }
+      } catch (xmpErr) {
+        console.warn('[LandingMetadata] XMP stream write notice:', xmpErr);
+      }
     } catch (err) {
       console.warn('[LandingMetadata] Non-fatal metadata update notice:', err);
     }
   }
   window.applyUserMetadataToPdfDoc = applyUserMetadataToPdfDoc;
 
-  // Apply user metadata directly onto raw PDF bytes (e.g., compressed PDF downloads).
+  /**
+   * Apply user metadata directly onto raw PDF bytes (e.g., compressed PDF downloads).
+   */
   async function applyUserMetadataToPdfBytes(pdfBytes) {
     if (!pdfBytes || typeof PDFLib === 'undefined' || !PDFLib.PDFDocument) return pdfBytes;
     const profile = getLandingUserProfile();

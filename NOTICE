@@ -36,11 +36,32 @@ terms of each provider, please refer to the vendor's official license page:
 8. openpyxl — Eric Gazoni, Charlie Clark & Contributors (MIT)
    Official:   https://foss.heptapod.net/openpyxl/openpyxl/-/blob/branch/default/LICENCE.rst
 
-9. NumPy — Copyright (c) 2005-2024 NumPy Developers (BSD-3-Clause)
-   Official:   https://github.com/numpy/numpy/blob/main/LICENSE.txt
+9. python-docx — Steve Canny & Contributors (MIT)
+   Official:   https://github.com/python-openxml/python-docx/blob/master/LICENSE
 
-10. Bundled Open-Source Fonts (fonts/OFL.txt & css/fonts/OFL.txt) — SIL OFL-1.1
+10. python-pptx — Steve Canny & Contributors (MIT)
+    Official:   https://github.com/scanny/python-pptx/blob/master/LICENSE
+
+11. NumPy — Copyright (c) 2005-2024 NumPy Developers (BSD-3-Clause)
+    Official:   https://github.com/numpy/numpy/blob/main/LICENSE.txt
+
+12. Bundled Open-Source Fonts (fonts/OFL.txt & css/fonts/OFL.txt) — SIL OFL-1.1
     Carlito (Carlito Project Authors), Lato (tyPoland Lukasz Dziedzic),
     Montserrat (Montserrat Project Authors), Poppins (Poppins Project Authors),
     Source Sans 3 (Adobe).
     Official:   https://openfontlicense.org/
+
+13. QPDF (optional CLI for Phase 3 PDF Linearization) — Jay Berkenbilt & Contributors (Apache-2.0)
+    Official:   https://github.com/qpdf/qpdf/blob/main/LICENSE.txt
+
+14. pyHanko & pyhanko-certvalidator — Matthias Valvekens (MIT)
+    Official:   https://github.com/MatthiasValvekens/pyHanko/blob/master/LICENSE
+
+15. cryptography — Python Cryptographic Authority (Apache-2.0 / BSD-3-Clause)
+    Official:   https://github.com/pyca/cryptography/blob/main/LICENSE
+
+16. asn1crypto — Will Bond & Contributors (MIT)
+    Official:   https://github.com/wbond/asn1crypto/blob/master/LICENSE
+
+17. certifi — Kenneth Reitz & Contributors (MPL-2.0)
+    Official:   https://github.com/certifi/python-certifi/blob/master/LICENSE

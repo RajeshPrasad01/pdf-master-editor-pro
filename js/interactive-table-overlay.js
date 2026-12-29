@@ -1,4 +1,19 @@
-// interactive-table-overlay.js
+/**
+ * interactive-table-overlay.js
+ * 
+ * Native Interactive Rich-Text Table Component Engine for PDF Editor.
+ * Conforms to ISO 32000-1 specifications:
+ * - Asynchronous click-to-position table insertion dispatcher preventing page drift
+ * - Right margin collision deflection safety boundary (40pt clamp) & dynamic proportional column sizing
+ * - Custom inner grid border styling (Solid, Dashed, Dotted, None) & independent color palettes
+ * - Clipboard interception pipeline preserving multiline cell integrity (<br> flowable wraps)
+ * - Strict baseline 10pt font legibility clamping with downward multiline reflow
+ * - Movable transformation widget with dynamic vertical container height footprint calculation
+ * - Sub-selection rich-text run-span formatting with block-level DOM node traversal (div, p, blockquote)
+ * - Seamless root top-level menu formatting toolbar binding & range caching
+ * - Guaranteed transaction committal with isolated try/catch/finally DOM teardown
+ * - openpyxl-powered workbook sheet tab switcher and matrix hydration
+ */
 
 (function(window) {
   'use strict';
@@ -258,7 +273,10 @@
       }
     }
 
-    // Tracks the user's active text selection inside table cells to preserve
+    /**
+     * Tracks the user's active text selection inside table cells to preserve
+     * formatting selection even across subtle focus transitions.
+     */
     initSelectionTracker() {
       document.addEventListener('selectionchange', () => {
         const sel = window.getSelection();
@@ -328,7 +346,9 @@
       return true;
     }
 
-    // Applies styling formatting directly to an individual cell DOM node and data model.
+    /**
+     * Applies styling formatting directly to an individual cell DOM node and data model.
+     */
     applyFormattingToCell(cell, cmd, val = null, targetState = null) {
       if (!cell) return;
       switch (cmd) {
@@ -426,7 +446,10 @@
       }
     }
 
-    // Executes formatting command dispatched from root top-level toolbar
+    /**
+     * Executes formatting command dispatched from root top-level toolbar
+     * directly on the active contenteditable table cell or multi-cell selection.
+     */
     executeFormattingCommand(cmd, val = null) {
       if (!this.hasActiveCellFocus()) return false;
 
@@ -666,7 +689,9 @@
       return true;
     }
 
-    // Synchronizes root top-level menu formatting toolbar buttons with current cell typography.
+    /**
+     * Synchronizes root top-level menu formatting toolbar buttons with current cell typography.
+     */
     syncRootToolbarState() {
       if (!this._activeFocusedCell) return;
 
@@ -715,7 +740,10 @@
       }
     }
 
-    // Modal bindings with Asynchronous Click-to-Position Dispatcher,
+    /**
+     * Modal bindings with Asynchronous Click-to-Position Dispatcher,
+     * Inner Grid border style/color, and openpyxl file import & sheet tabs.
+     */
     initModalListeners() {
       const modal = document.getElementById('modal-table-config');
       const btnApply = document.getElementById('btn-apply-table');
@@ -966,7 +994,10 @@
       }
     }
 
-    // Transitions the editor into an active placement state.
+    /**
+     * Transitions the editor into an active placement state.
+     * Listens for a click on any .page-wrapper to resolve exact sub-pixel coordinates.
+     */
     enterPlacementMode(config) {
       this.pendingPlacement = config;
       document.body.classList.add('table-placement-active');
@@ -1122,7 +1153,7 @@
       const usedAtomicWipe = Boolean(this.activeTable._deferWipeToCommit);
       this.activeTable.originalRecord = null;
       this.destroyActiveTable();
-      // If cancelling an edit on a previously committed table, restore it cleanly instead of deleting
+      // If cancelling an edit on a previously committed table, restore it cleanly instead of deleting it!
       if (origRec && origPageModel) {
         if (!origPageModel.tables) origPageModel.tables = [];
         if (!origPageModel.tables.some(t => t.id === origRec.id)) {
@@ -1131,7 +1162,7 @@
         if (window.useEditorStore && typeof window.useEditorStore.setTableRecord === 'function') {
           window.useEditorStore.setTableRecord(origRec.id, origRec);
         }
-        // When using Control #2 atomic wipe-on-commit, the underlying PDF page was never altered on
+        // When using Control #2 atomic wipe-on-commit, the underlying PDF page was never altered on reopen -> 0ms restore!
         if (!usedAtomicWipe) {
           if (origRec.postPdfBytes && window.engine && typeof window.engine.applyNewPdfBytes === 'function') {
             await window.engine.applyNewPdfBytes(origRec.postPdfBytes.slice(0), origPageIdx);
@@ -1168,7 +1199,11 @@
       }
     }
 
-    // Instantiates an absolute CSS-positioned grid container layer over the target page wrapper.
+    /**
+     * Instantiates an absolute CSS-positioned grid container layer over the target page wrapper.
+     * Computes dynamic proportional column width sizing, enforces right-margin collision deflection
+     * (Adjustment 1: 40pt strict clamp), and clamps font size to a strict 10pt baseline.
+     */
     createTable(options = {}) {
       if (this.activeTable) {
         this.destroyActiveTable();
@@ -1196,7 +1231,7 @@
 
       const importedMatrix = options.importedMatrix || null;
 
-      // Honor user's edited row/col count while strictly enforcing Control #4 resource caps (50 rows ×
+      // Honor user's edited row/col count while strictly enforcing Control #4 resource caps (50 rows × 20 cols)
       const defaultImportedRows = importedMatrix ? (importedMatrix.numRows || importedMatrix.rows.length) : 2;
       const defaultImportedCols = importedMatrix ? (importedMatrix.numCols || importedMatrix.columns.length) : 2;
       const reqRows = (typeof options.rows === 'number' && options.rows > 0) ? options.rows : defaultImportedRows;
@@ -1216,9 +1251,13 @@
       let x0 = (typeof options.x0 === 'number') ? Math.round(options.x0) : Math.max(36, Math.round((pagePtWidth - 468) / 2));
       let y0 = (typeof options.y0 === 'number') ? Math.round(options.y0) : Math.max(72, Math.round(pagePtHeight * 0.3));
 
-      
+      // ─────────────────────────────────────────────────────────────────────────────
       // Engineering Adaptation 1: Right Margin Collision Clamp (40 pt Boundary)
-      
+      // When calculating table placement width proportions (pagePtWidth - x0 - margin),
+      // if the remaining space forces any column width to contract below 40 pt,
+      // override placement constraint, shift x0 leftward or scale and center the table,
+      // and show a corrected toast layout alert.
+      // ─────────────────────────────────────────────────────────────────────────────
       const horizontalMargin = 36; // 0.5 inch safety margin
       const maxAllowedWidth = Math.max(100, pagePtWidth - (horizontalMargin * 2));
       let minColWidth = 40;
@@ -1400,7 +1439,9 @@
       }
     }
 
-    // Instantiates interactive table directly from a 2D matrix or parsed tabular array.
+    /**
+     * Instantiates interactive table directly from a 2D matrix or parsed tabular array.
+     */
     createTableFromMatrix(matrix, options = {}) {
       if (!matrix || !matrix.rows || matrix.rows.length === 0) return;
       const numRows = matrix.rows.length;
@@ -1414,7 +1455,10 @@
       });
     }
 
-    // Resolves exact pixel origin and PDF-to-CSS scale ratios for a pageWrapper's rendered PDF
+    /**
+     * Resolves exact pixel origin and PDF-to-CSS scale ratios for a pageWrapper's rendered PDF canvas.
+     * Guarantees pixel-exact alignment between server-drawn PyMuPDF coordinates and DOM overlays.
+     */
     _getPageCanvasMetrics(pageWrapper, pageModel, zoomOverride) {
       const zoom = clampZoom(zoomOverride || window.currentZoom || 1.0);
       const wrapperStyle = pageWrapper ? window.getComputedStyle(pageWrapper) : null;
@@ -1434,7 +1478,10 @@
       return { originX, originY, scaleX, scaleY, zoom };
     }
 
-    // Assembles and mounts the interactive table overlay DOM hierarchy.
+    /**
+     * Assembles and mounts the interactive table overlay DOM hierarchy.
+     * Floating toolbar sits cleanly above the grid so container (left, top) aligns pixel-exact with PDF table (x0, y0).
+     */
     renderTableOverlay() {
       const { pageWrapper, pageIndex, data } = this.activeTable;
       const pageModel = (window.engine && window.engine.pages) ? window.engine.pages[pageIndex] : null;
@@ -1547,7 +1594,7 @@
         <span class="table-guardrail-badge" style="display:none;margin-left:6px;padding:2px 7px;border-radius:10px;font-size:10px;font-weight:600;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;white-space:nowrap;"></span>
       `;
 
-      // 3. Grid Element (opaque white base prevents underlying pre-wipe PDF table text from bleeding
+      // 3. Grid Element (opaque white base prevents underlying pre-wipe PDF table text from bleeding through during live edit)
       const gridWrap = document.createElement('div');
       gridWrap.className = 'interactive-table-grid-wrap';
 
@@ -1583,13 +1630,16 @@
       this.bindCellInteractions();
     }
 
-    // Builds and updates header row and body rows inside the grid element.
+    /**
+     * Builds and updates header row and body rows inside the grid element.
+     * Applies custom inner border styling, defensive NaN guards, and 10pt baseline clamping.
+     */
     populateGridDOM() {
       const { gridEl, data } = this.activeTable;
       const zoom = clampZoom(window.currentZoom || 1.0);
       gridEl.innerHTML = '';
 
-      // Header Row
+      // --- Header Row ---
       const headerRowEl = document.createElement('div');
       headerRowEl.className = 'table-row table-header-row';
       if (data.headerFill) headerRowEl.style.backgroundColor = data.headerFill;
@@ -1648,7 +1698,7 @@
 
       gridEl.appendChild(headerRowEl);
 
-      // Body Rows
+      // --- Body Rows ---
       data.rows.forEach((rowData, rIdx) => {
         const rowEl = document.createElement('div');
         rowEl.className = 'table-row';
@@ -1756,7 +1806,10 @@
       this.updateContainerHeightFootprint();
     }
 
-    // Binds pointer handlers to draggable column divider borders.
+    /**
+     * Binds pointer handlers to draggable column divider borders.
+     * Calculates width parameters dynamically and reflows layout height smoothly.
+     */
     bindColumnResizer(resizer, colIdx) {
       resizer.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -1816,7 +1869,9 @@
       });
     }
 
-    // Binds pointer handler to corner resizer to scale overall table dimensions.
+    /**
+     * Binds pointer handler to corner resizer to scale overall table dimensions.
+     */
     bindCornerResizer(resizer) {
       resizer.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -1854,7 +1909,9 @@
       });
     }
 
-    // Binds pointer handler to row resizer dividers for individual row height adjustments.
+    /**
+     * Binds pointer handler to row resizer dividers for individual row height adjustments.
+     */
     bindRowResizer(resizer, rowIdx) {
       resizer.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -1894,7 +1951,9 @@
       });
     }
 
-    // Binds pointer handler to header resizer divider for header height adjustments.
+    /**
+     * Binds pointer handler to header resizer divider for header height adjustments.
+     */
     bindHeaderRowResizer(resizer) {
       resizer.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -1932,7 +1991,11 @@
       });
     }
 
-    // Reflows widths of all column cells dynamically and
+    /**
+     * Reflows widths of all column cells dynamically and
+     * measures the updated DOM height footprint so downward reflowing text
+     * automatically expands the table container cleanly.
+     */
     updateColumnLayoutReflow() {
       if (!this.activeTable) return;
       const { containerEl, gridEl, data } = this.activeTable;
@@ -1967,7 +2030,11 @@
       this.updateContainerHeightFootprint();
     }
 
-    // Measures the real-time DOM height of the table grid and synchronizes
+    /**
+     * Measures the real-time DOM height of the table grid and synchronizes
+     * data.bounds.h relative to zoom, ensuring multiline reflowing text never
+     * clips or overlaps underlying content. Also runs Control #1 guardrails!
+     */
     updateContainerHeightFootprint() {
       if (!this.activeTable) return;
       const { gridEl, data } = this.activeTable;
@@ -1983,7 +2050,12 @@
       this.checkBoundaryAndCollisions();
     }
 
-    // Control #1 (Boundary & Page-Overflow Guardrails):
+    /**
+     * Control #1 (Boundary & Page-Overflow Guardrails):
+     * Live bottom-margin ceiling check (page_height - 40pt) and downstream text/image collision check.
+     * Shows a crisp non-blocking status pill inside the table toolbar so the user knows beforehand
+     * if their expanded table will split onto the next page or safely shift content below on Save.
+     */
     checkBoundaryAndCollisions() {
       if (!this.activeTable || !this.activeTable.toolbarEl) return;
       const badge = this.activeTable.toolbarEl.querySelector('.table-guardrail-badge');
@@ -2057,7 +2129,10 @@
       }
     }
 
-    // Smooth whole-table drag repositioning via .table-drag-handle.
+    /**
+     * Smooth whole-table drag repositioning via .table-drag-handle.
+     * Updates data.bounds.x0 and y0 relative to zoom matrix and wrapper boundaries.
+     */
     bindDragHandleEvents() {
       const dragHandle = this.activeTable.containerEl.querySelector('.table-drag-handle');
       if (!dragHandle) return;
@@ -2117,7 +2192,9 @@
       });
     }
 
-    // Binds structural table manipulation buttons in the floating toolbar.
+    /**
+     * Binds structural table manipulation buttons in the floating toolbar.
+     */
     bindToolbarEvents() {
       const toolbar = this.activeTable.toolbarEl;
 
@@ -2310,13 +2387,16 @@
       }
     }
 
-    // Configures cell interactions, tracks focus/ranges for root toolbar binding,
+    /**
+     * Configures cell interactions, tracks focus/ranges for root toolbar binding,
+     * and hooks clipboard interception.
+     */
     bindCellInteractions() {
       const { gridEl } = this.activeTable;
 
       gridEl.querySelectorAll('.interactive-table-cell, .table-header-cell').forEach(cell => {
         cell.addEventListener('mousedown', (e) => {
-          // Format Painter support inside Table cells
+          // Format Painter support inside Table cells (Item #13)
           if (typeof window._formatPainterState === 'function') {
             const fp = window._formatPainterState();
             if (fp && fp.active && fp.style) {
@@ -2439,7 +2519,11 @@
       });
     }
 
-    // Clipboard Interception Pipeline Refactoring (Multiline Cell Integrity)
+    /**
+     * Clipboard Interception Pipeline Refactoring (Multiline Cell Integrity)
+     * If text containing newlines is pasted into an active cell without external spreadsheet
+     * table indicators, prevent splitting into new rows. Swap structural breaks for flowable <br> tags.
+     */
     handleCellPaste(e, targetCell) {
       e.preventDefault();
       const clipboardData = e.clipboardData || window.clipboardData;
@@ -2498,6 +2582,7 @@
       }
 
       // 3. Single-Cell Multiline Integrity + Control #4 2,000-char ceiling & plain-text sanitization:
+      // If plain text has newlines (\n or \r\n), swap them for flowable <br> tags inside this single cell
       if (plainData) {
         const existingLen = (targetCell.innerText || '').length;
         const selObj = window.getSelection();
@@ -2540,7 +2625,10 @@
       }
     }
 
-    // Maps incoming spreadsheet matrix cleanly into table grid JSON dataset.
+    /**
+     * Maps incoming spreadsheet matrix cleanly into table grid JSON dataset.
+     * Enforces Control #4 hard caps (max 50 rows, 20 cols, 2,000 chars per cell).
+     */
     pasteMatrixIntoGrid(matrix, startRow, startCol) {
       const data = this.activeTable.data;
       const startsInHeader = startRow < 0;
@@ -2572,7 +2660,7 @@
 
       this.syncDOMIntoData();
 
-      // Inject pasted cells into header (when pasting into header row) and body rows (plain text capped
+      // Inject pasted cells into header (when pasting into header row) and body rows (plain text capped at 2,000 chars)
       for (let r = 0; r < matrix.length; r++) {
         if (startsInHeader && r === 0) {
           for (let c = 0; c < matrix[0].length; c++) {
@@ -2807,7 +2895,7 @@
         });
       });
 
-      // Sync measured DOM header & row heights and width footprint so server PDF output matches overlay
+      // Sync measured DOM header & row heights and width footprint so server PDF output matches overlay pixel-for-pixel
       const hdrRowEl = gridEl.querySelector('.table-header-row');
       if (hdrRowEl && hdrRowEl.offsetHeight > 0) {
         data.headerHeight = Math.max(20, Math.round(hdrRowEl.offsetHeight / zoom));
@@ -2825,7 +2913,9 @@
       }
     }
 
-    // Block-Level Node Walking for Multi-Line Containers.
+    /**
+     * Block-Level Node Walking for Multi-Line Containers.
+     */
     extractRunsFromCell(cellEl) {
       const runs = [];
       const zoom = clampZoom(window.currentZoom || 1.0);
@@ -2981,7 +3071,10 @@
       return coalescedRuns;
     }
 
-    // Serializes the table state properties into a strictly whitelisted structured JSON payload
+    /**
+     * Serializes the table state properties into a strictly whitelisted structured JSON payload
+     * (Control #4: plain text + validated CSS enums/colors/fonts only, zero raw HTML, hard resource caps).
+     */
     serializeTable() {
       this.syncDOMIntoData();
       const { pageIndex, data } = this.activeTable;
@@ -3074,7 +3167,12 @@
       };
     }
 
-    // Commits table to PyMuPDF backend (/api/insert-table) and updates client PDF engine.
+    /**
+     * Commits table to PyMuPDF backend (/api/insert-table) and updates client PDF engine.
+     * Implements Option A (Stateless Single-Page Transfer with automatic multi-page overflow retry)
+     * plus all 5 Table Safeguards (Controls #1-#5: Boundary/Overflow, Atomic Wipe-Redraw,
+     * Single Source of Truth JSON Store, Strict Sanitization/Caps, Snapshot Undo/Redo).
+     */
     async commitActiveTable() {
       return await this.commitTableToPdf();
     }
@@ -3144,7 +3242,7 @@
           return json;
         };
 
-        // Option A — Stateless Single-Page Transfer Fast Path (sends ~0.35MB 1-page slice instead of 12MB
+        // Option A — Stateless Single-Page Transfer Fast Path (sends ~0.35MB 1-page slice instead of 12MB full PDF!)
         let usedSinglePageMode = false;
         let preSnapshotBytes = null;
         let data = null;
@@ -3178,7 +3276,7 @@
           }
         }
 
-        // Full multi-page fallback (when table overflows onto Page N+1, doc is encrypted, or table was
+        // Full multi-page fallback (when table overflows onto Page N+1, doc is encrypted, or table was already multi-page)
         if (!data) {
           let sourceBuffer = null;
           if (engine && typeof engine.getSynchronizedPdfBytes === 'function') {
@@ -3240,14 +3338,21 @@
           chunksList = chunksList.map(c => ({ ...c, pageIndex }));
         }
 
-        if (window.InlineTextEditor && window.InlineTextEditor.pageSpansCache) {
-          delete window.InlineTextEditor.pageSpansCache[pageIndex];
+        if (window.InlineTextEditor) {
+          const invPage = (idx) => {
+            if (typeof window.InlineTextEditor.clearPageCache === 'function') {
+              window.InlineTextEditor.clearPageCache(idx);
+            } else if (window.InlineTextEditor.pageSpansCache) {
+              delete window.InlineTextEditor.pageSpansCache[idx];
+            }
+          };
+          invPage(pageIndex);
           chunksList.forEach(c => {
-            if (typeof c.pageIndex === 'number') delete window.InlineTextEditor.pageSpansCache[c.pageIndex];
+            if (typeof c.pageIndex === 'number') invPage(c.pageIndex);
           });
           shiftedPages.forEach(pNum => {
             const idx = usedSinglePageMode ? pageIndex : (Number(pNum) - 1);
-            if (idx >= 0) delete window.InlineTextEditor.pageSpansCache[idx];
+            if (idx >= 0) invPage(idx);
           });
         }
 
@@ -3261,7 +3366,7 @@
           };
         }
 
-        // Control #3 (Single Source of Truth): Register canonical structured JSON in pageModel.tables AND
+        // Control #3 (Single Source of Truth): Register canonical structured JSON in pageModel.tables AND useEditorStore!
         let tableRecord = null;
         if (pageModel) {
           if (!pageModel.baseSinglePageBytes && preSnapshotBytes) {
@@ -3339,7 +3444,7 @@
           if (typeof window.logServerAction === 'function') window.logServerAction('TABLE_INSERT_SPLIT_REFLOW', splitNote, 'INFO');
         }
 
-        // Control #5 (Snapshot-Based Undo/Redo Recovery): save exact pre-edit & post-edit bytes +
+        // Control #5 (Snapshot-Based Undo/Redo Recovery): save exact pre-edit & post-edit bytes + canonical table JSON
         if (typeof window.recordAction === 'function' && tableRecord) {
           const clonedTableRec = {
             id: tableRecord.id,
@@ -3400,7 +3505,12 @@
       return commitSuccess;
     }
 
-    // Renders invisible pixel-exact hover hitboxes for committed tables on target page wrappers.
+    /**
+     * Renders invisible pixel-exact hover hitboxes for committed tables on target page wrappers.
+     * On hover, displays a stylish PDF Editor blue top-left "Move / Edit" flag touching the exact
+     * top-left corner of the table, with automatic inside-corner docking when closely stacked below
+     * another table or near the top edge of the page.
+     */
     renderInsertedTableBoundaries() {
       document.querySelectorAll('.inserted-table-boundary').forEach(b => b.remove());
       const engine = window.engine;
@@ -3413,7 +3523,7 @@
 
         const { originX, originY, scaleX, scaleY } = this._getPageCanvasMetrics(pageWrapper, pageModel);
 
-        // Precompute exact screen-pixel rects for every table on this page to resolve close-stack
+        // Precompute exact screen-pixel rects for every table on this page to resolve close-stack collisions
         const visibleTables = pageModel.tables
           .map((tblRecord, tblIdx) => ({ tblRecord, tblIdx }))
           .filter(({ tblRecord }) => !(this.activeTable && this.activeTable.tableId === tblRecord.id))
@@ -3437,7 +3547,7 @@
           boundEl.style.width = `${widthPx}px`;
           boundEl.style.height = `${heightPx}px`;
 
-          // Detect if placing the flag above top-left would collide with page top or a closely stacked
+          // Detect if placing the flag above top-left would collide with page top or a closely stacked upper table
           const triggerFootprintW = 112;
           const triggerFootprintH = 28;
           const tooCloseToPageTop = (topPx - originY) < triggerFootprintH;
@@ -3474,7 +3584,12 @@
       });
     }
 
-    // Option B (Auto-Open Rich Interactive Table Editor) + Controls #2 & #3:
+    /**
+     * Option B (Auto-Open Rich Interactive Table Editor) + Controls #2 & #3:
+     * Hydrates directly from canonical structured JSON in useEditorStore (never re-parsing PDF canvas!),
+     * opens instantaneously at 60fps for single-page tables using atomic wipeBounds-on-commit,
+     * and focuses the exact clicked cell when opened from Edit Text mode!
+     */
     async reopenCommittedTable(pageModel, tblRecord, tblIdx, opts = {}) {
       if (this.activeTable) {
         if (this.activeTable.tableId === tblRecord.id || (tblRecord.tableGroupId && this.activeTable.tableId === tblRecord.tableGroupId)) {
@@ -3485,7 +3600,7 @@
         if (!ok) return;
       }
 
-      // If user clicked Move/Edit on a continuation chunk on Page 2+, resolve to the unified root
+      // Item #31: If user clicked Move/Edit on a continuation chunk on Page 2+, resolve to the unified root record!
       if (tblRecord.isContinuation && tblRecord.tableGroupId && window.engine && Array.isArray(window.engine.pages)) {
         for (const pm of window.engine.pages) {
           if (!pm || !Array.isArray(pm.tables)) continue;
@@ -3504,7 +3619,7 @@
       const groupId = tblRecord.tableGroupId || tblRecord.id;
       const wasMultiPage = Array.isArray(tblRecord.spannedPages) && tblRecord.spannedPages.length > 1;
 
-      // Control #3: Hydrate strictly from canonical structured JSON store when available (Single Source
+      // Control #3: Hydrate strictly from canonical structured JSON store when available (Single Source of Truth)
       const storedCanonical = (window.useEditorStore && typeof window.useEditorStore.getTableRecord === 'function')
         ? window.useEditorStore.getTableRecord(tblRecord.id)
         : null;
@@ -3534,7 +3649,8 @@
         });
       }
 
-      // Control #2: For single-page tables, open at 0ms and defer atomic wipe-and-redraw to
+      // Control #2: For single-page tables, open at 0ms and defer atomic wipe-and-redraw to commitTableToPdf() via wipeBounds!
+      // For multi-page split tables, restore prePdfBytes cleanly first so continuation pages are reclaimed before editing.
       let wipeBounds = null;
       let deferWipeToCommit = false;
       if (wasMultiPage && tblRecord.prePdfBytes && window.engine && typeof window.engine.applyNewPdfBytes === 'function') {
@@ -3591,7 +3707,9 @@
       }
     }
 
-    // Focuses a specific (row, col) cell inside the open interactive table overlay and places the
+    /**
+     * Focuses a specific (row, col) cell inside the open interactive table overlay and places the caret inside it.
+     */
     _focusCellInActiveTable(focusCell) {
       if (!this.activeTable || !this.activeTable.gridEl || !focusCell) return;
       const grid = this.activeTable.gridEl;
@@ -3623,12 +3741,14 @@
       }
     }
 
-    // Deletes a committed table and restores pre-table PDF bytes cleanly.
+    /**
+     * Deletes a committed table and restores pre-table PDF bytes cleanly.
+     */
     async deleteCommittedTable(pageModel, tblRecord, tblIdx) {
       const dynPageIdx = (window.engine && window.engine.pages) ? window.engine.pages.indexOf(pageModel) : tblRecord.pageIndex;
       const effectivePageIndex = dynPageIdx >= 0 ? dynPageIdx : (tblRecord.pageIndex || 0);
 
-      // Remove this table record AND any linked continuation-page table parts sharing the same
+      // Remove this table record AND any linked continuation-page table parts sharing the same id/groupId (Item #31)
       const groupId = tblRecord.tableGroupId || tblRecord.id;
       if (window.useEditorStore && typeof window.useEditorStore.deleteTableRecord === 'function') {
         window.useEditorStore.deleteTableRecord(tblRecord.id);
@@ -3641,7 +3761,7 @@
         });
       }
 
-      // If the table spanned multiple pages (or added continuation pages), restore prePdfBytes across
+      // If the table spanned multiple pages (or added continuation pages), restore prePdfBytes across ALL pages atomically!
       if (tblRecord.prePdfBytes && window.engine && typeof window.engine.applyNewPdfBytes === 'function') {
         await window.engine.applyNewPdfBytes(tblRecord.prePdfBytes.slice(0));
         // Trim any extra overflow pages that were created solely by this table
@@ -3674,7 +3794,10 @@
       }
     }
 
-    // Sequentially reapplies remaining committed tables for ONLY the target page
+    /**
+     * Sequentially reapplies remaining committed tables for ONLY the target page
+     * onto a freshly spliced current document buffer (preserving all edits/tables on every other page!).
+     */
     async recompilePageTables(pageModel) {
       if (!pageModel || !window.engine) return;
       const pIdx = window.engine.pages ? window.engine.pages.indexOf(pageModel) : 0;
@@ -3684,7 +3807,7 @@
       if (!currentBuffer) currentBuffer = pageModel.sourcePdfBytes ? pageModel.sourcePdfBytes.slice(0) : null;
       if (!currentBuffer) return;
 
-      // Splice ONLY page pIdx back to its clean pre-table single-page snapshot so other pages remain
+      // Splice ONLY page pIdx back to its clean pre-table single-page snapshot so other pages remain 100% intact
       if (pageModel.baseSinglePageBytes && typeof PDFLib !== 'undefined' && PDFLib.PDFDocument) {
         try {
           const fullDoc = await PDFLib.PDFDocument.load(currentBuffer.slice(0), { ignoreEncryption: true });
@@ -3759,7 +3882,9 @@
       }
     }
 
-    // Updates overlay position, column widths, zoom-scaled font sizes, and this page's table
+    /**
+     * Updates overlay position, column widths, zoom-scaled font sizes, and this page's table boundaries when zooming.
+     */
     updatePageZoom(pageModel, pageIdx, newZoom) {
       const zoom = clampZoom(newZoom || window.currentZoom || 1.0);
       if (this.activeTable && this.activeTable.pageIndex === pageIdx) {
@@ -3800,7 +3925,10 @@
       }
     }
 
-    // Aligns the active table wrapper horizontally relative to page dimensions
+    /**
+     * Aligns the active table wrapper horizontally relative to page dimensions
+     * (left, center, right) in Edit Table mode without modifying internal cell text alignment.
+     */
     alignActiveTable(alignment) {
       if (!this.activeTable || !this.activeTable.containerEl) return false;
       const zoom = clampZoom(window.currentZoom || 1.0);
@@ -3829,7 +3957,10 @@
       return true;
     }
 
-    // Destroys active table overlay DOM and resets state.
+    /**
+     * Destroys active table overlay DOM and resets state.
+     * Sweeps any orphaned table overlays to prevent UI thread locks.
+     */
     destroyActiveTable() {
       if (this.activeTable) {
         if (this.activeTable.containerEl) {

@@ -75,7 +75,11 @@ def convert_to_monochrome_safe(img, bg_factor=1.0):
 
 
 def _is_flat_graphic(pil_im):
-    """Fast content-type detector (Adobe-style): distinguishes flat UI screenshots,"""
+    """
+    Fast content-type detector (Adobe-style): distinguishes flat UI screenshots,
+    charts, and line-art graphics (which compress sharper & smaller as indexed PNG)
+    from natural continuous-tone photographs (which belong in progressive 4:2:0 JPEG).
+    """
     try:
         thumb = pil_im.convert('RGB')
         if thumb.width > 128 or thumb.height > 128:
@@ -87,7 +91,14 @@ def _is_flat_graphic(pil_im):
 
 
 def _save_pdf_optimized(doc, is_orig_enc=False, password=None, orig_perms=0, subset_fonts=True, fast_mode=False):
-    """Saves PDF with Adobe-style structural optimization:"""
+    """
+    Saves PDF with Adobe-style structural optimization:
+    - Font subsetting (strips unused glyphs from full embedded TrueType/CID fonts)
+    - PDF 1.5 compressed object streams (use_objstms=True)
+    - Garbage collection & stream deflation (skips slow content-stream `clean=True` which
+      re-tokenizes every vector path and can burn 30s+ on 150+ page Chromium PDFs)
+    - Preserves original AES-256 encryption & permissions when present
+    """
     if subset_fonts:
         try:
             doc.subset_fonts()
@@ -118,10 +129,13 @@ def _save_pdf_optimized(doc, is_orig_enc=False, password=None, orig_perms=0, sub
 
 
 def _compute_xref_effective_dpi_map(doc):
-    """Computes each unique image XRef's rendered DPI quickly (resolves each unique XRef on"""
+    """
+    Computes each unique image XRef's rendered DPI quickly (resolves each unique XRef on
+    its first pages rather than re-parsing 170+ identical header-logo pages!).
+    """
     eff_dpi_map = {}
     page_count = len(doc)
-    # On large PDFs (> 40 pages), resolve each unique XRef once instead of scanning 170x repeated
+    # On large PDFs (> 40 pages), resolve each unique XRef once instead of scanning 170x repeated logos
     stop_after_first = (page_count > 40)
     for page in doc:
         try:
@@ -153,7 +167,13 @@ def _compute_xref_effective_dpi_map(doc):
 def _encode_single_image(pil_im, orig_raw_len, orig_w, orig_h, eff_dpi, target_dpi, scale_ratio,
                          jpeg_q, c_mode, sharpen, bg_clean, has_alpha, flatten_alpha=False,
                          prefer_smaller=True):
-    """Encodes a single PIL image using Adobe-style smart rules:"""
+    """
+    Encodes a single PIL image using Adobe-style smart rules:
+    - Effective DPI downsampling (never blurs images already at or below target DPI)
+    - Progressive 4:2:0 JPEG for photographs
+    - Indexed/optimized PNG for flat graphics/screenshots (picks smaller of PNG vs JPEG)
+    - Safe alpha handling (or white-flattened JPEG in extreme target-size emergencies)
+    """
     # Compute smart resize factor: combine effective-DPI cap with manual scale_ratio
     resize_factor = 1.0
     if target_dpi and eff_dpi and eff_dpi > (target_dpi * 1.05):
@@ -269,7 +289,12 @@ def _encode_single_image(pil_im, orig_raw_len, orig_w, orig_h, eff_dpi, target_d
 
 
 def probe_pdf_components(pdf_bytes, password=None):
-    """Rapidly probes the PDF structure using PyMuPDF and computes BOTH exact component"""
+    """
+    Rapidly probes the PDF structure using PyMuPDF and computes BOTH exact component
+    breakdown AND real calibrated size anchors for this specific PDF (lossless floor,
+    sample-calibrated image compression ratios, and minimum safe floor), enabling
+    highly accurate Live Estimated Size predictions in both Manual and Target Size modes.
+    """
     doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     try:
         is_enc = bool(doc.is_encrypted)
@@ -341,7 +366,7 @@ def probe_pdf_components(pdf_bytes, password=None):
             except Exception as e:
                 log_diagnostic_exception("Probing page contents stream", "probe_pdf_components", e)
 
-        # Fast non-blocking text detection (check first 5 pages instead of extracting text on all 171
+        # Fast non-blocking text detection (check first 5 pages instead of extracting text on all 171 pages!)
         has_native_text = any(len(doc[pi].get_text().strip()) > 0 for pi in range(min(5, len(doc))))
         page_count = len(doc)
         image_bytes = min(total_bytes, image_bytes)
@@ -350,6 +375,8 @@ def probe_pdf_components(pdf_bytes, password=None):
         other_bytes = max(0, total_bytes - (image_bytes + font_bytes + content_bytes))
 
         # Fast structural lossless floor estimate:
+        # Only run live lossless rebuild on small PDFs (<= 25 pages & <= 4 MB); on huge PDFs estimate cleanly
+        # in 1ms so /api/compress-probe NEVER blocks or triggers Nginx 504 Gateway Time-out!
         lossless_bytes = total_bytes
         if page_count <= 25 and total_bytes <= 4 * 1024 * 1024:
             try:
@@ -455,7 +482,14 @@ def _run_single_compression_pass(input_bytes, quality=35, dpi=150, c_mode='color
                                  bg_clean=1.0, scale=1.0, password=None, log_fn=None,
                                  flatten_alpha=False, scrub_metadata=False, subset_fonts=True,
                                  eff_dpi_map=None, image_extract_cache=None):
-    """Executes a single Adobe-style optimization pass using PyMuPDF + Pillow:"""
+    """
+    Executes a single Adobe-style optimization pass using PyMuPDF + Pillow:
+    1. Effective rendered-DPI downsampling (reuses precomputed eff_dpi_map & extracted image cache!)
+    2. Progressive 4:2:0 JPEG for photos, adaptive indexed PNG for flat screenshots/charts
+    3. Per-image never-bloat guard (skips re-encoding if original stream is already smaller)
+    4. Font subsetting + PDF 1.5 object streams + fast stream deflation
+    5. Safe alpha/SMask & CMYK handling + AES-256 encryption preservation
+    """
     doc = pymupdf.open(stream=input_bytes, filetype="pdf")
     try:
         is_orig_enc = bool(doc.is_encrypted)
@@ -481,7 +515,7 @@ def _run_single_compression_pass(input_bytes, quality=35, dpi=150, c_mode='color
                 processed_xrefs.add(xref)
 
                 try:
-                    # Reuse cached raw image + smask bytes across multi-tier target passes (zero duplicate
+                    # Reuse cached raw image + smask bytes across multi-tier target passes (zero duplicate extract_image!)
                     if image_extract_cache is not None and xref in image_extract_cache:
                         cached_entry = image_extract_cache[xref]
                     else:
@@ -560,7 +594,7 @@ def _run_single_compression_pass(input_bytes, quality=35, dpi=150, c_mode='color
 
         if scrub_metadata:
             try:
-                # Never pass clean_pages=True here — it re-parses every vector stream and causes 504 timeouts on
+                # Never pass clean_pages=True here — it re-parses every vector stream and causes 504 timeouts on large PDFs!
                 doc.scrub(attached_files=True, clean_pages=False, embedded_files=False, xml_metadata=True)
             except Exception as e_sc:
                 log_diagnostic_exception("Scrubbing PDF metadata", "_run_single_compression_pass", e_sc, log_fn=log_fn)
@@ -575,8 +609,12 @@ def _run_single_compression_pass(input_bytes, quality=35, dpi=150, c_mode='color
 
 def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_factor=1.0,
                        target_size_bytes=None, color_mode='color', scale_factor=1.0,
-                       is_extreme=False, log_fn=None, password=None):
-    """Smart Adobe-inspired PDF Compression Engine supporting two clean mutually-exclusive modes"""
+                       is_extreme=False, log_fn=None, password=None, subset_fonts=True):
+    """
+    Smart Adobe-inspired PDF Compression Engine supporting two clean mutually-exclusive modes
+    with precomputed DPI/image caching, smart target-ratio tier jumping, and a hard wall-clock
+    time budget so large multi-hundred-page PDFs NEVER trigger HTTP 504 Gateway Time-outs.
+    """
     import time as _time
     start_ts = _time.monotonic()
     # Hard safety deadline well below Nginx proxy_read_timeout so users ALWAYS receive a valid result
@@ -594,7 +632,7 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
     is_extreme = bool(is_extreme)
     is_group2 = has_target or is_extreme
 
-    # Precompute effective DPI map & lightweight stats ONCE (shared across all passes — zero
+    # Precompute effective DPI map & lightweight stats ONCE (shared across all passes — zero duplicate probe!)
     shared_eff_dpi_map = {}
     shared_img_cache = {}
     img_count_fast = 0
@@ -615,7 +653,9 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
     _log("=================== SMART PDF COMPRESSION PIPELINE ===================")
     _log(f"Input Document Size      : {orig_size_kb:.2f} KB ({len(input_bytes):,} bytes) | {page_count_fast} page(s), {img_count_fast} unique image(s)")
 
+    # ------------------------------------------------------------------
     # MODE A: Manual Optimization (Group 1)
+    # ------------------------------------------------------------------
     if not is_group2:
         c_mode = (color_mode or 'color').lower()
         if c_mode not in ('color', 'grayscale', 'monochrome'):
@@ -641,7 +681,7 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
             log_fn=_log,
             flatten_alpha=False,
             scrub_metadata=False,
-            subset_fonts=True,
+            subset_fonts=bool(subset_fonts),
             eff_dpi_map=shared_eff_dpi_map,
             image_extract_cache=shared_img_cache
         )
@@ -655,7 +695,9 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
         _log(f"Final Manual Result      : {orig_size_kb:.2f} KB -> {new_size_kb:.2f} KB ({-reduction:+.1f}%) in {_time.monotonic()-start_ts:.1f}s")
         return compressed_data, orig_size_kb, new_size_kb, reduction, True
 
+    # ------------------------------------------------------------------
     # MODE B: Group 2 — Target Maximum File Size Limit / Extreme Mode
+    # ------------------------------------------------------------------
     _log(f"Active Mode              : GROUP 2 ({'Target Limit: ' + str(round(target_limit/1024.0, 1)) + ' KB' if has_target else 'Extreme Auto-Optimization'}) | Group 1 overrides IGNORED")
 
     if is_extreme and not has_target:
@@ -671,7 +713,7 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
             log_fn=_log,
             flatten_alpha=True,
             scrub_metadata=True,
-            subset_fonts=True,
+            subset_fonts=bool(subset_fonts),
             eff_dpi_map=shared_eff_dpi_map,
             image_extract_cache=shared_img_cache
         )
@@ -700,7 +742,7 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
             log_fn=_log,
             flatten_alpha=flatten_alpha,
             scrub_metadata=scrub,
-            subset_fonts=True,
+            subset_fonts=bool(subset_fonts),
             eff_dpi_map=shared_eff_dpi_map,
             image_extract_cache=shared_img_cache
         )
@@ -726,7 +768,7 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
             if is_enc and password:
                 d_ll.authenticate(password)
             d_ll.scrub(attached_files=True, clean_pages=False, embedded_files=False, xml_metadata=True)
-            ll_bytes = _save_pdf_optimized(d_ll, is_orig_enc=is_enc, password=password, orig_perms=perms, subset_fonts=True, fast_mode=True)
+            ll_bytes = _save_pdf_optimized(d_ll, is_orig_enc=is_enc, password=password, orig_perms=perms, subset_fonts=bool(subset_fonts), fast_mode=True)
             ll_len = len(ll_bytes)
             _log(f"  [Stage 1 Lossless] Font subset + Object streams + Metadata scrub -> {ll_len/1024.0:.2f} KB")
             if ll_len < len(smallest_overall):
@@ -740,7 +782,7 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
     except Exception as e_ll:
         log_diagnostic_exception("Stage 1 lossless optimization", "compress_pdf_bytes", e_ll, log_fn=_log)
 
-    # Smart Ratio-Guided Tier Selection (jumps straight to the realistic tier instead of wasting 12
+    # Smart Ratio-Guided Tier Selection (jumps straight to the realistic tier instead of wasting 12 passes!)
     if best_under_target is None and img_count_fast > 0:
         needed_ratio = target_limit / float(max(1, ll_len))
         all_tiers = [

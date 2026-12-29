@@ -1,5 +1,24 @@
 #!/usr/bin/env python3
-"""download_free_fonts.py - Local Open-Source Font Bank Downloader for PDF."""
+"""
+download_free_fonts.py — Local Open-Source Font Bank Downloader for PDF Master Editor Pro
+=========================================================================================
+Downloads freely licensed (SIL OFL / Apache 2.0 / MIT) TrueType & OpenType fonts from
+major open-source foundries directly into the application's existing `fonts_cache/` folder
+so `server.py` resolves fonts locally first and only hits the internet for unseen fonts.
+
+Sources included (all 100% free & legally redistributable open-source licenses):
+  - Google Fonts  : 115+ top business, document, serif, sans, mono, Indic/Hindi & Office metric-twin families
+  - Adobe (OFL)   : Source Sans 3, Source Serif 4, Source Code Pro
+  - Microsoft(OFL): Selawik (open metric twin of Segoe UI), Cascadia Code & Cascadia Mono
+  - IBM (OFL)     : IBM Plex Sans, IBM Plex Serif, IBM Plex Mono, IBM Plex Sans Condensed
+  - Scientific    : STIX Two Text & STIX Two Math (LaTeX / IEEE / arXiv math & symbols)
+
+Usage:
+  python3 download_free_fonts.py
+  python3 download_free_fonts.py --dir /opt/pdfeditor/fonts_cache
+  python3 download_free_fonts.py --source microsoft
+  python3 download_free_fonts.py --dry-run
+"""
 
 import argparse
 import concurrent.futures
@@ -29,28 +48,30 @@ ALLOWED_HTTPS_HOSTS = frozenset({
     "release-assets.githubusercontent.com",
 })
 
-# android 2.2 UA matches server.py and guarantees Google Fonts CSS2 serves
+# Android 2.2 UA matches server.py and guarantees Google Fonts CSS2 serves static .ttf binaries (never .woff2/.woff)
 _TTF_CSS_UA = "Mozilla/5.0 (Linux; U; Android 2.2) AppleWebKit/533.1"
 _API_UA = "pdfEditor-FontDownloader/1.0 (+https://github.com)"
 
 _PRINT_LOCK = threading.Lock()
 _WRITE_LOCK = threading.Lock()
 
+# -----------------------------------------------------------------------------
 # CURATED FREE OPEN-SOURCE FONT CATALOG BY VENDOR / FOUNDRY
+# -----------------------------------------------------------------------------
 
-# google Fonts families
+# Google Fonts families (including Office metric twins, top business/editorial/web & Hindi/Devanagari)
 GOOGLE_FAMILIES = [
-    # exact metric-compatible Microsoft Office / PostScript twins
-    "Carlito",  # calibri / Aptos twin
-    "Caladea",  # cambria twin
-    "Arimo",  # arial / Helvetica twin
-    "Tinos",  # times New Roman twin
-    "Cousine",  # courier New twin
-    "Gelasio",  # georgia twin
-    "Comic Neue",  # comic Sans MS twin
-    "Anton",  # impact twin
+    # Exact metric-compatible Microsoft Office / PostScript twins
+    "Carlito",        # Calibri / Aptos twin
+    "Caladea",        # Cambria twin
+    "Arimo",          # Arial / Helvetica twin
+    "Tinos",          # Times New Roman twin
+    "Cousine",        # Courier New twin
+    "Gelasio",        # Georgia twin
+    "Comic Neue",     # Comic Sans MS twin
+    "Anton",          # Impact twin
 
-    # top Business, UI, Corporate & Web Sans-Serif
+    # Top Business, UI, Corporate & Web Sans-Serif
     "Inter",
     "Roboto",
     "Roboto Condensed",
@@ -109,7 +130,7 @@ GOOGLE_FAMILIES = [
     "PT Sans",
     "Noto Sans",
 
-    # editorial, Book, Legal & Document Serif / Slab
+    # Editorial, Book, Legal & Document Serif / Slab
     "Merriweather",
     "Playfair Display",
     "PT Serif",
@@ -134,7 +155,7 @@ GOOGLE_FAMILIES = [
     "Frank Ruhl Libre",
     "Noto Serif",
 
-    # monospace / Technical / Code
+    # Monospace / Technical / Code
     "JetBrains Mono",
     "Fira Code",
     "Fira Mono",
@@ -160,7 +181,7 @@ GOOGLE_FAMILIES = [
     "Tiro Devanagari Hindi",
     "Baloo 2",
 
-    # handwriting / Signature / Callout
+    # Handwriting / Signature / Callout
     "Dancing Script",
     "Caveat",
     "Pacifico",
@@ -172,11 +193,11 @@ GOOGLE_FAMILIES = [
     "Indie Flower",
 ]
 
-# adobe Open-Source Fonts (SIL OFL)
+# Adobe Open-Source Fonts (SIL OFL)
 ADOBE_FAMILIES = [
-    "Source Sans 3",  # adobe's open successor to Source Sans Pro / Myriad Pro
-    "Source Serif 4",  # adobe's open counterpart to Minion Pro
-    "Source Code Pro",  # adobe's open monospace
+    "Source Sans 3",   # Adobe's open successor to Source Sans Pro / Myriad Pro
+    "Source Serif 4",  # Adobe's open counterpart to Minion Pro
+    "Source Code Pro", # Adobe's open monospace
 ]
 
 # IBM Open-Source Fonts (SIL OFL)
@@ -187,13 +208,13 @@ IBM_FAMILIES = [
     "IBM Plex Sans Condensed",
 ]
 
-# scientific / Math / Academic (SIL OFL - hosted directly on Google Fonts)
+# Scientific / Math / Academic (SIL OFL — hosted directly on Google Fonts!)
 MATH_GOOGLE_FAMILIES = [
     "STIX Two Text",
     "STIX Two Math",
 ]
 
-# microsoft Selawik official GitHub Release ZIP
+# Microsoft Selawik official GitHub Release ZIP (open-source metric twin of Segoe UI)
 SELAWIK_RELEASE_ZIP_URL = "https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip"
 SELAWIK_FILE_MAP = {
     "selawk.ttf": "Selawik-Regular.ttf",
@@ -203,7 +224,7 @@ SELAWIK_FILE_MAP = {
     "selawksl.ttf": "Selawik-SemiLight.ttf",
 }
 
-# variants fetched per Google/Adobe/IBM family
+# Variants fetched per Google/Adobe/IBM family: (variant_suffix, css_weight, css_italic)
 STANDARD_VARIANTS = [
     ("Regular", 400, 0),
     ("Bold", 700, 0),
@@ -315,7 +336,7 @@ def _download_google_family(family_title: str, target_dir: str, dry_run: bool = 
             stats["downloaded"] += 1
             continue
 
-        # try exact ital,wght first; for Regular fallback to bare family query
+        # Try exact ital,wght first; for Regular fallback to bare family query (handles single-weight display fonts)
         css_urls = [
             f"https://fonts.googleapis.com/css2?family={fam_q}:ital,wght@{italic},{weight}&display=swap"
         ]
@@ -387,7 +408,7 @@ def _download_microsoft_selawik(target_dir: str, dry_run: bool = False) -> dict:
 
 
 def _download_microsoft_cascadia(target_dir: str, dry_run: bool = False) -> dict:
-    """fetch Microsoft's official open-source Cascadia Code & Cascadia Mono static."""
+    """Fetch Microsoft's official open-source Cascadia Code & Cascadia Mono static TTFs from GitHub Releases."""
     stats = {"downloaded": 0, "skipped": 0, "errors": 0}
     target_map = {
         "CascadiaCode-Regular.ttf": "CascadiaCode-Regular.ttf",
@@ -457,7 +478,7 @@ def _clean_negative_cache(target_dir: str, clear_all: bool = False) -> int:
             removed = len(data)
             new_data = {}
         else:
-            # build set of available stems in target_dir + Linux system fonts
+            # Build set of available stems in target_dir + Linux system fonts
             local_stems = set()
             scan_dirs = [target_dir, "/usr/share/fonts", "/usr/local/share/fonts"]
             for d in scan_dirs:
@@ -473,7 +494,7 @@ def _clean_negative_cache(target_dir: str, clear_all: bool = False) -> int:
             removed = 0
             for k, v in data.items():
                 slug = k.split("|", 1)[0].lower()
-                # clear if a local font starts with this slug OR if it was a previously-missed
+                # Clear if a local font starts with this slug OR if it was a previously-missed alias (exo2, cmsy, etc.)
                 matched = any(st.startswith(slug) for st in local_stems if len(slug) >= 3)
                 if matched or slug in ("exo2", "cmsy10", "cmr10", "myriadpro", "minionpro", "segoeui"):
                     removed += 1
@@ -521,7 +542,7 @@ def _confirm_third_party_license() -> bool:
         if ans in ("n", "no"):
             print("[ABORTED] Licensing terms declined. Exiting without downloading fonts.")
             return False
-        # keep waiting on empty or unrecognized input until Y/Yes, N/No, or Ctrl+C
+        # Empty or unrecognized input keeps waiting until Y/Yes, N/No, or Ctrl+C
 
 
 def main():
@@ -590,7 +611,7 @@ def main():
     if args.source in ("all", "math"):
         css_families.extend([(f, "STIX") for f in MATH_GOOGLE_FAMILIES])
 
-    # deduplicate families while preserving order
+    # Deduplicate families while preserving order
     seen_f = set()
     unique_css = []
     for fam, vendor in css_families:
@@ -611,6 +632,7 @@ def main():
     print(f"  Mode          : {'DRY RUN (no files written)' if args.dry_run else 'LIVE DOWNLOAD'}")
     print("=" * 72)
 
+    # 1. Google / Adobe / IBM / STIX families via Google Fonts CSS2 API (parallel)
     if unique_css:
         print(f"\n[1/2] Downloading {len(unique_css)} open-source families (Google / Adobe / IBM / STIX)...")
         done_cnt = 0
@@ -637,6 +659,7 @@ def main():
                     total_err += 1
                     _safe_print(f"  [{done_cnt:3d}/{len(unique_css)}] [ERR] {fam}: {exc}")
 
+    # 2. Microsoft Open-Source Fonts (Selawik Segoe-UI twin + Cascadia Code/Mono from github.com/microsoft Releases)
     if args.source in ("all", "microsoft"):
         print("\n[2/2] Downloading Microsoft open-source fonts (Selawik & Cascadia Code/Mono)...")
         s_st = _download_microsoft_selawik(target_dir, args.dry_run)
@@ -650,7 +673,7 @@ def main():
         total_err += c_st["errors"]
         _safe_print(f"  [Microsoft] Cascadia Code/Mono:      +{c_st['downloaded']} new, {c_st['skipped']} cached")
 
-    # touch target_dir mtime & prune stale .negative_cache.json entries so running
+    # Touch target_dir mtime & prune stale .negative_cache.json entries so running server workers auto-reload!
     neg_cleared = 0
     if not args.dry_run:
         neg_cleared = _clean_negative_cache(target_dir, clear_all=args.clear_neg_cache)
@@ -659,7 +682,7 @@ def main():
         except Exception:
             pass
 
-    # compute final folder disk stats
+    # Compute final folder disk stats
     font_files = []
     total_bytes = 0
     if os.path.isdir(target_dir):

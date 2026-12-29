@@ -1,4 +1,8 @@
-// Commercial PDF Feature Suite Frontend Controller for PDF Master Editor Pro
+/**
+ * Commercial PDF Feature Suite Frontend Controller for PDF Master Editor Pro
+ * Orchestrates all 10 commercial features + Context-Aware Dynamic Feature Bars
+ * with permanent main-menu backup triggers, Undo/Redo support, and strict XSS escaping.
+ */
 (function () {
   'use strict';
 
@@ -147,6 +151,7 @@
     const u8 = base64ToUint8Array(updatedB64);
     const newBuf = u8.buffer.slice(0);
     // Clear stale promoted PDF image copies (and if Fabric overlays were baked into the PDF prior to
+    // Crop / Deskew / Flatten / Enhance, clear them from the live canvas so they are never doubled!)
     if (typeof window.clearImageSelection === 'function') {
       try { window.clearImageSelection(); } catch (_) {}
     }
@@ -168,15 +173,45 @@
     if (window.engine && typeof window.engine.applyNewPdfBytes === 'function') {
       await window.engine.applyNewPdfBytes(newBuf);
     }
+    // Keep Phase 2/3 streaming server document synchronized so Edit Text, Reflow & Delta routes
+    // immediately read the newly OCR'd / Enhanced / Cropped PDF instead of stale pre-mutation bytes!
+    // (Skip re-sync when opts.skipStreamingResync is set, e.g. cryptographically signed PDFs whose
+    // exact /ByteRange bytes must never be altered by qpdf linearization or sanitizer rewrites.)
+    if (!(opts && opts.skipStreamingResync)
+        && window.StreamingMemoryManager
+        && typeof window.StreamingMemoryManager.isStreamingEnabled === 'function'
+        && window.StreamingMemoryManager.isStreamingEnabled()
+        && window.StreamingMemoryManager.activeServerDocId) {
+      try {
+        const resyncMeta = await window.StreamingMemoryManager.uploadDocumentChunked(newBuf, getDocFilename(), {
+          purpose: 'base',
+          password: getDocPassword() || null
+        });
+        if (resyncMeta && resyncMeta.docId && window.engine) {
+          window.engine.serverDocId = resyncMeta.docId;
+          const srvPages = Array.isArray(resyncMeta.pages) ? resyncMeta.pages : [];
+          if (Array.isArray(window.engine.pages)) {
+            window.engine.pages.forEach((pm, idx) => {
+              if (!pm) return;
+              pm.serverDocId = resyncMeta.docId;
+              if (srvPages[idx] && srvPages[idx].pageUid) {
+                pm.pageUid = srvPages[idx].pageUid;
+              }
+            });
+          }
+        }
+      } catch (syncErr) {
+        console.warn('[applyMutatedPdf] Streaming server re-sync notice:', syncErr);
+      }
+    }
     // Refresh backend image bounding boxes to match the new cropped/deskewed page coordinates
     if (window.engine && typeof window.engine.extractImageRects === 'function') {
       try { await window.engine.extractImageRects(newBuf); } catch (_) {}
     }
-    if (window.InlineTextEditor && window.InlineTextEditor.pageSpansCache) {
+    if (window.InlineTextEditor && typeof window.InlineTextEditor.clearPageCache === 'function') {
+      window.InlineTextEditor.clearPageCache();
+    } else if (window.InlineTextEditor && window.InlineTextEditor.pageSpansCache) {
       window.InlineTextEditor.pageSpansCache = {};
-    }
-    if (window.inlineTextEditor && typeof window.inlineTextEditor.clearPageCache === 'function') {
-      window.inlineTextEditor.clearPageCache();
     }
     if (typeof window.renderAllPages === 'function') {
       await window.renderAllPages(true);
@@ -246,9 +281,10 @@
     });
   }
 
-  
+  // ===========================================================================
   // CONTEXT-AWARE DYNAMIC FEATURE BAR CONTROLLER
-  
+  // Pops up ONLY during active/detected contextual workflows; main menu is always backup.
+  // ===========================================================================
   let activeContextMode = null;
 
   function showContextBar(mode, badgeText, messageText, tintClass, buttons) {
@@ -293,27 +329,36 @@
     syncCommercialToolPillStates();
   }
 
-  
-  // SCANNED DETECTION, OFFLINE OCR & TEXT EXTRACTION
-  
+  // ===========================================================================
+  // FEATURE 1: SCANNED DETECTION, OFFLINE OCR & TEXT EXTRACTION
+  // ===========================================================================
   let lastDetectInfo = null;
 
   async function detectDocumentIntelligence() {
     if (!hasOpenDoc()) return;
     try {
-      const { base64 } = await getCurrentPdfBase64AndBuffer();
-      if (!base64) return;
-      const info = await postJson('/api/detect-scanned', {
-        pdf_base64: base64,
-        password: getDocPassword()
-      });
+      const eng = window.engine;
+      let info;
+      if (eng && eng.serverDocId && !(eng.docSecurity && eng.docSecurity.isEncrypted)) {
+        info = await postJson('/api/detect-scanned', {
+          docId: eng.serverDocId,
+          password: getDocPassword()
+        });
+      } else {
+        const { base64 } = await getCurrentPdfBase64AndBuffer();
+        if (!base64) return;
+        info = await postJson('/api/detect-scanned', {
+          pdf_base64: base64,
+          password: getDocPassword()
+        });
+      }
       lastDetectInfo = info;
 
       const ocrLbl = document.getElementById('ocr-engine-status-label');
       if (ocrLbl) {
         ocrLbl.textContent = info.ocrAvailable
-          ? `Offline OCR ready (${info.ocrEngine === 'tesseract' ? 'Tesseract Engine' : 'Windows Native OCR'}) — embeds invisible selectable text.`
-          : 'Offline OCR engine not installed on server (install tesseract-ocr on Linux).';
+          ? 'Offline OCR is ready — embeds searchable, editable text directly into scanned pages.'
+          : 'Offline OCR is currently unavailable on this server. Please contact your administrator.';
       }
 
       // Refresh Bookmarks sidebar automatically
@@ -341,33 +386,111 @@
     }
   }
 
+  let pendingOcrResult = null;
+
+  function resetOcrReviewState() {
+    pendingOcrResult = null;
+    const resBox = document.getElementById('ocr-result-box');
+    const footDef = document.getElementById('ocr-modal-footer-default');
+    const footRev = document.getElementById('ocr-modal-footer-review');
+    const modalCard = document.querySelector('#modal-ocr .cf-modal-card');
+    if (resBox) resBox.style.display = 'none';
+    if (footDef) footDef.style.display = 'flex';
+    if (footRev) footRev.style.display = 'none';
+    if (modalCard) modalCard.style.maxWidth = '560px';
+  }
+
+  async function acceptPendingOcrResult() {
+    if (!pendingOcrResult) return;
+    const { data, buffer, ocrDetail } = pendingOcrResult;
+    const accBtn = document.getElementById('btn-ocr-accept');
+    if (accBtn) { accBtn.disabled = true; accBtn.textContent = 'Applying...'; }
+    try {
+      await applyMutatedPdf(data.updatedPdfBase64, buffer, `Offline OCR (${ocrDetail})`);
+      resetOcrReviewState();
+      closeModal('modal-ocr');
+      if (activeContextMode === 'ocr') hideContextBar();
+      toast(`OCR changes accepted & applied (${ocrDetail}) — text is now editable!`, 'success', 4500);
+    } catch (err) {
+      toast(`Failed to apply OCR changes: ${err.message}`, 'error', 4000);
+    } finally {
+      if (accBtn) { accBtn.disabled = false; accBtn.textContent = 'Accept & Apply Changes'; }
+    }
+  }
+
+  function rejectPendingOcrResult() {
+    resetOcrReviewState();
+    toast('OCR results rejected. Adjust your options and run again, or close.', 'info', 3000);
+  }
+
   async function runOcrAction(opts = {}) {
     if (!requireDoc()) return;
+    resetOcrReviewState();
     const btn = document.getElementById('btn-run-ocr');
     if (btn) { btn.disabled = true; btn.textContent = 'Running OCR...'; }
     try {
       const { buffer, base64 } = await getCurrentPdfBase64AndBuffer();
+      const pageRangeVal = opts.pageRange || (document.getElementById('ocr-page-range')?.value || 'all');
+      const langVal = opts.language || (document.getElementById('ocr-language')?.value || 'eng');
+      const curPageIdx = (typeof window.activePageIndex === 'number' && window.activePageIndex >= 0) ? window.activePageIndex : 0;
       const data = await postJson('/api/ocr-pdf', {
         pdf_base64: base64,
-        pageRange: opts.pageRange || (document.getElementById('ocr-page-range')?.value || 'all'),
-        language: opts.language || (document.getElementById('ocr-language')?.value || 'eng'),
+        pageRange: pageRangeVal,
+        language: langVal,
+        currentPage: curPageIdx,
         autoDeskew: opts.autoDeskew !== undefined ? !!opts.autoDeskew : !!document.getElementById('ocr-auto-deskew')?.checked,
+        multiColumn: opts.multiColumn !== undefined ? !!opts.multiColumn : (document.getElementById('ocr-multi-column')?.checked !== false),
         password: getDocPassword()
       });
 
-      const ocrDetail = data.summaryText || `${data.wordsRecognized} words on ${data.pagesProcessed} page(s)`;
-      await applyMutatedPdf(data.updatedPdfBase64, buffer, `Offline OCR (${ocrDetail})`);
+      const pagesCount = Number(data.pagesProcessed || 0);
+      const wordsCount = Number(data.wordsRecognized || 0);
+      const convertedCount = Number(data.convertedWords || 0);
+      const deskewCount = Number(data.deskewedPages || 0);
+      const tablesCount = Number(data.tablesDetected || 0);
+      const pageNums = Array.isArray(data.pageNumbers) && data.pageNumbers.length
+        ? (data.pageNumbers.length <= 5 ? `Page ${data.pageNumbers.join(', ')}` : `${pagesCount} pages`)
+        : `${pagesCount} page(s)`;
+      const ocrDetail = `${wordsCount} words on ${pageNums}`;
+
+      // Hold result for user Accept / Reject review instead of blindly overwriting!
+      pendingOcrResult = { data, buffer, ocrDetail };
+
+      // Ensure OCR modal is open and expanded with plain-English review summary
+      openModal('modal-ocr');
+      const modalCard = document.querySelector('#modal-ocr .cf-modal-card');
+      if (modalCard) modalCard.style.maxWidth = '640px';
 
       const resBox = document.getElementById('ocr-result-box');
+      const resNarrative = document.getElementById('ocr-review-narrative');
+      const resStats = document.getElementById('ocr-review-stats');
       const resSum = document.getElementById('ocr-result-summary');
       const resTxt = document.getElementById('ocr-extracted-preview');
-      if (resBox && resSum && resTxt) {
-        resSum.textContent = `${ocrDetail} (${data.pagesProcessed} page(s) via ${data.ocrEngine})`;
-        resTxt.value = data.extractedText || '';
-        resBox.style.display = 'flex';
+      const footDef = document.getElementById('ocr-modal-footer-default');
+      const footRev = document.getElementById('ocr-modal-footer-review');
+
+      if (resNarrative) {
+        if (wordsCount > 0) {
+          resNarrative.textContent = `Recognition finished on ${pageNums}. Found ${wordsCount} readable word${wordsCount === 1 ? '' : 's'}${convertedCount > 0 ? ` (${convertedCount} converted directly into editable text)` : ''}. Review the preview below and click Accept to apply to your document, or Reject to cancel.`;
+        } else {
+          resNarrative.textContent = `Recognition checked ${pageNums}, and all visible text is already native editable text (no new scanned image text needed conversion). You can still Accept or Reject below.`;
+        }
       }
-      if (activeContextMode === 'ocr') hideContextBar();
-      toast(`Smart OCR complete: ${ocrDetail} — document is now fully searchable & editable!`, 'success', 4800);
+      if (resStats) {
+        const chips = [
+          `Pages checked: ${pagesCount}`,
+          `Words recognized: ${wordsCount}`
+        ];
+        if (convertedCount > 0) chips.push(`Editable words created: ${convertedCount}`);
+        if (deskewCount > 0) chips.push(`Straightened: ${deskewCount} page(s)`);
+        if (tablesCount > 0) chips.push(`Tables spotted: ${tablesCount}`);
+        resStats.innerHTML = chips.map(c => `<span class="ocr-stat-chip">${c}</span>`).join('');
+      }
+      if (resSum) resSum.textContent = `Extracted Text Preview (${pageNums})`;
+      if (resTxt) resTxt.value = (data.extractedText || '').trim() || '(No scanned text extracted — page already has editable text or is blank.)';
+      if (resBox) resBox.style.display = 'flex';
+      if (footDef) footDef.style.display = 'none';
+      if (footRev) footRev.style.display = 'flex';
     } catch (err) {
       toast(`OCR error: ${err.message}`, 'error', 4500);
     } finally {
@@ -375,23 +498,136 @@
     }
   }
 
-  async function runExtractAllText() {
+  let pendingExportFormat = null; // 'pdf' | 'docx' | 'xlsx' | 'txt'
+
+  function getLiveActivePageIdx() {
+    if (typeof window.getActivePageIndex === 'function') {
+      const v = window.getActivePageIndex();
+      if (typeof v === 'number' && !isNaN(v) && v >= 0) return v;
+    }
+    return (typeof window.activePageIndex === 'number' && window.activePageIndex >= 0) ? window.activePageIndex : 0;
+  }
+
+  let currentExportPageHasTables = null;
+  let exportTableCheckSeq = 0;
+
+  function openExportRangeModal(formatKind) {
     if (!requireDoc()) return;
-    toast('Extracting full document text...', 'info', 2200);
+    pendingExportFormat = formatKind;
+    currentExportPageHasTables = null;
+    const totalPgs = (window.engine && Array.isArray(window.engine.pages)) ? window.engine.pages.length : 0;
+    const curPgIdx = getLiveActivePageIdx();
+    const curPg = curPgIdx + 1;
+    const cfgMap = {
+      pdf: {
+        title: 'Export PDF (.pdf)',
+        sub: 'Export all pages, the current page, or custom selected pages as a clean PDF.',
+        btn: 'Export PDF'
+      },
+      docx: {
+        title: 'Export to Word (.docx)',
+        sub: 'Choose whether to convert the whole document or selected custom pages into Word.',
+        btn: 'Export to Word'
+      },
+      xlsx: {
+        title: 'Export Tables to Excel (.xlsx)',
+        sub: 'Exports only detected tables (preserving original colors and fonts) to Excel.',
+        btn: 'Export Tables'
+      },
+      txt: {
+        title: 'Extract Text (.txt)',
+        sub: 'Extract plain text from the whole document or specific pages.',
+        btn: 'Extract Text'
+      }
+    };
+    const cfg = cfgMap[formatKind] || cfgMap.txt;
+    const titleEl = document.getElementById('exp-range-modal-title');
+    const subEl = document.getElementById('exp-range-modal-sub');
+    const runBtn = document.getElementById('btn-run-export-range');
+    const allCnt = document.getElementById('exp-scope-all-count');
+    const allHint = document.getElementById('exp-scope-all-hint');
+    const curNum = document.getElementById('exp-scope-cur-num');
+    const curTblStatus = document.getElementById('exp-scope-cur-table-status');
+    const radAll = document.getElementById('exp-scope-all');
+    const radCur = document.getElementById('exp-scope-current');
+    const custInp = document.getElementById('exp-range-custom-input');
+    const summaryBox = document.getElementById('exp-range-summary-box');
+
+    if (titleEl) titleEl.textContent = cfg.title;
+    if (subEl) subEl.textContent = cfg.sub;
+    if (runBtn) { runBtn.textContent = cfg.btn; runBtn.disabled = false; }
+    if (allCnt) allCnt.textContent = totalPgs ? `(${totalPgs} page${totalPgs === 1 ? '' : 's'})` : '';
+    if (allHint) allHint.style.display = (formatKind === 'xlsx') ? 'block' : 'none';
+    if (curNum) curNum.textContent = `(Page ${curPg})`;
+    if (radAll) radAll.checked = true;
+    if (radCur) radCur.disabled = false;
+    if (custInp) custInp.value = '';
+    if (summaryBox) { summaryBox.style.display = 'none'; summaryBox.innerHTML = ''; }
+
+    if (curTblStatus) {
+      if (formatKind === 'xlsx') {
+        curTblStatus.style.display = 'block';
+        curTblStatus.className = 'cf-scope-table-status is-checking';
+        curTblStatus.textContent = `Checking Page ${curPg} for tables...`;
+        const seq = ++exportTableCheckSeq;
+        (async () => {
+          try {
+            const { base64 } = await getCurrentPdfBase64AndBuffer();
+            const probe = await postJson('/api/detect-page-tables', {
+              pdf_base64: base64,
+              pageIndex: curPgIdx,
+              password: getDocPassword()
+            });
+            if (seq !== exportTableCheckSeq || pendingExportFormat !== 'xlsx') return;
+            if (probe && probe.hasTables) {
+              currentExportPageHasTables = true;
+              const cnt = probe.tableCount || 1;
+              if (curNum) curNum.textContent = `(Page ${curPg})`;
+              curTblStatus.className = 'cf-scope-table-status is-found';
+              curTblStatus.textContent = `Page ${curPg} has ${cnt} table${cnt === 1 ? '' : 's'} ready to export.`;
+            } else {
+              currentExportPageHasTables = false;
+              if (curNum) curNum.textContent = '';
+              curTblStatus.className = 'cf-scope-table-status is-empty';
+              curTblStatus.textContent = `Current page contains no tables (Page ${curPg}).`;
+            }
+          } catch (_) {
+            if (seq !== exportTableCheckSeq) return;
+            curTblStatus.style.display = 'none';
+          }
+        })();
+      } else {
+        curTblStatus.style.display = 'none';
+        curTblStatus.textContent = '';
+      }
+    }
+
+    openModal('modal-export-range');
+  }
+
+  async function runExtractAllText(pageRange = 'all') {
+    if (!requireDoc()) return;
+    toast('Extracting text...', 'info', 2200);
     try {
       const { base64 } = await getCurrentPdfBase64AndBuffer();
-      const data = await postJson('/api/extract-all-text', { pdf_base64: base64, password: getDocPassword() });
+      const curPageIdx = (typeof window.activePageIndex === 'number' && window.activePageIndex >= 0) ? window.activePageIndex : 0;
+      const data = await postJson('/api/extract-all-text', {
+        pdf_base64: base64,
+        pageRange: pageRange || 'all',
+        currentPage: curPageIdx,
+        password: getDocPassword()
+      });
       const stem = getDocFilename().replace(/\.pdf$/i, '');
       downloadTextFile(data.text || '', `${stem}_text.txt`, 'text/plain;charset=utf-8');
-      toast(`Extracted ${data.charCount} characters into ${stem}_text.txt`, 'success', 3200);
+      toast(`Extracted ${data.charCount} characters (${data.pageCount} page(s)) into ${stem}_text.txt`, 'success', 3200);
     } catch (err) {
       toast(`Extract text error: ${err.message}`, 'error', 4000);
     }
   }
 
-  
-  // FILL & SIGN, SAVED SIGNATURE VAULT & INTERACTIVE ACROFORMS
-  
+  // ===========================================================================
+  // FEATURE 2: FILL & SIGN, SAVED SIGNATURE VAULT & INTERACTIVE ACROFORMS
+  // ===========================================================================
   let sigDrawInk = '#0f172a';
   let sigDrawDirty = false;
   let sigDrawnStrokes = []; // Vector strokes for Line-Width-linked scalable signatures
@@ -691,7 +927,7 @@
     return parts.join(' ');
   }
 
-  // Tightly auto-crop transparent PNG canvas to actual ink bounds (high sharpness + compact vault
+  // Tightly auto-crop transparent PNG canvas to actual ink bounds (high sharpness + compact vault storage)
   function _cropCanvasToInkDataUrl(srcCanvas, pad = 10, maxOutW = 640) {
     try {
       const sw = srcCanvas.width;
@@ -907,7 +1143,7 @@
       reader.onload = () => {
         const img = new Image();
         img.onload = () => {
-          // High-DPI (960px) with smooth soft alpha matting (no jagged halo or broken thin ink!) + tight
+          // High-DPI (960px) with smooth soft alpha matting (no jagged halo or broken thin ink!) + tight auto-crop
           const tmp = document.createElement('canvas');
           const maxW = 960;
           const sc = Math.min(1, maxW / Math.max(1, img.width));
@@ -1032,9 +1268,51 @@
   }
 
   // Interactive AcroForm Overlays
+  const lockedFormPagesInSession = new Set();
+
   function clearAcroFormOverlays() {
     document.querySelectorAll('.cf-acroform-layer').forEach(el => el.remove());
     activeFormFields = [];
+  }
+
+  function showLockedFormNotice(lockedPages) {
+    const pageLabel = lockedPages && lockedPages.length
+      ? ` on Page ${lockedPages.join(', ')}`
+      : '';
+    const msg = `The interactive form${pageLabel} has already been filled and permanently locked (flattened), so its fields can no longer be edited.\n\nTo refill this form, please delete the locked form page (via Organize / Pages) and insert the original blank form PDF again using "+ PDF".`;
+    toast(`Form${pageLabel} is locked and cannot be edited. Delete this page and insert the blank form again to refill.`, 'warning', 6000);
+    // Clean modal notice so user clearly sees the explanation without Sign & Stamp popping up
+    let ov = document.getElementById('modal-locked-form-notice');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'modal-locked-form-notice';
+      ov.className = 'modal-overlay';
+      ov.innerHTML = `
+        <div class="modal-card cf-modal-card" style="max-width: 460px;">
+          <div class="cf-modal-header">
+            <div>
+              <h3 class="cf-modal-title">Form Is Locked &amp; Cannot Be Edited</h3>
+              <p class="cf-modal-sub">Interactive fields were permanently flattened into this page.</p>
+            </div>
+            <button type="button" class="modal-close cf-close-x" id="btn-locked-form-close-x">&times;</button>
+          </div>
+          <div class="cf-modal-body">
+            <p id="locked-form-notice-text" style="margin:0; font-size:0.9rem; line-height:1.58; color:#334155; white-space:pre-line;"></p>
+          </div>
+          <div class="cf-modal-footer">
+            <button type="button" class="btn btn-primary" id="btn-locked-form-ok">Got It</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(ov);
+      const dismiss = () => { ov.classList.remove('active'); };
+      ov.querySelector('#btn-locked-form-close-x')?.addEventListener('click', dismiss);
+      ov.querySelector('#btn-locked-form-ok')?.addEventListener('click', dismiss);
+      ov.addEventListener('click', (ev) => { if (ev.target === ov) dismiss(); });
+    }
+    const txtEl = ov.querySelector('#locked-form-notice-text');
+    if (txtEl) txtEl.textContent = msg;
+    ov.classList.add('active');
   }
 
   async function activateAcroFormMode(isAutoDetected = false) {
@@ -1044,10 +1322,18 @@
       const { base64 } = await getCurrentPdfBase64AndBuffer();
       const data = await postJson('/api/form-fields/extract', { pdf_base64: base64, password: getDocPassword() });
       activeFormFields = data.fields || [];
+      const totalPages = (window.engine && window.engine.pages) ? window.engine.pages.length : 0;
+      const serverLocked = Array.isArray(data.lockedFormPages) ? data.lockedFormPages.filter(p => p >= 1 && p <= totalPages) : [];
+      const sessionLocked = Array.from(lockedFormPagesInSession).filter(p => p >= 1 && p <= totalPages);
+      const allLockedPages = Array.from(new Set([...serverLocked, ...sessionLocked])).sort((a, b) => a - b);
+
       if (activeFormFields.length === 0) {
         if (!isAutoDetected) {
-          toast('No native AcroForm fields found — opening Fill & Sign tools instead.', 'info', 3000);
-          showFillSignContextBar();
+          if (data.hasLockedForms || allLockedPages.length > 0) {
+            showLockedFormNotice(allLockedPages);
+          } else {
+            toast('No editable interactive form fields were found in this PDF. To type on a flat form, use Insert → Text Box or Sign from the left menu.', 'info', 4200);
+          }
         }
         return;
       }
@@ -1166,8 +1452,13 @@
       });
       await applyMutatedPdf(data.updatedPdfBase64, buffer, flatten ? 'Saved & flattened AcroForm fields' : 'Saved interactive AcroForm fields');
       if (flatten) {
+        const lockedPgs = Array.isArray(data.lockedFormPages) && data.lockedFormPages.length
+          ? data.lockedFormPages
+          : Array.from(new Set(activeFormFields.map(f => (Number(f.pageIndex || 0) + 1))));
+        lockedPgs.forEach(p => lockedFormPagesInSession.add(p));
+        clearAcroFormOverlays();
         hideContextBar();
-        toast(`Saved and permanently locked ${data.fieldsUpdated} form field(s)!`, 'success', 3500);
+        toast(`Saved and permanently locked ${data.fieldsUpdated} form field(s)! Delete and re-insert this page if you need to refill later.`, 'success', 4500);
       } else {
         await activateAcroFormMode(true);
         toast(`Saved ${data.fieldsUpdated} form field(s) into PDF!`, 'success', 3200);
@@ -1177,10 +1468,60 @@
     }
   }
 
-  
-  // HEADERS, FOOTERS & BATES NUMBERING
-  
+  // ===========================================================================
+  // FEATURE 3: HEADERS, FOOTERS & BATES NUMBERING (+ ISS-022 TOP-5 DOC COLORS)
+  // ===========================================================================
   let lastFocusedHfSlot = null;
+
+  async function populateDocumentColorsBar(containerId, colorInputId, onSelect) {
+    const bar = document.getElementById(containerId);
+    const colorInput = document.getElementById(colorInputId);
+    if (!bar) return;
+    const swWrap = bar.querySelector('[data-swatches]');
+    if (!swWrap) return;
+    swWrap.textContent = 'Scanning...';
+    if (!hasOpenDoc()) {
+      swWrap.textContent = 'Open a PDF to extract colors';
+      return;
+    }
+    try {
+      const eng = window.engine;
+      let data;
+      if (eng && eng.serverDocId && !(eng.docSecurity && eng.docSecurity.isEncrypted)) {
+        data = await postJson('/api/document-colors', { docId: eng.serverDocId, maxColors: 5, password: getDocPassword() });
+      } else {
+        const { base64 } = await getCurrentPdfBase64AndBuffer();
+        data = await postJson('/api/document-colors', { pdf_base64: base64, maxColors: 5, password: getDocPassword() });
+      }
+      const colors = Array.isArray(data && data.colors) && data.colors.length
+        ? data.colors.slice(0, 5)
+        : ['#1E293B', '#0F172A', '#334155', '#2563EB', '#475569'];
+      swWrap.innerHTML = '';
+      const currentHex = (colorInput && colorInput.value ? colorInput.value : '').toUpperCase();
+      colors.forEach((hex) => {
+        const cleanHex = /^#[0-9A-Fa-f]{6}$/.test(String(hex || '')) ? String(hex).toUpperCase() : '#334155';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cf-doc-color-swatch' + (cleanHex === currentHex ? ' is-active' : '');
+        btn.style.backgroundColor = cleanHex;
+        btn.title = `Document color ${cleanHex}`;
+        btn.setAttribute('aria-label', `Select document color ${cleanHex}`);
+        btn.addEventListener('click', () => {
+          if (colorInput) {
+            colorInput.value = cleanHex.toLowerCase();
+            colorInput.dispatchEvent(new Event('input', { bubbles: true }));
+            colorInput.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          swWrap.querySelectorAll('.cf-doc-color-swatch').forEach(s => s.classList.remove('is-active'));
+          btn.classList.add('is-active');
+          if (typeof onSelect === 'function') onSelect(cleanHex);
+        });
+        swWrap.appendChild(btn);
+      });
+    } catch (_) {
+      swWrap.textContent = 'Default palette ready';
+    }
+  }
 
   function initHeadersFootersModal() {
     const slotInputs = Array.from(document.querySelectorAll('.cf-hf-slot'));
@@ -1284,11 +1625,12 @@
     updatePreview();
   }
 
-  
-  // VISUAL PAGE CROPPING, AUTO-TRIM & AUTO-DESKEW
-  
+  // ===========================================================================
+  // FEATURE 4: VISUAL PAGE CROPPING, AUTO-TRIM & AUTO-DESKEW
+  // ===========================================================================
   let visualCropState = null;
   let visualCropCleanup = null;
+  let visualCropInFlight = false;
 
   function teardownVisualCrop() {
     if (typeof visualCropCleanup === 'function') {
@@ -1301,34 +1643,45 @@
 
   function startVisualCropMode() {
     if (!requireDoc()) return;
+    if (visualCropInFlight) return;
     closeModal('modal-crop-deskew');
     teardownVisualCrop();
 
     const pIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
     const pm = window.engine.pages[pIdx] || window.engine.pages[0];
-    if (!pm || !pm.pageElement) return;
+    if (!pm || !pm.pageElement) {
+      toast('Scroll to a rendered page first before dragging a crop frame.', 'warning', 2800);
+      return;
+    }
+
+    try { pm.pageElement.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
 
     const overlay = document.createElement('div');
     overlay.className = 'cf-crop-overlay';
     const box = document.createElement('div');
     box.className = 'cf-crop-box';
     box.style.display = 'none';
+    const dimTag = document.createElement('span');
+    dimTag.className = 'cf-crop-dim-tag';
+    box.appendChild(dimTag);
     overlay.appendChild(box);
     pm.pageElement.appendChild(overlay);
 
     let startX = 0, startY = 0, dragging = false;
     overlay.addEventListener('mousedown', (e) => {
+      if (visualCropInFlight) return;
       e.preventDefault();
       e.stopPropagation();
       const r = overlay.getBoundingClientRect();
-      startX = e.clientX - r.left;
-      startY = e.clientY - r.top;
+      startX = Math.max(0, Math.min(r.width, e.clientX - r.left));
+      startY = Math.max(0, Math.min(r.height, e.clientY - r.top));
       dragging = true;
       box.style.display = 'block';
       box.style.left = `${startX}px`;
       box.style.top = `${startY}px`;
       box.style.width = '2px';
       box.style.height = '2px';
+      dimTag.textContent = '';
     });
 
     const onMove = (e) => {
@@ -1347,6 +1700,9 @@
 
       const sx = (pm.width || 595) / Math.max(1, r.width);
       const sy = (pm.height || 842) / Math.max(1, r.height);
+      const ptW = Math.round(w * sx);
+      const ptH = Math.round(h * sy);
+      dimTag.textContent = `${ptW} × ${ptH} pt`;
       visualCropState = {
         pageIndex: pIdx,
         cropRect: [x0 * sx, y0 * sy, (x0 + w) * sx, (y0 + h) * sy]
@@ -1354,17 +1710,24 @@
     };
 
     const onUp = () => { dragging = false; };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && activeContextMode === 'crop' && !visualCropInFlight) {
+        hideContextBar();
+      }
+    };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
+    window.addEventListener('keydown', onKeyDown);
     visualCropCleanup = () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('keydown', onKeyDown);
     };
 
     showContextBar(
       'crop',
       'Crop Mode',
-      `Drag a crop frame on Page ${pIdx + 1}, then click Apply (or Auto-Trim White Margins).`,
+      `Drag a crop frame on Page ${pIdx + 1}, then click Apply (or press Esc to cancel).`,
       'cfb-amber',
       [
         {
@@ -1391,30 +1754,57 @@
   }
 
   async function runCropAction(opts) {
-    if (!requireDoc()) return;
+    if (!requireDoc() || visualCropInFlight) return;
+    visualCropInFlight = true;
+    const label = opts && opts.autoTrim ? 'Auto-Trimming Margins' : 'Cropping Pages';
+    const btp = window.BackgroundTaskProgress;
+    const taskId = btp && typeof btp.start === 'function'
+      ? btp.start(label, 'Preparing PDF document...')
+      : null;
+
+    // Immediately dismiss the interactive overlay & modal so the screen never appears frozen
+    const savedCropRect = opts && opts.cropRect ? opts.cropRect.slice() : null;
+    const targetPageIdx = (opts && typeof opts.currentPageIndex === 'number')
+      ? opts.currentPageIndex
+      : (typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0);
+    teardownVisualCrop();
+    if (activeContextMode === 'crop') hideContextBar();
+    closeModal('modal-crop-deskew');
+
     try {
+      // Yield one animation frame so the live progress card paints before PDF byte preparation
+      await new Promise(resolve => window.requestAnimationFrame(() => resolve()));
+      if (btp && taskId) btp.update(taskId, 18, 'Preparing PDF bytes...');
+
       const { buffer, base64, bakedOverlays } = await getCurrentPdfBase64AndBuffer({ bakeOverlays: true });
+      if (!base64) throw new Error('No PDF document bytes available for cropping.');
+
+      if (btp && taskId) btp.update(taskId, 46, opts.autoTrim ? 'Detecting margins & auto-trimming pages...' : 'Applying lossless page crop on server...');
       const data = await postJson('/api/crop-pages', {
         pdf_base64: base64,
-        currentPageIndex: typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0,
+        currentPageIndex: targetPageIdx,
         pageRange: opts.pageRange || 'all',
         autoTrim: !!opts.autoTrim,
-        cropRect: opts.cropRect || null,
+        cropRect: savedCropRect,
         margins: opts.margins || null,
         password: getDocPassword()
       });
+
+      if (btp && taskId) btp.update(taskId, 82, 'Updating and re-rendering cropped pages...');
       await applyMutatedPdf(
         data.updatedPdfBase64,
         buffer,
         opts.autoTrim ? `Auto-Trimmed ${data.pagesCropped} page(s)` : `Cropped ${data.pagesCropped} page(s)`,
         { clearBakedFabric: bakedOverlays }
       );
-      teardownVisualCrop();
-      if (activeContextMode === 'crop') hideContextBar();
-      closeModal('modal-crop-deskew');
+      if (btp && taskId) btp.complete(taskId, `Cropped ${data.pagesCropped} page(s) cleanly`);
       toast(`Cropped ${data.pagesCropped} page(s) losslessly!`, 'success', 3200);
     } catch (err) {
+      if (btp && taskId) btp.fail(taskId, `Crop failed: ${err.message}`);
       toast(`Crop error: ${err.message}`, 'error', 4200);
+    } finally {
+      visualCropInFlight = false;
+      teardownVisualCrop();
     }
   }
 
@@ -1445,9 +1835,9 @@
     }
   }
 
-  
-  // DYNAMIC RECTANGULAR & CIRCULAR STAMPS, CLICK-TO-POINT ARROW CALLOUTS & COMMENTS EXPORT
-  
+  // ===========================================================================
+  // FEATURE 5: DYNAMIC RECTANGULAR & CIRCULAR STAMPS, CLICK-TO-POINT ARROW CALLOUTS & COMMENTS EXPORT
+  // ===========================================================================
   let activeStampTab = 'rect';
   let editingStampTarget = null; // { obj, pageIndex } when double-clicking / editing an existing stamp
   let calloutPlacementCleanup = null;
@@ -1625,7 +2015,8 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    // For Devanagari / Indic scripts, segment by whole words (preserving continuous shirorekha
+    // For Devanagari / Indic scripts, segment by whole words (preserving continuous shirorekha headline bar,
+    // matras, and conjunct ligatures); for Latin scripts, segment cleanly by grapheme/character!
     const hasIndic = /[\u0900-\u0D7F]/.test(text);
     let chars;
     if (hasIndic) {
@@ -2013,7 +2404,7 @@
     );
   }
 
-  // Dynamic Click-to-Point Rubber-Band Arrow Callout Engine
+  // --- Dynamic Click-to-Point Rubber-Band Arrow Callout Engine ---
   function teardownArrowCalloutPlacement() {
     if (typeof calloutPlacementCleanup === 'function') {
       try { calloutPlacementCleanup(); } catch (_) {}
@@ -2333,7 +2724,7 @@
       calloutConfig: { ...cfg }
     });
 
-    // Live rubber-band arrow geometry binding: box drag/resize/edit OR anchor drag keeps arrow pinned
+    // Live rubber-band arrow geometry binding: box drag/resize/edit OR anchor drag keeps arrow pinned & thin!
     const onLiveSync = () => syncCalloutGeometry(fc, calloutId);
     box.on('moving', onLiveSync);
     box.on('scaling', onLiveSync);
@@ -2515,7 +2906,7 @@
       });
     });
 
-    // Primary modal action button (Place Rect / Place Circular / Click-to-Point Callout / Update
+    // Primary modal action button (Place Rect / Place Circular / Click-to-Point Callout / Update Existing)
     document.getElementById('btn-place-custom-stamp')?.addEventListener('click', () => {
       if (activeStampTab === 'callout') {
         startArrowCalloutPlacementMode(readCalloutModalConfig());
@@ -2564,50 +2955,138 @@
       return;
     }
     const fname = getDocFilename();
-    const rows = all.map((c, i) => `
-      <tr>
-        <td>${i + 1}</td>
-        <td>Page ${c.page}</td>
-        <td>${escapeHtml(c.author || 'User')}</td>
-        <td>${c.isImportant ? '<strong style="color:#dc2626;">Important</strong>' : 'Standard'}</td>
-        <td>${escapeHtml(c.createdAt || '')}</td>
-        <td>${escapeHtml(c.text || '')}</td>
-      </tr>`).join('');
-    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Comments Summary - ${escapeHtml(fname)}</title>
-      <style>body{font-family:Inter,Segoe UI,Arial,sans-serif;background:#f8fafc;color:#0f172a;padding:28px;font-size:14px}
-      .card{max-width:960px;margin:0 auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:24px}
-      table{width:100%;border-collapse:collapse;margin-top:14px}th,td{border:1px solid #e2e8f0;padding:8px 10px;text-align:left}
-      th{background:#f1f5f9}</style></head><body><div class="card">
-      <h2>Comments Review Summary &mdash; ${escapeHtml(fname)}</h2>
-      <p>Exported: ${escapeHtml(new Date().toLocaleString())} &bull; Total Comments: ${all.length}</p>
-      <table><thead><tr><th>#</th><th>Page</th><th>Author</th><th>Priority</th><th>Timestamp</th><th>Comment</th></tr></thead>
-      <tbody>${rows}</tbody></table></div></body></html>`;
+    const generatedAt = new Date().toLocaleString();
+    const pageCount = (window.engine && window.engine.pages) ? window.engine.pages.length : 0;
+    const totalReplies = all.reduce((acc, c) => acc + (Array.isArray(c.replies) ? c.replies.length : 0), 0);
+    const importantCount = all.filter(c => c.isImportant).length;
+    const reviewers = Array.from(new Set(all.flatMap(c => [c.author || 'User', ...(Array.isArray(c.replies) ? c.replies.map(r => r.author || 'User') : [])])));
+
+    const navLinks = all.map((c, i) => `
+      <a class="nav-link" href="#cmt-${i + 1}">
+        <span class="nav-id">#${i + 1} &bull; P${c.page}</span>
+        <span class="nav-lbl">${escapeHtml((c.author || 'User') + ': ' + String(c.text || '').slice(0, 36))}</span>
+      </a>
+    `).join('');
+
+    const cardsHtml = all.map((c, i) => {
+      const reps = Array.isArray(c.replies) ? c.replies : [];
+      const repHtml = reps.length > 0 ? `
+        <div class="thread-box">
+          <div class="thread-title">Responses (${reps.length})</div>
+          ${reps.map(r => `
+            <div class="reply-row" style="margin-left:${Math.min(4, Math.max(0, (r.depth || 1) - 1)) * 16}px;">
+              <div class="reply-hdr"><strong>${escapeHtml(r.author || 'User')}</strong>${r.parentAuthor ? ` <span class="q-tag">&#8617; ${escapeHtml(r.parentAuthor)}</span>` : ''} <span class="muted">${escapeHtml(r.createdAt || '')}</span></div>
+              <div>${escapeHtml(r.text || '')}</div>
+            </div>
+          `).join('')}
+        </div>
+      ` : '';
+      return `
+        <article class="item-card" id="cmt-${i + 1}">
+          <div class="item-head">
+            <div><span class="badge blue">Comment #${i + 1}</span> <span class="badge slate">Page ${c.page}</span> ${c.isImportant ? '<span class="badge red">Important</span>' : '<span class="badge green">Standard</span>'}</div>
+            <div class="muted">${escapeHtml(c.createdAt || '—')}</div>
+          </div>
+          <div class="item-meta"><strong>Author:</strong> ${escapeHtml(c.author || 'User')}${c.selectedContent ? ` &bull; <strong>Anchored Text:</strong> "${escapeHtml(String(c.selectedContent).slice(0, 80))}"` : ''}</div>
+          <div class="item-body">${escapeHtml(c.text || '(No text)')}</div>
+          ${repHtml}
+        </article>
+      `;
+    }).join('');
+
+    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Comments Review Summary — ${escapeHtml(fname)}</title>
+      <style>
+        *{box-sizing:border-box;margin:0;padding:0}body{font-family:Inter,Segoe UI,Arial,sans-serif;background:#f6f8fb;color:#0f172a;font-size:14px;line-height:1.5}
+        .shell{display:grid;grid-template-columns:270px 1fr;min-height:100vh}
+        .nav{background:#ffffff;border-right:1px solid #e2e8f0;padding:18px 14px;position:sticky;top:0;height:100vh;overflow-y:auto}
+        .nav h3{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#64748b;margin-bottom:10px}
+        .nav-link{display:block;padding:8px 10px;border-radius:8px;text-decoration:none;color:#1e293b;margin-bottom:5px;border:1px solid #f1f5f9;font-size:12.5px}
+        .nav-link:hover{background:#eff6ff;border-color:#bfdbfe}
+        .nav-id{display:block;font-weight:700;color:#2563eb;font-size:11.5px}.nav-lbl{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#475569}
+        .main{padding:26px 32px;max-width:1060px}
+        .hero{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:20px 24px;margin-bottom:18px}
+        .hero h1{font-size:1.35rem;margin-bottom:4px}.muted{color:#64748b;font-size:12.5px}
+        .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:18px}
+        .kpi{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:13px 15px}.kpi b{display:block;font-size:1.35rem;margin-top:2px}
+        .item-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:16px 18px;margin-bottom:14px}
+        .item-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap}
+        .item-meta{font-size:12.5px;color:#475569;margin-bottom:8px}.item-body{font-size:14px;color:#0f172a;padding:10px 12px;background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0}
+        .thread-box{margin-top:10px;padding-top:10px;border-top:1px dashed #cbd5e1}.thread-title{font-size:11.5px;font-weight:700;color:#475569;margin-bottom:6px;text-transform:uppercase}
+        .reply-row{padding:8px 10px;border-radius:8px;background:#f8fafc;border-left:3px solid #2563eb;margin-bottom:6px;font-size:13px}
+        .reply-hdr{margin-bottom:3px;font-size:12px}.q-tag{color:#2563eb;font-size:11.5px}
+        .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700}
+        .badge.blue{background:#eff6ff;color:#1d4ed8}.badge.slate{background:#f1f5f9;color:#334155}.badge.red{background:#fef2f2;color:#b91c1c}.badge.green{background:#ecfdf5;color:#065f46}
+      </style></head><body><div class="shell">
+      <aside class="nav"><h3>Comments Index (${all.length})</h3>${navLinks}</aside>
+      <main class="main">
+        <section class="hero">
+          <h1>Comments Review Summary Report</h1>
+          <p class="muted"><strong>Document:</strong> ${escapeHtml(fname)} (${pageCount} pages) &bull; <strong>Generated:</strong> ${escapeHtml(generatedAt)} &bull; <strong>Reviewers:</strong> ${escapeHtml(reviewers.join(', '))}</p>
+        </section>
+        <section class="kpis">
+          <div class="kpi"><span class="muted">Comments</span><b>${all.length}</b></div>
+          <div class="kpi"><span class="muted">Threaded Responses</span><b>${totalReplies}</b></div>
+          <div class="kpi"><span class="muted">Important</span><b style="color:#dc2626">${importantCount}</b></div>
+          <div class="kpi"><span class="muted">Contributors</span><b>${reviewers.length}</b></div>
+        </section>
+        ${cardsHtml}
+      </main></div></body></html>`;
     const stem = fname.replace(/\.pdf$/i, '');
     downloadTextFile(html, `${stem}_comments_summary.html`, 'text/html;charset=utf-8');
-    auditAction('ANNOTATE_EXPORT_COMMENTS', `Exported ${all.length} comment(s) to ${stem}_comments_summary.html`, 0);
-    toast(`Exported ${all.length} comment(s) to ${stem}_comments_summary.html`, 'success', 3200);
+    auditAction('ANNOTATE_EXPORT_COMMENTS', `Exported ${all.length} comment(s) and ${totalReplies} response(s) to ${stem}_comments_summary.html`, 0);
+    toast(`Exported executive Comments Review Summary (${all.length} comment(s), ${totalReplies} response(s))!`, 'success', 3400);
   }
 
-  
-  // SPLIT/EXTRACT, WORD/EXCEL/IMAGES EXPORT & IMAGES-TO-PDF
-  
+  // ===========================================================================
+  // FEATURE 6: SPLIT/EXTRACT, WORD/EXCEL/IMAGES EXPORT & IMAGES-TO-PDF
+  // ===========================================================================
   function initSplitAndConvertModals() {
     const modeSel = document.getElementById('split-mode-select');
     const rangeGrp = document.getElementById('split-range-group');
     const everyGrp = document.getElementById('split-every-n-group');
+    const bmGrp = document.getElementById('split-bookmarks-group');
+    const maxSzGrp = document.getElementById('split-max-size-group');
     modeSel?.addEventListener('change', () => {
       const m = modeSel.value;
       if (rangeGrp) rangeGrp.style.display = m === 'extract_range' ? 'flex' : 'none';
       if (everyGrp) everyGrp.style.display = m === 'split_every_n' ? 'flex' : 'none';
+      if (bmGrp) bmGrp.style.display = m === 'split_bookmarks' ? 'flex' : 'none';
+      if (maxSzGrp) maxSzGrp.style.display = m === 'split_max_size' ? 'flex' : 'none';
     });
 
     document.getElementById('btn-run-split-extract')?.addEventListener('click', async () => {
       if (!requireDoc()) return;
+      const runBtn = document.getElementById('btn-run-split-extract');
+      if (runBtn) { runBtn.disabled = true; runBtn.textContent = 'Processing...'; }
       try {
         const { base64 } = await getCurrentPdfBase64AndBuffer();
+        const modeVal = modeSel?.value || 'extract_range';
+        if (modeVal === 'split_bookmarks') {
+          const data = await postJson('/api/split-bookmarks', {
+            pdf_base64: base64,
+            maxLevel: parseInt(document.getElementById('split-bookmark-level')?.value || '1', 10) || 1,
+            password: getDocPassword()
+          });
+          downloadBase64File(data.zipBase64, data.filename || 'split_by_bookmarks.zip', 'application/zip');
+          closeModal('modal-split-extract');
+          toast(`Split by bookmarks into ${data.totalParts} chapter PDF(s)!`, 'success', 3600);
+          return;
+        }
+        if (modeVal === 'split_max_size') {
+          const maxMb = parseFloat(document.getElementById('split-max-mb')?.value || '5') || 5.0;
+          const data = await postJson('/api/split-max-size', {
+            pdf_base64: base64,
+            maxMb,
+            password: getDocPassword()
+          });
+          downloadBase64File(data.zipBase64, data.filename || 'split_by_size.zip', 'application/zip');
+          closeModal('modal-split-extract');
+          toast(`Split into ${data.totalParts} part(s) (max ${maxMb} MB each)!`, 'success', 3600);
+          return;
+        }
         const data = await postJson('/api/split-extract', {
           pdf_base64: base64,
-          mode: modeSel?.value || 'extract_range',
+          mode: modeVal,
           pageRange: document.getElementById('split-page-range')?.value || '1',
           everyN: parseInt(document.getElementById('split-every-n')?.value || '2', 10) || 2,
           filename: getDocFilename(),
@@ -2618,43 +3097,122 @@
         toast(`Downloaded ${data.filename}!`, 'success', 3200);
       } catch (err) {
         toast(`Split/Extract error: ${err.message}`, 'error', 4200);
+      } finally {
+        if (runBtn) { runBtn.disabled = false; runBtn.textContent = 'Extract / Split'; }
       }
     });
 
-    document.getElementById('btn-convert-docx')?.addEventListener('click', async () => {
-      if (!requireDoc()) return;
-      toast('Converting PDF to Word (.docx)...', 'info', 3000);
-      try {
-        const { base64 } = await getCurrentPdfBase64AndBuffer();
-        const data = await postJson('/api/export-docx', { pdf_base64: base64, filename: getDocFilename(), password: getDocPassword() });
-        downloadBase64File(data.fileBase64, data.filename, data.mimeType);
-        toast(`Exported ${data.filename}!`, 'success', 3400);
-      } catch (err) {
-        toast(`Word export error: ${err.message}`, 'error', 4200);
-      }
-    });
+    document.getElementById('btn-convert-export-pdf')?.addEventListener('click', () => openExportRangeModal('pdf'));
+    document.getElementById('btn-convert-docx')?.addEventListener('click', () => openExportRangeModal('docx'));
+    document.getElementById('btn-convert-xlsx')?.addEventListener('click', () => openExportRangeModal('xlsx'));
 
-    document.getElementById('btn-convert-xlsx')?.addEventListener('click', async () => {
-      if (!requireDoc()) return;
-      toast('Extracting tables & text to Excel (.xlsx)...', 'info', 3000);
+    // Auto-select "Custom pages" radio when user focuses or types into the custom range input
+    const expCustomInp = document.getElementById('exp-range-custom-input');
+    if (expCustomInp) {
+      const checkCustomRadio = () => {
+        const rCust = document.getElementById('exp-scope-custom');
+        if (rCust) rCust.checked = true;
+      };
+      expCustomInp.addEventListener('focus', checkCustomRadio);
+      expCustomInp.addEventListener('input', checkCustomRadio);
+    }
+
+    document.getElementById('btn-run-export-range')?.addEventListener('click', async () => {
+      if (!requireDoc() || !pendingExportFormat) return;
+      const scopeEl = document.querySelector('input[name="exp-range-scope"]:checked');
+      const scope = scopeEl ? scopeEl.value : 'all';
+      let pageRange = scope;
+      if (scope === 'custom') {
+        const raw = (document.getElementById('exp-range-custom-input')?.value || '').trim();
+        if (!raw) {
+          toast('Enter page numbers such as 1, 2, 3-7, 9.', 'warning', 3200);
+          return;
+        }
+        pageRange = raw;
+      }
+      const curPageIdx = getLiveActivePageIdx();
+      const runBtn = document.getElementById('btn-run-export-range');
+      if (runBtn) runBtn.disabled = true;
       try {
-        const { base64 } = await getCurrentPdfBase64AndBuffer();
-        const data = await postJson('/api/export-xlsx', { pdf_base64: base64, filename: getDocFilename(), password: getDocPassword() });
-        downloadBase64File(data.fileBase64, data.filename, data.mimeType);
-        toast(`Exported ${data.filename} (${data.tablesFound} table(s), ${data.sheetsCreated} sheet(s))!`, 'success', 3600);
+        if (pendingExportFormat === 'pdf') {
+          toast('Exporting selected page(s) to PDF...', 'info', 2800);
+          const { base64 } = await getCurrentPdfBase64AndBuffer();
+          const data = await postJson('/api/split-extract', {
+            pdf_base64: base64,
+            mode: 'extract_range',
+            pageRange,
+            currentPage: curPageIdx,
+            filename: getDocFilename(),
+            password: getDocPassword()
+          });
+          downloadBase64File(data.fileBase64, data.filename, data.mimeType || 'application/pdf');
+          closeModal('modal-export-range');
+          toast(`Exported ${data.pageCount || 1} page(s) to ${data.filename}!`, 'success', 3400);
+        } else if (pendingExportFormat === 'txt') {
+          await runExtractAllText(pageRange);
+          closeModal('modal-export-range');
+        } else if (pendingExportFormat === 'docx') {
+          toast('Converting selected page(s) to Word (.docx)...', 'info', 3000);
+          const { base64 } = await getCurrentPdfBase64AndBuffer();
+          const data = await postJson('/api/export-docx', {
+            pdf_base64: base64,
+            filename: getDocFilename(),
+            pageRange,
+            currentPage: curPageIdx,
+            password: getDocPassword()
+          });
+          downloadBase64File(data.fileBase64, data.filename, data.mimeType);
+          closeModal('modal-export-range');
+          toast(`Exported ${data.filename}!`, 'success', 3400);
+        } else if (pendingExportFormat === 'xlsx') {
+          if (scope === 'current' && currentExportPageHasTables === false) {
+            toast(`Page ${curPageIdx + 1} contains no tables. Choose Whole document or Custom pages.`, 'warning', 3800);
+            return;
+          }
+          toast('Extracting tables (with colors & fonts) to Excel (.xlsx)...', 'info', 3000);
+          const { base64 } = await getCurrentPdfBase64AndBuffer();
+          const data = await postJson('/api/export-xlsx', {
+            pdf_base64: base64,
+            filename: getDocFilename(),
+            pageRange,
+            currentPage: curPageIdx,
+            password: getDocPassword()
+          });
+          downloadBase64File(data.fileBase64, data.filename, data.mimeType);
+          const tblPages = Array.isArray(data.tablePages) ? data.tablePages : [];
+          const pgLabel = tblPages.length === 1 ? `Page ${tblPages[0]}` : `Pages ${tblPages.join(', ')}`;
+          const summaryMsg = data.summaryMessage || (tblPages.length
+            ? `${pgLabel} had tables (${data.tablesFound} table${data.tablesFound === 1 ? '' : 's'} total) and were exported.`
+            : `Exported ${data.tablesFound} table(s) into ${data.filename}.`);
+          const summaryBox = document.getElementById('exp-range-summary-box');
+          if (summaryBox) {
+            summaryBox.innerHTML = `
+              <div class="cf-exp-sum-title">&#10003; Excel Tables Exported</div>
+              <div class="cf-exp-sum-body">${escapeHtml(summaryMsg)}</div>
+              <div class="cf-exp-sum-file">Saved file: <strong>${escapeHtml(data.filename)}</strong></div>
+            `;
+            summaryBox.style.display = 'block';
+          }
+          toast(summaryMsg, 'success', 4800);
+        }
       } catch (err) {
-        toast(`Excel export error: ${err.message}`, 'error', 4200);
+        toast(`Export error: ${err.message}`, 'error', 4500);
+      } finally {
+        if (runBtn) runBtn.disabled = false;
       }
     });
 
     document.getElementById('btn-run-export-images')?.addEventListener('click', async () => {
       if (!requireDoc()) return;
+      const rawRange = (document.getElementById('exp-img-range')?.value || 'all').trim() || 'all';
+      const curPageIdx = (typeof window.activePageIndex === 'number' && window.activePageIndex >= 0) ? window.activePageIndex : 0;
       toast('Rendering high-res page images...', 'info', 3000);
       try {
         const { base64 } = await getCurrentPdfBase64AndBuffer();
         const data = await postJson('/api/export-images', {
           pdf_base64: base64,
-          pageRange: document.getElementById('exp-img-range')?.value || 'all',
+          pageRange: rawRange,
+          currentPage: curPageIdx,
           dpi: parseInt(document.getElementById('exp-img-dpi')?.value || '150', 10) || 150,
           format: document.getElementById('exp-img-format')?.value || 'png',
           filename: getDocFilename(),
@@ -2668,7 +3226,7 @@
       }
     });
 
-    // Images to PDF (smartly preserves open PDF by inserting/replacing selected empty page +
+    // Images to PDF (smartly preserves open PDF by inserting/replacing selected empty page + auto-deskew + OCR!)
     const imgInput = document.getElementById('img2pdf-file-input');
     const imgListEl = document.getElementById('img2pdf-file-list');
     const destGroup = document.getElementById('img2pdf-dest-group');
@@ -2681,8 +3239,8 @@
       if (docOpen && insertModeSel) {
         const pIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
         const pm = window.engine && window.engine.pages ? window.engine.pages[pIdx] : null;
-        // Auto-select Replace Selected Empty Page when active page is blank/empty, else Insert After
-        const isBlankish = !!(pm && (pm.isBlank || !pm.sourcePdfBytes || (pm.pageElement && !pm.pageElement.querySelector('.textLayer span') && (!pm.fabricCanvas || pm.fabricCanvas.getObjects().length === 0))));
+        // Auto-select Replace Selected Empty Page when active page is blank/empty, else Insert After Current Page
+        const isBlankish = !!(pm && (pm.isBlank || (!pm.sourcePdfBytes && !pm.pdfjsDoc && !pm.serverDocId) || (pm.pageElement && !pm.pageElement.querySelector('.textLayer span') && (!pm.fabricCanvas || pm.fabricCanvas.getObjects().length === 0))));
         const repOpt = insertModeSel.querySelector('option[value="replace_current"]');
         if (repOpt) repOpt.textContent = isBlankish ? `Replace Selected Empty Page (Page ${pIdx + 1})` : `Replace Current Page (Page ${pIdx + 1})`;
         const afterOpt = insertModeSel.querySelector('option[value="insert_after"]');
@@ -2829,9 +3387,9 @@
     });
   }
 
-  
-  // VISUAL PDF COMPARE (SIDE-BY-SIDE DIFF)
-  
+  // ===========================================================================
+  // FEATURE 7: VISUAL PDF COMPARE (SIDE-BY-SIDE DIFF)
+  // ===========================================================================
   let compareResultData = null;
   let activeChangeIdx = -1;
 
@@ -2897,7 +3455,7 @@
       const targetOld = document.getElementById(`cmp-old-page-${ch.pageIndex}`);
       const targetNew = document.getElementById(`cmp-new-page-${ch.pageIndex}`);
 
-      // Pause cross-pane sync briefly so BOTH panes smoothly roll to their exact change Y without
+      // Pause cross-pane sync briefly so BOTH panes smoothly roll to their exact change Y without fighting!
       compareJumpLockUntil = Date.now() + 650;
       document.querySelectorAll('.cf-diff-active-focus').forEach(el => el.remove());
 
@@ -2936,26 +3494,101 @@
     prevBtn?.addEventListener('click', () => jumpToChange(activeChangeIdx - 1));
     nextBtn?.addEventListener('click', () => jumpToChange(activeChangeIdx + 1));
 
+    let lastComparedRevisedName = 'Revised Document.pdf';
+
     reportBtn?.addEventListener('click', () => {
       if (!compareResultData) return;
-      const rows = (compareResultData.changes || []).map(c => `
-        <tr><td>${c.id}</td><td>Page ${c.pageIndex + 1}</td><td><strong>${escapeHtml(c.kind.toUpperCase())}</strong></td>
-        <td style="color:#b91c1c;">${escapeHtml(c.oldText || '—')}</td>
-        <td style="color:#15803d;">${escapeHtml(c.newText || '—')}</td></tr>`).join('');
-      const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>PDF Comparison Report</title>
-        <style>body{font-family:Inter,Arial,sans-serif;background:#f8fafc;color:#0f172a;padding:24px;font-size:14px}
-        .card{max-width:1000px;margin:0 auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:24px}
-        table{width:100%;border-collapse:collapse;margin-top:14px}th,td{border:1px solid #e2e8f0;padding:8px 10px;text-align:left}
-        th{background:#f1f5f9}</style></head><body><div class="card">
-        <h2>PDF Comparison Summary Report</h2>
-        <p>Original: ${escapeHtml(getDocFilename())} (${compareResultData.oldPageCount} pages) &bull; Revised (${compareResultData.newPageCount} pages) &bull; Total Changes: ${compareResultData.totalChanges}</p>
-        <table><thead><tr><th>#</th><th>Page</th><th>Type</th><th>Removed / Old</th><th>Added / New</th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="5">Documents are identical!</td></tr>'}</tbody></table></div></body></html>`;
+      const changes = compareResultData.changes || [];
+      const om = compareResultData.oldMeta || {};
+      const nm = compareResultData.newMeta || {};
+      const fmtPdfDt = (raw) => {
+        if (!raw) return 'Not recorded';
+        const m = String(raw).match(/^D:?(\d{4})(\d{2})(\d{2})(\d{2})?(\d{2})?/);
+        return m ? `${m[1]}-${m[2]}-${m[3]} ${m[4] || '00'}:${m[5] || '00'}` : String(raw);
+      };
+      const textDiffs = changes.filter(c => ['added', 'deleted', 'replaced'].includes(c.kind)).length;
+      const layoutDiffs = changes.filter(c => ['layout', 'formatting', 'object', 'visual'].includes(c.kind)).length;
+      const navLinks = changes.map(c => `
+        <a class="nav-link" href="#diff-${c.id}">
+          <span class="nav-id">#${c.id} &bull; P${c.pageIndex + 1} &bull; ${escapeHtml(c.kind.toUpperCase())}</span>
+          <span class="nav-lbl">${escapeHtml((c.newText || c.oldText || 'Modification').slice(0, 40))}</span>
+        </a>
+      `).join('');
+
+      const rows = changes.map(c => `
+        <tr id="diff-${c.id}">
+          <td><strong>#${c.id}</strong></td>
+          <td>Page ${c.pageIndex + 1}</td>
+          <td><span class="badge ${escapeHtml(c.kind)}">${escapeHtml(c.kind.toUpperCase())}</span></td>
+          <td class="old-cell">${escapeHtml(c.oldText || '—')}</td>
+          <td class="new-cell">${escapeHtml(c.newText || '—')}</td>
+        </tr>`).join('');
+
+      const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>PDF Comparison Report — ${escapeHtml(getDocFilename())}</title>
+        <style>
+          *{box-sizing:border-box;margin:0;padding:0}body{font-family:Inter,Segoe UI,Arial,sans-serif;background:#f6f8fb;color:#0f172a;font-size:14px;line-height:1.5}
+          .shell{display:grid;grid-template-columns:270px 1fr;min-height:100vh}
+          .nav{background:#fff;border-right:1px solid #e2e8f0;padding:18px 14px;position:sticky;top:0;height:100vh;overflow-y:auto}
+          .nav h3{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#64748b;margin-bottom:10px}
+          .nav-link{display:block;padding:8px 10px;border-radius:8px;text-decoration:none;color:#1e293b;margin-bottom:5px;border:1px solid #f1f5f9;font-size:12px}
+          .nav-link:hover{background:#eff6ff;border-color:#bfdbfe}
+          .nav-id{display:block;font-weight:700;color:#2563eb;font-size:11px}.nav-lbl{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#475569}
+          .main{padding:26px 32px;max-width:1120px}
+          .hero{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:20px 24px;margin-bottom:16px}
+          .hero h1{font-size:1.35rem;margin-bottom:4px}.muted{color:#64748b;font-size:12.5px}
+          .doc-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:16px}
+          .doc-box{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;font-size:13px}
+          .doc-box h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#64748b;margin-bottom:6px}
+          .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:18px}
+          .kpi{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px}.kpi b{display:block;font-size:1.3rem;margin-top:2px}
+          .tbl-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden}
+          table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px solid #f1f5f9;padding:10px 12px;text-align:left;vertical-align:top}
+          th{background:#f8fafc;font-size:11.5px;text-transform:uppercase;color:#475569}
+          .old-cell{color:#b91c1c;background:#fef2f2}.new-cell{color:#15803d;background:#f0fdf4}
+          .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:#f1f5f9;color:#334155}
+          .badge.added{background:#dcfce7;color:#166534}.badge.deleted{background:#fee2e2;color:#991b1b}.badge.replaced{background:#fef3c7;color:#92400e}
+          .badge.layout,.badge.formatting,.badge.object,.badge.visual{background:#ede9fe;color:#5b21b6}
+        </style></head><body><div class="shell">
+        <aside class="nav"><h3>Modifications (${changes.length})</h3>${navLinks || '<p class="muted">No differences detected.</p>'}</aside>
+        <main class="main">
+          <section class="hero">
+            <h1>Executive PDF Comparison Report</h1>
+            <p class="muted"><strong>Generated:</strong> ${escapeHtml(new Date().toLocaleString())} &bull; <strong>Engine:</strong> Text + Paragraph Structure + Formatting + Box/Object + RGB Visual Diff</p>
+          </section>
+          <section class="doc-grid">
+            <div class="doc-box">
+              <h4>Original Document</h4>
+              <div><strong>File:</strong> ${escapeHtml(getDocFilename())}</div>
+              <div><strong>Pages / Words:</strong> ${compareResultData.oldPageCount} pages &bull; ${om.wordCount ?? '—'} words</div>
+              <div><strong>Created:</strong> ${escapeHtml(fmtPdfDt(om.creationDate))}</div>
+              <div><strong>Modified:</strong> ${escapeHtml(fmtPdfDt(om.modDate))}</div>
+            </div>
+            <div class="doc-box">
+              <h4>Revised Document</h4>
+              <div><strong>File:</strong> ${escapeHtml(lastComparedRevisedName)}</div>
+              <div><strong>Pages / Words:</strong> ${compareResultData.newPageCount} pages &bull; ${nm.wordCount ?? '—'} words</div>
+              <div><strong>Created:</strong> ${escapeHtml(fmtPdfDt(nm.creationDate))}</div>
+              <div><strong>Modified:</strong> ${escapeHtml(fmtPdfDt(nm.modDate))}</div>
+            </div>
+          </section>
+          <section class="kpis">
+            <div class="kpi"><span class="muted">Total Changes</span><b>${changes.length}</b></div>
+            <div class="kpi"><span class="muted">Text Edits</span><b>${textDiffs}</b></div>
+            <div class="kpi"><span class="muted">Layout / Style / Box</span><b style="color:#6d28d9">${layoutDiffs}</b></div>
+            <div class="kpi"><span class="muted">Words Modified</span><b>${compareResultData.wordsModified ?? 0}</b></div>
+            <div class="kpi"><span class="muted">Word Delta</span><b>${((nm.wordCount || 0) - (om.wordCount || 0)) >= 0 ? '+' : ''}${(nm.wordCount || 0) - (om.wordCount || 0)}</b></div>
+          </section>
+          <section class="tbl-card">
+            <table><thead><tr><th>#</th><th>Page</th><th>Type</th><th>Original / Removed</th><th>Revised / Updated</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="5" style="text-align:center;color:#15803d;padding:24px;">Documents are 100% identical (0 text, layout, formatting, or visual differences)!</td></tr>'}</tbody></table>
+          </section>
+        </main></div></body></html>`;
       downloadTextFile(html, 'pdf_comparison_report.html', 'text/html;charset=utf-8');
-      toast('Exported pdf_comparison_report.html!', 'success', 2800);
+      toast('Exported executive pdf_comparison_report.html!', 'success', 3000);
     });
 
     function renderCompareResults(data, newName) {
+      lastComparedRevisedName = newName || 'Revised Document.pdf';
       const listEl = document.getElementById('compare-changes-list');
       const counter = document.getElementById('compare-change-counter');
       if (!oldPane || !newPane || !listEl) return;
@@ -3030,44 +3663,405 @@
     }
   }
 
-  
-  // BOOKMARKS (TOC) EDITOR & CLICKABLE HYPERLINK TOOL
-  
-  let bookmarksState = [];
+  // ===========================================================================
+  // FEATURE 8: SEPARATE BOOKMARKS (USER-DRIVEN) & TABLE OF CONTENTS (TOC)
+  //            ISS-044, ISS-045, ISS-046
+  // ===========================================================================
+  let bookmarksState = [];       // Structured Table of Contents (ToC -> PDF /Outlines + Printable ToC Page)
+  let userBookmarksState = [];   // Strictly User-Driven Navigation Bookmarks (Never printed, no Auto!)
+  let userBookmarksDirty = false; // Preserves unsaved local user bookmarks across background ToC/PDF refreshes
+  let tocPageInfoState = { inserted: false, pageNumbers: [], startPage: null, count: 0 };
+  let bookmarkMutationVersion = 0; // Prevents stale background /api/bookmarks/get from overwriting newer user edits!
   let pendingLinkRect = null;
+  let bookmarkUidCounter = 1;
+  const collapsedBookmarkIds = new Set();
+  let bmDragState = null;
+  let userBmDragIdx = null;
 
-  function renderBookmarksList() {
-    const listEl = document.getElementById('bookmarks-tree-list');
+  function syncTotalBookmarksRailBadge() {
     const badge = document.getElementById('sidebar-bookmarks-count');
+    const uPill = document.getElementById('bm-user-count');
+    const tPill = document.getElementById('bm-toc-count');
+    const total = bookmarksState.length + userBookmarksState.length;
+    if (uPill) uPill.textContent = String(userBookmarksState.length);
+    if (tPill) tPill.textContent = String(bookmarksState.length);
     if (badge) {
-      badge.textContent = String(bookmarksState.length);
-      badge.style.display = bookmarksState.length > 0 ? 'inline-block' : 'none';
+      badge.textContent = String(total);
+      badge.style.display = total > 0 ? 'inline-block' : 'none';
     }
+    const insBtn = document.getElementById('btn-toc-open-insert');
+    if (insBtn) {
+      insBtn.disabled = !hasOpenDoc() || bookmarksState.length === 0;
+      insBtn.textContent = tocPageInfoState.inserted ? 'Update ToC Page' : 'Insert ToC Page';
+    }
+    const chk = document.getElementById('chk-toc-in-document');
+    const stBadge = document.getElementById('toc-doc-status-badge');
+    if (chk) {
+      chk.checked = Boolean(tocPageInfoState.inserted);
+      chk.disabled = !hasOpenDoc() || (!tocPageInfoState.inserted && bookmarksState.length === 0);
+    }
+    if (stBadge) {
+      if (tocPageInfoState.inserted && tocPageInfoState.startPage) {
+        const pgTxt = tocPageInfoState.count > 1
+          ? `Pages ${tocPageInfoState.startPage}–${tocPageInfoState.startPage + tocPageInfoState.count - 1}`
+          : `On Page ${tocPageInfoState.startPage}`;
+        stBadge.textContent = pgTxt;
+        stBadge.classList.add('is-active');
+      } else {
+        stBadge.textContent = 'Not in doc';
+        stBadge.classList.remove('is-active');
+      }
+    }
+  }
+
+  function renderUserBookmarksList() {
+    syncTotalBookmarksRailBadge();
+    const listEl = document.getElementById('user-bookmarks-list');
     if (!listEl) return;
     if (!hasOpenDoc()) {
-      listEl.innerHTML = '<div class="cf-sidebar-empty">Open a PDF to view or create clickable Table of Contents bookmarks.</div>';
+      listEl.innerHTML = '<div class="cf-sidebar-empty">Open a PDF to add personal navigation bookmarks.</div>';
       return;
     }
-    if (bookmarksState.length === 0) {
-      listEl.innerHTML = '<div class="cf-sidebar-empty">No bookmarks yet. Click "+ Add" to bookmark the current page, then click "Save".</div>';
+    if (userBookmarksState.length === 0) {
+      listEl.innerHTML = '<div class="cf-sidebar-empty">No user bookmarks yet. Add one above to mark pages for quick navigation.</div>';
       return;
     }
     listEl.innerHTML = '';
-    bookmarksState.forEach((bm, idx) => {
+    userBookmarksState.forEach((ubm, idx) => {
       const row = document.createElement('div');
-      row.className = 'cf-bm-item';
-      row.style.marginLeft = `${Math.max(0, (bm.level - 1) * 12)}px`;
+      row.className = 'cf-bm-item cf-ubm-item';
+      row.draggable = true;
+
+      const grip = document.createElement('span');
+      grip.className = 'cf-bm-drag-handle';
+      grip.textContent = '⋮⋮';
+      grip.title = 'Drag to reorder bookmark';
+
+      const icon = document.createElement('span');
+      icon.className = 'cf-ubm-pin';
+      icon.textContent = '🔖';
+      icon.setAttribute('aria-hidden', 'true');
 
       const title = document.createElement('span');
       title.className = 'cf-bm-title';
-      title.textContent = bm.title;
-      title.title = `Jump to Page ${bm.page}`;
+      title.textContent = ubm.title;
+      title.title = `Jump to Page ${ubm.page} (Personal Bookmark — not printed)`;
       title.addEventListener('click', () => {
-        const pm = window.engine && window.engine.pages[bm.page - 1];
+        const pm = window.engine && window.engine.pages[ubm.page - 1];
         if (pm && pm.pageElement) {
           pm.pageElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
       });
+
+      const pg = document.createElement('span');
+      pg.className = 'cf-bm-page';
+      pg.textContent = `P${ubm.page}`;
+
+      const renBtn = document.createElement('button');
+      renBtn.type = 'button';
+      renBtn.className = 'cf-bm-act';
+      renBtn.title = 'Rename Table of Contents Entry';
+      renBtn.textContent = '✎';
+      renBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.className = 'cf-input';
+        inp.value = ubm.title;
+        inp.style.height = '22px';
+        inp.style.fontSize = '0.74rem';
+        inp.style.padding = '1px 5px';
+        const commit = () => {
+          const v = inp.value.trim();
+          if (v && v !== ubm.title) {
+            ubm.title = v;
+            userBookmarksDirty = true;
+            bookmarkMutationVersion++;
+          }
+          renderUserBookmarksList();
+        };
+        inp.addEventListener('blur', commit);
+        inp.addEventListener('keydown', (ke) => {
+          if (ke.key === 'Enter') { ke.preventDefault(); commit(); }
+          if (ke.key === 'Escape') { renderUserBookmarksList(); }
+        });
+        row.replaceChild(inp, title);
+        inp.focus();
+        inp.select();
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'cf-bm-act danger';
+      delBtn.title = 'Delete Table of Contents Entry';
+      delBtn.textContent = '×';
+      delBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        userBookmarksState.splice(idx, 1);
+        userBookmarksDirty = true;
+        bookmarkMutationVersion++;
+        renderUserBookmarksList();
+      });
+
+      row.addEventListener('dragstart', (e) => {
+        userBmDragIdx = idx;
+        row.classList.add('cf-bm-dragging');
+        if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(idx)); }
+      });
+      row.addEventListener('dragover', (e) => {
+        if (userBmDragIdx === null) return;
+        e.preventDefault();
+        e.stopPropagation();
+        clearBookmarkDropIndicators();
+        if (userBmDragIdx === idx) return;
+        const r = row.getBoundingClientRect();
+        row.classList.add((e.clientY - r.top) > r.height * 0.5 ? 'cf-bm-drop-after' : 'cf-bm-drop-before');
+      });
+      row.addEventListener('drop', (e) => {
+        if (userBmDragIdx === null) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const from = userBmDragIdx;
+        userBmDragIdx = null;
+        clearBookmarkDropIndicators();
+        if (from === idx) return;
+        const r = row.getBoundingClientRect();
+        const after = (e.clientY - r.top) > r.height * 0.5;
+        const [moved] = userBookmarksState.splice(from, 1);
+        let ins = after ? idx + 1 : idx;
+        if (from < ins) ins--;
+        userBookmarksState.splice(Math.max(0, Math.min(userBookmarksState.length, ins)), 0, moved);
+        userBookmarksDirty = true;
+        bookmarkMutationVersion++;
+        renderUserBookmarksList();
+      });
+      row.addEventListener('dragend', () => {
+        userBmDragIdx = null;
+        clearBookmarkDropIndicators();
+        row.classList.remove('cf-bm-dragging');
+      });
+
+      row.appendChild(grip);
+      row.appendChild(icon);
+      row.appendChild(title);
+      row.appendChild(pg);
+      row.appendChild(renBtn);
+      row.appendChild(delBtn);
+      listEl.appendChild(row);
+    });
+  }
+
+  async function saveUserBookmarksToPdf() {
+    if (!requireDoc()) return;
+    try {
+      const { buffer, base64 } = await getCurrentPdfBase64AndBuffer();
+      const data = await postJson('/api/user-bookmarks/set', {
+        pdf_base64: base64,
+        userBookmarks: userBookmarksState,
+        password: getDocPassword()
+      });
+      await applyMutatedPdf(data.updatedPdfBase64, buffer, `Saved ${data.userBookmarkCount} user bookmark(s)`);
+      userBookmarksDirty = false;
+      toast(`Saved ${data.userBookmarkCount} user bookmark(s) (navigation-only, never printed)!`, 'success', 3000);
+    } catch (err) {
+      toast(`Save bookmarks error: ${err.message}`, 'error', 4000);
+    }
+  }
+
+  function ensureBookmarkUids() {
+    bookmarksState.forEach((bm) => {
+      if (!bm._uid) bm._uid = `bm_${bookmarkUidCounter++}_${Date.now()}`;
+    });
+  }
+
+  function getBookmarkSubtreeEnd(idx) {
+    if (idx < 0 || idx >= bookmarksState.length) return idx;
+    const baseLevel = bookmarksState[idx].level || 1;
+    let end = idx + 1;
+    while (end < bookmarksState.length && (bookmarksState[end].level || 1) > baseLevel) {
+      end++;
+    }
+    return end;
+  }
+
+  function normalizeBookmarkLevels() {
+    let prevLv = 0;
+    bookmarksState.forEach((bm, i) => {
+      let lv = Math.max(1, Math.min(4, parseInt(bm.level, 10) || 1));
+      if (i === 0) lv = 1;
+      else if (lv > prevLv + 1) lv = prevLv + 1;
+      bm.level = lv;
+      prevLv = lv;
+    });
+  }
+
+  function getForbiddenDragBadge() {
+    let badge = document.getElementById('bm-drag-forbidden-badge');
+    if (!badge) {
+      badge = document.createElement('div');
+      badge.id = 'bm-drag-forbidden-badge';
+      badge.className = 'cf-bm-forbidden-badge';
+      badge.innerHTML = '<span class="cf-bm-forbidden-x" aria-hidden="true">&times;</span><span>Cannot drop here</span>';
+      document.body.appendChild(badge);
+    }
+    return badge;
+  }
+
+  function hideForbiddenDragBadge() {
+    const badge = document.getElementById('bm-drag-forbidden-badge');
+    if (badge) badge.style.display = 'none';
+  }
+
+  function clearBookmarkDropIndicators() {
+    document.querySelectorAll('.cf-bm-item.cf-bm-drop-before, .cf-bm-item.cf-bm-drop-after, .cf-bm-item.cf-bm-drop-forbidden').forEach((el) => {
+      el.classList.remove('cf-bm-drop-before', 'cf-bm-drop-after', 'cf-bm-drop-forbidden');
+    });
+  }
+
+  // Global dragover tracker while dragging a bookmark: shows red cross whenever pointer is outside permitted tree!
+  document.addEventListener('dragover', (e) => {
+    if (!bmDragState) return;
+    const listEl = document.getElementById('bookmarks-tree-list');
+    const inTree = listEl && listEl.contains(e.target);
+    if (!inTree) {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
+      clearBookmarkDropIndicators();
+      const badge = getForbiddenDragBadge();
+      badge.style.left = `${Math.min(window.innerWidth - 150, e.clientX + 14)}px`;
+      badge.style.top = `${Math.min(window.innerHeight - 36, e.clientY + 14)}px`;
+      badge.style.display = 'inline-flex';
+    }
+  });
+
+  document.addEventListener('drop', () => {
+    if (!bmDragState) return;
+    hideForbiddenDragBadge();
+    clearBookmarkDropIndicators();
+    bmDragState = null;
+  });
+
+  document.addEventListener('dragend', () => {
+    if (!bmDragState) return;
+    hideForbiddenDragBadge();
+    clearBookmarkDropIndicators();
+    document.querySelectorAll('.cf-bm-item.cf-bm-dragging').forEach(el => el.classList.remove('cf-bm-dragging'));
+    bmDragState = null;
+  });
+
+  function renderBookmarksList() {
+    ensureBookmarkUids();
+    syncTotalBookmarksRailBadge();
+    const listEl = document.getElementById('bookmarks-tree-list');
+    const treeCtrls = document.getElementById('bm-tree-controls');
+    if (!listEl) return;
+    if (!hasOpenDoc()) {
+      if (treeCtrls) treeCtrls.style.display = 'none';
+      listEl.innerHTML = '<div class="cf-sidebar-empty">Open a PDF to view, auto-generate, or build a Table of Contents.</div>';
+      return;
+    }
+    if (bookmarksState.length === 0) {
+      if (treeCtrls) treeCtrls.style.display = 'none';
+      listEl.innerHTML = '<div class="cf-sidebar-empty">No ToC entries yet. Click "Auto" or "+ Add" above, then "Save ToC".</div>';
+      return;
+    }
+
+    // Determine whether any parent nodes exist (to show Expand/Collapse All bar cleanly)
+    let anyParent = false;
+    for (let i = 0; i < bookmarksState.length; i++) {
+      if (getBookmarkSubtreeEnd(i) > i + 1) { anyParent = true; break; }
+    }
+    if (treeCtrls) {
+      treeCtrls.style.display = bookmarksState.length > 1 ? 'flex' : 'none';
+      const expBtn = document.getElementById('btn-bm-expand-all');
+      const colBtn = document.getElementById('btn-bm-collapse-all');
+      if (expBtn) expBtn.style.display = anyParent ? 'inline-flex' : 'none';
+      if (colBtn) colBtn.style.display = anyParent ? 'inline-flex' : 'none';
+    }
+
+    listEl.innerHTML = '';
+
+    // Walk bookmarks respecting hierarchical parent collapse state!
+    // If a parent at level L is collapsed, skip all descendants (> L) until the next node <= L.
+    let collapsedBelowLevel = null;
+
+    bookmarksState.forEach((bm, idx) => {
+      const lv = bm.level || 1;
+      if (collapsedBelowLevel !== null) {
+        if (lv > collapsedBelowLevel) return;
+        collapsedBelowLevel = null;
+      }
+
+      const subtreeEnd = getBookmarkSubtreeEnd(idx);
+      const childCount = Math.max(0, subtreeEnd - idx - 1);
+      const hasChildren = childCount > 0;
+      const isCollapsed = hasChildren && collapsedBookmarkIds.has(bm._uid);
+      if (isCollapsed) {
+        collapsedBelowLevel = lv;
+      }
+
+      const row = document.createElement('div');
+      row.className = 'cf-bm-item' + (hasChildren ? ' has-children' : '') + (isCollapsed ? ' is-collapsed' : '');
+      row.dataset.bmIdx = String(idx);
+      row.draggable = true;
+      row.style.marginLeft = `${Math.max(0, (lv - 1) * 14)}px`;
+
+      // Drag handle
+      const dragGrip = document.createElement('span');
+      dragGrip.className = 'cf-bm-drag-handle';
+      dragGrip.title = 'Drag up or down to reorder Table of Contents entry';
+      dragGrip.textContent = '⋮⋮';
+
+      // Hierarchical Expand / Collapse chevron for parents, aligned spacer for leaves
+      if (hasChildren) {
+        const togBtn = document.createElement('button');
+        togBtn.type = 'button';
+        togBtn.className = 'cf-bm-toggle';
+        togBtn.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+        togBtn.title = isCollapsed ? `Expand (${childCount} sub-entr${childCount === 1 ? 'y' : 'ies'})` : 'Collapse sub-entries';
+        togBtn.textContent = isCollapsed ? '▸' : '▾';
+        togBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (collapsedBookmarkIds.has(bm._uid)) collapsedBookmarkIds.delete(bm._uid);
+          else collapsedBookmarkIds.add(bm._uid);
+          renderBookmarksList();
+        });
+        row.appendChild(dragGrip);
+        row.appendChild(togBtn);
+      } else {
+        const spacer = document.createElement('span');
+        spacer.className = 'cf-bm-toggle-spacer';
+        row.appendChild(dragGrip);
+        row.appendChild(spacer);
+      }
+
+      const title = document.createElement('span');
+      title.className = 'cf-bm-title';
+      title.textContent = bm.title;
+      title.title = `Jump to Page ${bm.page}${typeof bm.y === 'number' ? ` (y=${Math.round(bm.y)}pt)` : ''}`;
+      title.addEventListener('click', () => {
+        const pm = window.engine && window.engine.pages[bm.page - 1];
+        if (pm && pm.pageElement) {
+          const vp = document.getElementById('viewport');
+          if (vp && typeof bm.y === 'number' && bm.y > 0) {
+            const scale = (window.engine && window.engine.currentScale) || 1;
+            const targetTop = Math.max(0, pm.pageElement.offsetTop + Math.round(bm.y * scale) - 24);
+            vp.scrollTo({ top: targetTop, behavior: 'smooth' });
+          } else {
+            pm.pageElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        }
+      });
+
+      row.appendChild(title);
+
+      if (isCollapsed) {
+        const cntPill = document.createElement('span');
+        cntPill.className = 'cf-bm-child-count';
+        cntPill.textContent = `+${childCount}`;
+        cntPill.title = `${childCount} collapsed sub-entry(ies)`;
+        row.appendChild(cntPill);
+      }
 
       const pg = document.createElement('span');
       pg.className = 'cf-bm-page';
@@ -3078,8 +4072,9 @@
       outBtn.className = 'cf-bm-act';
       outBtn.title = 'Outdent';
       outBtn.textContent = '◀';
-      outBtn.addEventListener('click', () => {
-        if (bm.level > 1) { bm.level--; renderBookmarksList(); }
+      outBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (bm.level > 1) { bm.level--; normalizeBookmarkLevels(); renderBookmarksList(); }
       });
 
       const inBtn = document.createElement('button');
@@ -3087,16 +4082,18 @@
       inBtn.className = 'cf-bm-act';
       inBtn.title = 'Indent (Nest under previous)';
       inBtn.textContent = '▶';
-      inBtn.addEventListener('click', () => {
-        if (idx > 0 && bm.level < 4) { bm.level++; renderBookmarksList(); }
+      inBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (idx > 0 && bm.level < 4) { bm.level++; normalizeBookmarkLevels(); renderBookmarksList(); }
       });
 
       const renBtn = document.createElement('button');
       renBtn.type = 'button';
       renBtn.className = 'cf-bm-act';
-      renBtn.title = 'Rename Bookmark';
+      renBtn.title = 'Rename Table of Contents Entry';
       renBtn.textContent = '✎';
-      renBtn.addEventListener('click', () => {
+      renBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
         const editInp = document.createElement('input');
         editInp.type = 'text';
         editInp.className = 'cf-input';
@@ -3122,14 +4119,78 @@
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
       delBtn.className = 'cf-bm-act danger';
-      delBtn.title = 'Delete Bookmark';
+      delBtn.title = 'Delete Table of Contents Entry';
       delBtn.textContent = '×';
-      delBtn.addEventListener('click', () => {
+      delBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        collapsedBookmarkIds.delete(bm._uid);
         bookmarksState.splice(idx, 1);
+        normalizeBookmarkLevels();
         renderBookmarksList();
       });
 
-      row.appendChild(title);
+      // Drag-and-drop handlers (ISS-043 #3b)
+      row.addEventListener('dragstart', (e) => {
+        if (e.target && e.target.tagName === 'INPUT') { e.preventDefault(); return; }
+        const end = getBookmarkSubtreeEnd(idx);
+        bmDragState = { startIdx: idx, endIdx: end };
+        row.classList.add('cf-bm-dragging');
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', String(idx));
+        }
+      });
+
+      row.addEventListener('dragover', (e) => {
+        if (!bmDragState) return;
+        e.preventDefault();
+        e.stopPropagation();
+        clearBookmarkDropIndicators();
+        // Forbid dropping a parent onto itself or inside its own subtree
+        const isForbiddenTarget = (idx >= bmDragState.startIdx && idx < bmDragState.endIdx);
+        if (isForbiddenTarget) {
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
+          row.classList.add('cf-bm-drop-forbidden');
+          const fb = getForbiddenDragBadge();
+          fb.style.left = `${Math.min(window.innerWidth - 150, e.clientX + 14)}px`;
+          fb.style.top = `${Math.min(window.innerHeight - 36, e.clientY + 14)}px`;
+          fb.style.display = 'inline-flex';
+          return;
+        }
+        hideForbiddenDragBadge();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        const rect = row.getBoundingClientRect();
+        const placeAfter = (e.clientY - rect.top) > (rect.height * 0.5);
+        row.classList.add(placeAfter ? 'cf-bm-drop-after' : 'cf-bm-drop-before');
+      });
+
+      row.addEventListener('drop', (e) => {
+        if (!bmDragState) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const { startIdx, endIdx } = bmDragState;
+        hideForbiddenDragBadge();
+        clearBookmarkDropIndicators();
+        bmDragState = null;
+
+        if (idx >= startIdx && idx < endIdx) return; // Forbidden drop ignored safely
+        const rect = row.getBoundingClientRect();
+        const placeAfter = (e.clientY - rect.top) > (rect.height * 0.5);
+        // When dropping after a collapsed parent, insert after its whole subtree!
+        let targetInsertIdx = placeAfter ? getBookmarkSubtreeEnd(idx) : idx;
+
+        const blockLen = endIdx - startIdx;
+        const movingSlice = bookmarksState.splice(startIdx, blockLen);
+        if (targetInsertIdx > startIdx) {
+          targetInsertIdx -= blockLen;
+        }
+        targetInsertIdx = Math.max(0, Math.min(bookmarksState.length, targetInsertIdx));
+        bookmarksState.splice(targetInsertIdx, 0, ...movingSlice);
+        normalizeBookmarkLevels();
+        renderBookmarksList();
+        toast('Reordered Table of Contents — click "Save ToC" to write changes into PDF.', 'info', 2600);
+      });
+
       row.appendChild(pg);
       row.appendChild(outBtn);
       row.appendChild(inBtn);
@@ -3140,15 +4201,157 @@
   }
 
   async function loadBookmarksFromPdf() {
-    if (!hasOpenDoc()) { bookmarksState = []; renderBookmarksList(); return; }
+    const startVer = bookmarkMutationVersion;
+    if (!hasOpenDoc()) {
+      bookmarksState = [];
+      userBookmarksState = [];
+      tocPageInfoState = { inserted: false, pageNumbers: [], startPage: null, count: 0 };
+      renderUserBookmarksList();
+      renderBookmarksList();
+      return;
+    }
     try {
-      const { base64 } = await getCurrentPdfBase64AndBuffer();
-      const data = await postJson('/api/bookmarks/get', { pdf_base64: base64, password: getDocPassword() });
+      const eng = window.engine;
+      let data;
+      if (eng && eng.serverDocId && !(eng.docSecurity && eng.docSecurity.isEncrypted)) {
+        data = await postJson('/api/bookmarks/get', { docId: eng.serverDocId, password: getDocPassword() });
+      } else {
+        const { base64 } = await getCurrentPdfBase64AndBuffer();
+        data = await postJson('/api/bookmarks/get', { pdf_base64: base64, password: getDocPassword() });
+      }
+      // Guard against stale async fetch clobbering newer user edits
+      if (bookmarkMutationVersion !== startVer) return;
       bookmarksState = data.bookmarks || [];
+      if (!userBookmarksDirty || (Array.isArray(data.userBookmarks) && data.userBookmarks.length > 0 && userBookmarksState.length === 0)) {
+        userBookmarksState = data.userBookmarks || [];
+      }
+      tocPageInfoState = data.tocPageInfo || { inserted: false, pageNumbers: [], startPage: null, count: 0 };
+      renderUserBookmarksList();
       renderBookmarksList();
     } catch (_) {
+      if (bookmarkMutationVersion !== startVer) return;
       bookmarksState = [];
+      if (!userBookmarksDirty) userBookmarksState = [];
+      tocPageInfoState = { inserted: false, pageNumbers: [], startPage: null, count: 0 };
+      renderUserBookmarksList();
       renderBookmarksList();
+    }
+  }
+
+  function openInsertTocPageModal() {
+    if (!requireDoc()) return;
+    if (!bookmarksState.length) {
+      toast('Add or Auto-Generate Table of Contents entries first before inserting a ToC page.', 'warning', 3400);
+      syncTotalBookmarksRailBadge();
+      return;
+    }
+    const total = (window.engine && window.engine.pages && window.engine.pages.length) || 1;
+    const hint = document.getElementById('toc-insert-custom-hint');
+    if (hint) hint.textContent = `Single page number only (1–${total + 1})`;
+    const confirmBtn = document.getElementById('btn-toc-confirm-insert');
+    if (confirmBtn) confirmBtn.textContent = tocPageInfoState.inserted ? 'Update ToC Page' : 'Insert ToC Page';
+    openModal('modal-insert-toc-page');
+  }
+
+  async function executeInsertTocPage() {
+    if (!requireDoc()) return;
+    if (!bookmarksState.length) {
+      toast('No active Table of Contents entries to insert.', 'warning', 3000);
+      return;
+    }
+    const targetMode = document.querySelector('input[name="toc-insert-target"]:checked')?.value || 'page2';
+    const customEl = document.getElementById('toc-insert-custom-page');
+    const titleEl = document.getElementById('toc-insert-title');
+    let customPage = null;
+    if (targetMode === 'custom') {
+      const raw = String(customEl?.value || '').trim();
+      if (!/^\d+$/.test(raw)) {
+        toast('Enter a single whole page number for custom placement.', 'error', 3200);
+        return;
+      }
+      customPage = parseInt(raw, 10);
+    }
+
+    const btn = document.getElementById('btn-toc-confirm-insert');
+    if (btn) { btn.disabled = true; btn.textContent = 'Inserting ToC...'; }
+    try {
+      const { buffer, base64 } = await getCurrentPdfBase64AndBuffer();
+      const data = await postJson('/api/toc/insert-page', {
+        pdf_base64: base64,
+        bookmarks: bookmarksState,
+        targetMode,
+        customPage,
+        title: titleEl?.value || 'Table of Contents',
+        showLeaders: !!document.getElementById('toc-opt-leaders')?.checked,
+        showPageNumbers: !!document.getElementById('toc-opt-pagenums')?.checked,
+        inheritStyle: !!document.getElementById('toc-opt-style')?.checked,
+        password: getDocPassword(),
+      });
+      bookmarkMutationVersion++;
+      if (data.bookmarks) bookmarksState = data.bookmarks;
+      if (Array.isArray(data.userBookmarks) && data.userBookmarks.length > 0) {
+        userBookmarksState = data.userBookmarks;
+      } else if (userBookmarksState.length > 0) {
+        const insPg = Number(data.insertedAtPage || 1);
+        const cntPg = Number(data.tocPageCount || 1);
+        userBookmarksState.forEach(ub => {
+          if ((ub.page || 1) >= insPg) ub.page = (ub.page || 1) + cntPg;
+        });
+      }
+      tocPageInfoState = data.tocPageInfo || { inserted: true, pageNumbers: [data.insertedAtPage], startPage: data.insertedAtPage, count: data.tocPageCount || 1 };
+      renderUserBookmarksList();
+      renderBookmarksList();
+      closeModal('modal-insert-toc-page');
+
+      await applyMutatedPdf(
+        data.updatedPdfBase64,
+        buffer,
+        `Inserted printable Table of Contents (${data.linksCreated} links) at Page ${data.insertedAtPage}`
+      );
+      renderUserBookmarksList();
+      renderBookmarksList();
+      const pm = window.engine && window.engine.pages && window.engine.pages[Math.max(0, (data.insertedAtPage || 1) - 1)];
+      if (pm && pm.pageElement) pm.pageElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      toast(`Inserted printable ToC at Page ${data.insertedAtPage} (${data.linksCreated} clickable links)!`, 'success', 3800);
+    } catch (err) {
+      toast(`Insert ToC Page failed: ${err.message}`, 'error', 4200);
+      syncTotalBookmarksRailBadge();
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = tocPageInfoState.inserted ? 'Update ToC Page' : 'Insert ToC Page'; }
+    }
+  }
+
+  async function executeRemoveTocPage() {
+    if (!requireDoc()) return;
+    const prevTocPages = Array.isArray(tocPageInfoState.pageNumbers) ? [...tocPageInfoState.pageNumbers] : [];
+    try {
+      const { buffer, base64 } = await getCurrentPdfBase64AndBuffer();
+      const data = await postJson('/api/toc/remove-page', {
+        pdf_base64: base64,
+        password: getDocPassword(),
+      });
+      bookmarkMutationVersion++;
+      if (data.bookmarks) bookmarksState = data.bookmarks;
+      if (Array.isArray(data.userBookmarks) && data.userBookmarks.length > 0) {
+        userBookmarksState = data.userBookmarks;
+      } else if (userBookmarksState.length > 0 && prevTocPages.length > 0) {
+        userBookmarksState.forEach(ub => {
+          const shift = prevTocPages.filter(p => p < (ub.page || 1)).length;
+          if (shift > 0) ub.page = Math.max(1, (ub.page || 1) - shift);
+        });
+      }
+      tocPageInfoState = data.tocPageInfo || { inserted: false, pageNumbers: [], startPage: null, count: 0 };
+      renderUserBookmarksList();
+      renderBookmarksList();
+      if ((data.removedCount || 0) > 0) {
+        await applyMutatedPdf(data.updatedPdfBase64, buffer, `Removed printable ToC page (${data.removedCount} page(s))`);
+        toast(`Removed printable Table of Contents page from document.`, 'success', 3200);
+      }
+      renderUserBookmarksList();
+      renderBookmarksList();
+    } catch (err) {
+      toast(`Remove ToC Page error: ${err.message}`, 'error', 4000);
+      syncTotalBookmarksRailBadge();
     }
   }
 
@@ -3161,18 +4364,227 @@
         bookmarks: bookmarksState,
         password: getDocPassword()
       });
-      await applyMutatedPdf(data.updatedPdfBase64, buffer, `Updated PDF Table of Contents (${data.bookmarkCount} bookmark(s))`);
-      toast(`Saved ${data.bookmarkCount} native bookmark(s) into PDF!`, 'success', 3000);
+      await applyMutatedPdf(data.updatedPdfBase64, buffer, `Updated PDF Table of Contents (${data.bookmarkCount} entry(ies))`);
+      toast(`Saved ${data.bookmarkCount} Table of Contents entry(ies) into PDF!`, 'success', 3000);
     } catch (err) {
-      toast(`Bookmarks save error: ${err.message}`, 'error', 4000);
+      toast(`Table of Contents save error: ${err.message}`, 'error', 4000);
     }
+  }
+
+  // ISS-028: Smart Auto-Bookmarks Generator & Conflict Resolution Modal
+  let autoBookmarkCandidates = [];
+  let autoBookmarkExistingCount = 0;
+
+  function renderAutoBookmarkCandidates() {
+    const listEl = document.getElementById('abm-candidates-list');
+    const countEl = document.getElementById('abm-selected-count');
+    if (!listEl) return;
+    const selectedCount = autoBookmarkCandidates.filter(c => c.selected).length;
+    if (countEl) {
+      countEl.textContent = `${selectedCount} of ${autoBookmarkCandidates.length} heading(s) selected`;
+    }
+    listEl.innerHTML = '';
+    if (autoBookmarkCandidates.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'cf-sidebar-empty';
+      empty.textContent = 'No heading candidates matched the current filters. Try enabling "Include Box/Card Titles" or disabling "Numbered Headings Only", then click Re-Scan.';
+      listEl.appendChild(empty);
+      return;
+    }
+    autoBookmarkCandidates.forEach((cand) => {
+      const row = document.createElement('div');
+      row.className = 'cf-abm-row';
+      row.title = cand.reason || '';
+
+      const chk = document.createElement('input');
+      chk.type = 'checkbox';
+      chk.checked = !!cand.selected;
+      chk.addEventListener('change', () => {
+        cand.selected = chk.checked;
+        if (countEl) {
+          const selNow = autoBookmarkCandidates.filter(c => c.selected).length;
+          countEl.textContent = `${selNow} of ${autoBookmarkCandidates.length} heading(s) selected`;
+        }
+      });
+
+      const lvlSel = document.createElement('select');
+      [1, 2, 3, 4].forEach((lv) => {
+        const opt = document.createElement('option');
+        opt.value = String(lv);
+        opt.textContent = `H${lv}`;
+        if (cand.level === lv) opt.selected = true;
+        lvlSel.appendChild(opt);
+      });
+      lvlSel.addEventListener('change', () => {
+        cand.level = Math.max(1, Math.min(4, parseInt(lvlSel.value, 10) || 1));
+      });
+
+      const titleInp = document.createElement('input');
+      titleInp.type = 'text';
+      titleInp.value = cand.title || '';
+      titleInp.maxLength = 140;
+      titleInp.addEventListener('input', () => { cand.title = titleInp.value; });
+
+      const pgEl = document.createElement('span');
+      pgEl.className = 'cf-abm-pg';
+      pgEl.textContent = `P${cand.page}`;
+
+      const badge = document.createElement('span');
+      badge.className = `cf-abm-badge ${cand.confidence === 'high' ? 'high' : 'review'}`;
+      badge.textContent = cand.confidence === 'high' ? 'High' : 'Review';
+
+      row.appendChild(chk);
+      row.appendChild(lvlSel);
+      row.appendChild(titleInp);
+      row.appendChild(pgEl);
+      row.appendChild(badge);
+      listEl.appendChild(row);
+    });
+  }
+
+  async function runAutoBookmarkScan() {
+    if (!requireDoc()) return;
+    const subEl = document.getElementById('abm-summary-sub');
+    const conflictsEl = document.getElementById('abm-conflicts-box');
+    const existingRow = document.getElementById('abm-existing-conflict-row');
+    const listEl = document.getElementById('abm-candidates-list');
+    if (listEl) listEl.innerHTML = '<div class="cf-sidebar-empty">Analyzing document structure &amp; heading hierarchy...</div>';
+    if (conflictsEl) { conflictsEl.innerHTML = ''; conflictsEl.style.display = 'none'; }
+
+    const options = {
+      excludeMargins: !!document.getElementById('abm-opt-margins')?.checked,
+      excludeTables: !!document.getElementById('abm-opt-tables')?.checked,
+      includeBoxHeadings: !!document.getElementById('abm-opt-boxes')?.checked,
+      requireNumbering: !!document.getElementById('abm-opt-numbered')?.checked,
+      maxDepth: parseInt(document.getElementById('abm-opt-depth')?.value || '3', 10) || 3,
+    };
+
+    try {
+      const eng = window.engine;
+      let data;
+      if (eng && eng.serverDocId && !(eng.docSecurity && eng.docSecurity.isEncrypted)) {
+        data = await postJson('/api/bookmarks/auto-generate', { docId: eng.serverDocId, options, password: getDocPassword() });
+      } else {
+        const { base64 } = await getCurrentPdfBase64AndBuffer();
+        data = await postJson('/api/bookmarks/auto-generate', { pdf_base64: base64, options, password: getDocPassword() });
+      }
+      autoBookmarkCandidates = Array.isArray(data.candidates) ? data.candidates.map(c => ({ ...c })) : [];
+      autoBookmarkExistingCount = Math.max(Number(data.existingCount || 0), bookmarksState.length);
+      if (subEl) subEl.textContent = data.summary || `Method: ${data.methodLabel || 'Smart Scanner'}`;
+
+      const allConflicts = Array.isArray(data.conflicts) ? data.conflicts.slice() : [];
+      if (bookmarksState.length > 0 && !allConflicts.some(c => c.type === 'existing_bookmarks')) {
+        allConflicts.unshift({
+          type: 'existing_bookmarks',
+          severity: 'warning',
+          title: `Table of Contents currently has ${bookmarksState.length} entry(ies)`,
+          message: 'Choose Replace, Smart Merge, or Append below before creating Table of Contents.',
+        });
+      }
+      if (conflictsEl && allConflicts.length > 0) {
+        conflictsEl.innerHTML = '';
+        allConflicts.forEach((cf) => {
+          const box = document.createElement('div');
+          box.className = `cf-abm-conflict-banner ${cf.severity === 'info' ? 'info' : ''}`;
+          const strong = document.createElement('strong');
+          strong.textContent = cf.title || 'Notice';
+          const sep = document.createTextNode(' — ');
+          const msg = document.createTextNode(cf.message || '');
+          box.appendChild(strong);
+          box.appendChild(sep);
+          box.appendChild(msg);
+          conflictsEl.appendChild(box);
+        });
+        conflictsEl.style.display = 'flex';
+      }
+      if (existingRow) {
+        existingRow.style.display = autoBookmarkExistingCount > 0 ? 'block' : 'none';
+      }
+      renderAutoBookmarkCandidates();
+    } catch (err) {
+      if (listEl) {
+        listEl.innerHTML = '';
+        const errDiv = document.createElement('div');
+        errDiv.className = 'cf-sidebar-empty';
+        errDiv.textContent = `Table of Contents scan failed: ${err.message}`;
+        listEl.appendChild(errDiv);
+      }
+      toast(`Table of Contents scan error: ${err.message}`, 'error', 4000);
+    }
+  }
+
+  function initAutoBookmarksModal() {
+    document.getElementById('btn-bookmark-auto-generate')?.addEventListener('click', () => {
+      if (!requireDoc()) return;
+      openModal('modal-auto-bookmarks');
+      runAutoBookmarkScan();
+    });
+    document.getElementById('btn-abm-rescan')?.addEventListener('click', runAutoBookmarkScan);
+    document.getElementById('btn-abm-select-all')?.addEventListener('click', () => {
+      autoBookmarkCandidates.forEach(c => { c.selected = true; });
+      renderAutoBookmarkCandidates();
+    });
+    document.getElementById('btn-abm-select-high')?.addEventListener('click', () => {
+      autoBookmarkCandidates.forEach(c => { c.selected = (c.confidence === 'high'); });
+      renderAutoBookmarkCandidates();
+    });
+    document.getElementById('btn-abm-clear-all')?.addEventListener('click', () => {
+      autoBookmarkCandidates.forEach(c => { c.selected = false; });
+      renderAutoBookmarkCandidates();
+    });
+    document.getElementById('btn-abm-create')?.addEventListener('click', async () => {
+      if (!requireDoc()) return;
+      const picked = autoBookmarkCandidates
+        .filter(c => c.selected && String(c.title || '').trim())
+        .map(c => ({
+          level: Math.max(1, Math.min(4, parseInt(c.level, 10) || 1)),
+          title: String(c.title).trim(),
+          page: Math.max(1, parseInt(c.page, 10) || 1),
+          ...(typeof c.y === 'number' ? { y: c.y } : {}),
+        }));
+      if (picked.length === 0) {
+        toast('Select at least one heading to create Table of Contents.', 'warning', 3000);
+        return;
+      }
+      const mode = document.querySelector('input[name="abm-merge-mode"]:checked')?.value || 'replace';
+      let finalList = picked;
+      if (autoBookmarkExistingCount > 0 && mode === 'append') {
+        finalList = [...bookmarksState, ...picked];
+      } else if (autoBookmarkExistingCount > 0 && mode === 'merge') {
+        const seen = new Set(bookmarksState.map(b => `${b.page}::${String(b.title || '').trim().toLowerCase()}`));
+        finalList = [...bookmarksState];
+        picked.forEach((item) => {
+          const k = `${item.page}::${item.title.toLowerCase()}`;
+          if (!seen.has(k)) {
+            seen.add(k);
+            finalList.push(item);
+          }
+        });
+        finalList.sort((a, b) => (a.page - b.page) || ((a.y || 0) - (b.y || 0)));
+      }
+      // Normalize orphan level jumps (first entry = 1, max +1 step)
+      let prevLv = 0;
+      finalList = finalList.map((b, i) => {
+        let lv = Math.max(1, Math.min(4, b.level || 1));
+        if (i === 0) lv = 1;
+        else if (lv > prevLv + 1) lv = prevLv + 1;
+        prevLv = lv;
+        return { ...b, level: lv };
+      });
+      bookmarkMutationVersion++;
+      bookmarksState = finalList;
+      renderBookmarksList();
+      closeModal('modal-auto-bookmarks');
+      await saveBookmarksToPdf();
+    });
   }
 
   function teardownLinkDrawMode() {
     document.querySelectorAll('.cf-link-overlay').forEach(el => el.remove());
   }
 
-  // Find the topmost linkable Fabric object under the centre of a drawn link rectangle and attach
+  // Find the topmost linkable Fabric object under the centre of a drawn link rectangle and attach the link
+  // (stored in the object's local, un-rotated frame => follows move / scale / rotation).
   function attachLinkToObjectUnderRect(pending, info) {
     try {
       const pm = window.engine && window.engine.pages && window.engine.pages[pending.pageIndex];
@@ -3195,7 +4607,7 @@
         relRect: [Math.min(...us), Math.min(...vs), Math.max(...us), Math.max(...vs)]
       };
       hit.hoverCursor = 'pointer';
-      // Draw live rotated-aware hyperlink underline/outline on canvas so rotating an image rotates the
+      // Item #17: Draw live rotated-aware hyperlink underline/outline on canvas so rotating an image rotates the link visually too!
       if (!fc._linkIndicatorRenderBound) {
         fc._linkIndicatorRenderBound = true;
         fc.on('after:render', () => {
@@ -3252,6 +4664,10 @@
       if (tp && tp.pageElement) tp.pageElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
       toast(`Jumped to Page ${idx + 1}`, 'success', 1800);
     } else {
+      if (window.PdfInputValidator && !window.PdfInputValidator.isSafeUrl(li.target)) {
+        toast('Blocked unsafe hyperlink URL scheme.', 'error', 3200);
+        return true;
+      }
       window.open(li.target, '_blank', 'noopener,noreferrer');
       toast(`Opened link: ${li.target}`, 'info', 2000);
     }
@@ -3260,7 +4676,7 @@
 
   async function startAddLinkMode() {
     if (!requireDoc()) return;
-    // If an interactive table is currently open, commit it first so any table cell text can be
+    // Item #18: If an interactive table is currently open, commit it first so any table cell text can be hyperlinked!
     if (window.InteractiveTableOverlay && window.InteractiveTableOverlay.activeTable && typeof window.InteractiveTableOverlay.commitActiveTable === 'function') {
       try { await window.InteractiveTableOverlay.commitActiveTable(); } catch (_) {}
     }
@@ -3355,8 +4771,15 @@
         toast('Please enter a link URL or target page number.', 'warning', 2500);
         return;
       }
+      if (linkType !== 'goto' && window.PdfInputValidator && !window.PdfInputValidator.isSafeUrl(target)) {
+        const uriEl = document.getElementById('link-uri-input');
+        window.PdfInputValidator.markError(uriEl, 'Enter a valid http://, https://, or mailto: URL.');
+        toast('Unsafe URL scheme blocked.', 'error', 3000);
+        return;
+      }
       try {
-        // Attach the link to the object under the drawn box (image / text box / table / shape / emoji) so
+        // Attach the link to the object under the drawn box (image / text box / table / shape / emoji) so the
+        // clickable area follows the object when it is moved, resized or rotated.
         const attachedObj = attachLinkToObjectUnderRect(pendingLinkRect, { type: linkType, target, drawUnderline: !!document.getElementById('link-draw-underline')?.checked });
         if (attachedObj) {
           const linkPageNo = (pendingLinkRect.pageIndex || 0) + 1;
@@ -3386,9 +4809,9 @@
     });
   }
 
-  
-  // ONE-CLICK FLATTEN PDF & PRIVACY METADATA SANITIZER
-  
+  // ===========================================================================
+  // FEATURE 9: ONE-CLICK FLATTEN PDF & PRIVACY METADATA SANITIZER
+  // ===========================================================================
   async function openFlattenSanitizeModal() {
     if (!requireDoc()) return;
     openModal('modal-flatten-sanitize');
@@ -3446,11 +4869,58 @@
     });
   }
 
-  
-  // FIND & REPLACE (Ctrl+F), PRO READING MODES & BATCH STUDIO
-  
+  // ===========================================================================
+  // FEATURE 10: FIND & REPLACE (Ctrl+F), PRO READING MODES & BATCH STUDIO
+  // ===========================================================================
   let searchHits = []; // [{ pageIndex, el, spanEl, occurrenceOnPage }]
   let activeHitIdx = -1;
+
+  let findSearchDebounce = null;
+  let findSearchSeq = 0;
+
+  function showUnOcrSearchNotice(unocrPages) {
+    let banner = document.getElementById('fr-unocr-notice');
+    if (!unocrPages || unocrPages.length === 0) {
+      if (banner) banner.style.display = 'none';
+      return;
+    }
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'fr-unocr-notice';
+      banner.className = 'fr-unocr-notice';
+      document.body.appendChild(banner);
+    }
+    const previewPages = unocrPages.slice(0, 6).join(', ') + (unocrPages.length > 6 ? '...' : '');
+    banner.innerHTML = '';
+    const txtSpan = document.createElement('span');
+    txtSpan.textContent = `OCR has not run yet — image objects detected (Page ${previewPages}). Run Offline OCR to search text inside images too.`;
+    const btnOcr = document.createElement('button');
+    btnOcr.type = 'button';
+    btnOcr.className = 'btn btn-primary cf-btn-sm';
+    btnOcr.textContent = 'Run Offline OCR';
+    btnOcr.addEventListener('click', () => {
+      banner.style.display = 'none';
+      const ocrRangeEl = document.getElementById('ocr-page-range');
+      if (ocrRangeEl) {
+        ocrRangeEl.value = (Array.isArray(unocrPages) && unocrPages.length > 0 && unocrPages.length <= 12)
+          ? unocrPages.join(', ')
+          : 'All';
+      }
+      if (typeof window.logServerAction === 'function') {
+        window.logServerAction('FIND_OPEN_OCR', `Opened Offline OCR dialog from Find & Replace notice (Page ${previewPages})`, 'INFO', 'fr-unocr-notice');
+      }
+      openModal('modal-ocr');
+    });
+    const btnClose = document.createElement('button');
+    btnClose.type = 'button';
+    btnClose.className = 'btn cf-btn-sm';
+    btnClose.textContent = 'Dismiss';
+    btnClose.addEventListener('click', () => { banner.style.display = 'none'; });
+    banner.appendChild(txtSpan);
+    banner.appendChild(btnOcr);
+    banner.appendChild(btnClose);
+    banner.style.display = 'flex';
+  }
 
   function clearSearchHighlights() {
     document.querySelectorAll('.cf-search-hit').forEach(el => el.remove());
@@ -3458,54 +4928,120 @@
     activeHitIdx = -1;
     const cnt = document.getElementById('fr-counter');
     if (cnt) cnt.textContent = '0 / 0';
+    const banner = document.getElementById('fr-unocr-notice');
+    if (banner) banner.style.display = 'none';
+  }
+
+  function appendSearchHitOverlay(pm, pIdx, bboxPdf, pageW, pageH, occOnPage) {
+    if (!pm || !pm.pageElement) return null;
+    const pdfCanvas = pm.pageElement.querySelector('.pdf-canvas-layer');
+    const dispW = (pdfCanvas && pdfCanvas.clientWidth > 10) ? pdfCanvas.clientWidth : (pm.pageElement.clientWidth || pageW);
+    const dispH = (pdfCanvas && pdfCanvas.clientHeight > 10) ? pdfCanvas.clientHeight : (pm.pageElement.clientHeight || pageH);
+    const sx = dispW / Math.max(1, pageW || pm.width || 595.28);
+    const sy = dispH / Math.max(1, pageH || pm.height || 841.89);
+    const hl = document.createElement('div');
+    hl.className = 'cf-search-hit';
+    hl.style.left = `${bboxPdf[0] * sx}px`;
+    hl.style.top = `${bboxPdf[1] * sy}px`;
+    hl.style.width = `${Math.max(4, (bboxPdf[2] - bboxPdf[0]) * sx)}px`;
+    hl.style.height = `${Math.max(4, (bboxPdf[3] - bboxPdf[1]) * sy)}px`;
+    pm.pageElement.appendChild(hl);
+    const item = { pageIndex: pIdx, el: hl, bboxPdf, pageW, pageH, occurrenceOnPage: occOnPage };
+    searchHits.push(item);
+    return item;
   }
 
   function runDocumentFind() {
+    if (findSearchDebounce) clearTimeout(findSearchDebounce);
+    findSearchDebounce = setTimeout(() => { _runDocumentFindAsync(); }, 180);
+  }
+
+  async function _runDocumentFindAsync() {
     clearSearchHighlights();
     const q = (document.getElementById('fr-find-input')?.value || '').trim();
     if (!q || !hasOpenDoc()) return;
+    const mySeq = ++findSearchSeq;
     const matchCase = !!document.getElementById('fr-match-case')?.checked;
     const needle = matchCase ? q : q.toLowerCase();
 
+    // 1. Full-document server PyMuPDF search (finds text in dark cards/boxes, Form XObjects, tables, OCR layers & evicted pages!)
+    let serverMatched = false;
+    try {
+      const { base64 } = await getCurrentPdfBase64AndBuffer();
+      if (mySeq !== findSearchSeq) return;
+      const data = await postJson('/api/search-pdf', {
+        pdf_base64: base64,
+        findText: q,
+        matchCase,
+        password: getDocPassword()
+      });
+      if (mySeq !== findSearchSeq) return;
+      if (data && data.success) {
+        serverMatched = true;
+        (data.hits || []).forEach(h => {
+          const pm = window.engine.pages[h.pageIndex];
+          if (pm && pm.pageElement) {
+            appendSearchHitOverlay(pm, h.pageIndex, h.bbox, h.pageWidth, h.pageHeight, h.occurrenceOnPage);
+          }
+        });
+        if (Array.isArray(data.unOcrImagePages) && data.unOcrImagePages.length > 0) {
+          showUnOcrSearchNotice(data.unOcrImagePages);
+        }
+      }
+    } catch (_) {
+      serverMatched = false;
+    }
+
+    // 2. Also index any live Fabric text objects added in the current session (and fallback to DOM textLayer if server unreachable)
     (window.engine.pages || []).forEach((pm, pIdx) => {
       if (!pm || !pm.pageElement) return;
-      const textLayer = pm.pageElement.querySelector('.textLayer');
-      if (!textLayer) return;
       const pageRect = pm.pageElement.getBoundingClientRect();
-      let occOnPage = 0;
-
-      textLayer.querySelectorAll('span').forEach(span => {
-        const raw = span.textContent || '';
-        const hay = matchCase ? raw : raw.toLowerCase();
-        if (!hay || !hay.includes(needle)) return;
-
-        let pos = hay.indexOf(needle);
-        while (pos !== -1) {
-          let rect = null;
-          try {
-            const node = span.firstChild;
-            if (node && node.nodeType === 3) {
-              const range = document.createRange();
-              range.setStart(node, pos);
-              range.setEnd(node, Math.min(raw.length, pos + q.length));
-              rect = range.getBoundingClientRect();
-            }
-          } catch (_) {}
-          if (!rect || rect.width < 2) rect = span.getBoundingClientRect();
-          if (rect && rect.width > 1 && rect.height > 1) {
-            const hl = document.createElement('div');
-            hl.className = 'cf-search-hit';
-            hl.style.left = `${rect.left - pageRect.left}px`;
-            hl.style.top = `${rect.top - pageRect.top}px`;
-            hl.style.width = `${rect.width}px`;
-            hl.style.height = `${rect.height}px`;
-            pm.pageElement.appendChild(hl);
-            searchHits.push({ pageIndex: pIdx, el: hl, occurrenceOnPage: occOnPage });
-            occOnPage++;
+      if (pm.fabricCanvas) {
+        pm.fabricCanvas.getObjects().forEach(o => {
+          if (!o || !o.visible || !o.text) return;
+          const hay = matchCase ? String(o.text) : String(o.text).toLowerCase();
+          if (hay.includes(needle)) {
+            const b = o.getBoundingRect(true, true);
+            appendSearchHitOverlay(pm, pIdx, [b.left, b.top, b.left + b.width, b.top + b.height], pm.width, pm.height, searchHits.length);
           }
-          pos = hay.indexOf(needle, pos + needle.length);
-        }
-      });
+        });
+      }
+      if (!serverMatched) {
+        const textLayer = pm.pageElement.querySelector('.textLayer');
+        if (!textLayer) return;
+        let occOnPage = 0;
+        textLayer.querySelectorAll('span').forEach(span => {
+          const raw = span.textContent || '';
+          const hay = matchCase ? raw : raw.toLowerCase();
+          if (!hay || !hay.includes(needle)) return;
+          let pos = hay.indexOf(needle);
+          while (pos !== -1) {
+            let rect = null;
+            try {
+              const node = span.firstChild;
+              if (node && node.nodeType === 3) {
+                const range = document.createRange();
+                range.setStart(node, pos);
+                range.setEnd(node, Math.min(raw.length, pos + q.length));
+                rect = range.getBoundingClientRect();
+              }
+            } catch (_) {}
+            if (!rect || rect.width < 2) rect = span.getBoundingClientRect();
+            if (rect && rect.width > 1 && rect.height > 1) {
+              const hl = document.createElement('div');
+              hl.className = 'cf-search-hit';
+              hl.style.left = `${rect.left - pageRect.left}px`;
+              hl.style.top = `${rect.top - pageRect.top}px`;
+              hl.style.width = `${rect.width}px`;
+              hl.style.height = `${rect.height}px`;
+              pm.pageElement.appendChild(hl);
+              searchHits.push({ pageIndex: pIdx, el: hl, occurrenceOnPage: occOnPage });
+              occOnPage++;
+            }
+            pos = hay.indexOf(needle, pos + needle.length);
+          }
+        });
+      }
     });
 
     if (searchHits.length > 0) {
@@ -3526,12 +5062,19 @@
     if (cnt) cnt.textContent = `${activeHitIdx + 1} / ${searchHits.length}`;
   }
 
-  function openFindReplaceBar() {
+  function openFindReplaceBar(focusReplace = false) {
     if (!requireDoc()) return;
     const bar = document.getElementById('find-replace-bar');
     const inp = document.getElementById('fr-find-input');
+    const rep = document.getElementById('fr-replace-input');
     if (bar) bar.style.display = 'flex';
-    if (inp) { inp.focus(); inp.select(); }
+    if (focusReplace && rep) {
+      rep.focus();
+      rep.select();
+    } else if (inp) {
+      inp.focus();
+      inp.select();
+    }
     if (inp && inp.value.trim()) runDocumentFind();
   }
 
@@ -3595,14 +5138,9 @@
     document.getElementById('fr-replace-one-btn')?.addEventListener('click', () => runNativeSearchReplace(false));
     document.getElementById('fr-replace-all-btn')?.addEventListener('click', () => runNativeSearchReplace(true));
 
-    // Ctrl+F global shortcut
+    // Escape dismisses Find bar & active context bar (Ctrl+F / Ctrl+H handled in consolidated shortcut block below)
     document.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
-        if (hasOpenDoc()) {
-          e.preventDefault();
-          openFindReplaceBar();
-        }
-      } else if (e.key === 'Escape') {
+      if (e.key === 'Escape') {
         const bar = document.getElementById('find-replace-bar');
         if (bar && bar.style.display !== 'none') closeFindReplaceBar();
         if (activeContextMode === 'crop' || activeContextMode === 'link') hideContextBar();
@@ -3614,7 +5152,7 @@
     const btnTwo = document.getElementById('btn-view-two-page');
     const btnComfort = document.getElementById('btn-view-comfort');
 
-    // Fit BOTH pages of the book spread inside the available viewport (never clipped on the
+    // Fit BOTH pages of the book spread inside the available viewport (never clipped on the left/right).
     let preSpreadZoomPct = null;
     const fitSpreadZoom = () => {
       try {
@@ -3744,9 +5282,9 @@
     });
   }
 
-  
-  // ENHANCE QUALITY SUITE (ERRORS, FONT SMOOTHING, IMAGES, UNIFORMITY)
-  
+  // ===========================================================================
+  // FEATURE 11: ENHANCE QUALITY SUITE (ERRORS, FONT SMOOTHING, IMAGES, UNIFORMITY)
+  // ===========================================================================
   let enhancePassCount = 0;
 
   function _resolveDocFontStackForUniformity(rawFont, cleanFont) {
@@ -3908,7 +5446,7 @@
     const domStrokeW = Math.max(0.75, Math.min(3.5, Number(profile.strokeWidth) || 1.25));
     const domStrokeCol = profile.strokeColor || '#334155';
 
-    // 1. Sync top ribbon default controls so future inserted text/shapes immediately match the
+    // 1. Sync top ribbon default controls so future inserted text/shapes immediately match the document!
     const fontSel = document.getElementById('tool-font-family');
     if (fontSel) {
       const existing = Array.from(fontSel.options).find(o => o.value === domFontStack);
@@ -3931,7 +5469,7 @@
       sizeIn.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
-    // 2. Harmonize existing user-inserted overlay TextBoxes, Rectangles & Images (recording atomic
+    // 2. Harmonize existing user-inserted overlay TextBoxes, Rectangles & Images (recording atomic Undo snapshots!)
     const prevSnapshots = [];
     const newSnapshots = [];
     let textCount = 0;
@@ -4237,7 +5775,7 @@
           setProgress(8 + Math.round(((idx + 1) / totalSteps) * 82), `Completed ${st.label}`);
         }
 
-        // Apply updated PDF bytes into viewer first (without recording separate Undo yet — we record 1
+        // Apply updated PDF bytes into viewer first (without recording separate Undo yet — we record 1 atomic Undo below!)
         let newBufForUndo = prevBuffer ? prevBuffer.slice(0) : null;
         if (pdfMutated && workingB64) {
           setProgress(93, 'Rendering enhanced pages...');
@@ -4260,11 +5798,10 @@
           if (window.engine && typeof window.engine.extractImageRects === 'function') {
             try { await window.engine.extractImageRects(newBufForUndo); } catch (_) {}
           }
-          if (window.InlineTextEditor && window.InlineTextEditor.pageSpansCache) {
+          if (window.InlineTextEditor && typeof window.InlineTextEditor.clearPageCache === 'function') {
+            window.InlineTextEditor.clearPageCache();
+          } else if (window.InlineTextEditor && window.InlineTextEditor.pageSpansCache) {
             window.InlineTextEditor.pageSpansCache = {};
-          }
-          if (window.inlineTextEditor && typeof window.inlineTextEditor.clearPageCache === 'function') {
-            window.inlineTextEditor.clearPageCache();
           }
           if (typeof window.renderAllPages === 'function') {
             await window.renderAllPages(true);
@@ -4312,7 +5849,7 @@
           overallPill.textContent = `${avgPct}% ${overallState === 'failed' ? 'Failed' : (overallState === 'partial' ? 'Partial' : 'Success')}`;
         }
 
-        // Record ONE atomic Undo/Redo entry covering both PDF byte upgrades and Uniformity overlay
+        // Record ONE atomic Undo/Redo entry covering both PDF byte upgrades and Uniformity overlay snapshots!
         if ((pdfMutated || prevOverlaySnaps.length > 0) && typeof window.recordAction === 'function') {
           window.recordAction({
             type: 'PDF_BYTES_MUTATION',
@@ -4398,11 +5935,12 @@
     });
 
     // 2. Make the Contextual Feature Bar (#contextual-feature-bar — Sign, Stamps, Callout, OCR, Crop)
+    //    freely draggable so it NEVER blocks document text (double-click badge to re-dock!)
     const cfb = document.getElementById('contextual-feature-bar');
     if (cfb && !cfb._dragBound) {
       cfb._dragBound = true;
       cfb.title = 'Drag empty area or badge to move bar out of the way (double-click badge to re-dock)';
-      // Prevent clicks/selects inside contextual bar (e.g. Arrow Callout 2px dropdown) from dismissing
+      // Prevent clicks/selects inside contextual bar (e.g. Arrow Callout 2px dropdown) from dismissing selection/bar
       cfb.addEventListener('click', (e) => e.stopPropagation());
       cfb.addEventListener('mousedown', (e) => {
         e.stopPropagation();
@@ -4451,9 +5989,10 @@
     }
   }
 
-  
-  // DRAW.IO / WORD-STYLE SHAPES LIBRARY + INTERACTIVE DRAW-ON-PAGE,
-  
+  // ===========================================================================
+  // FEATURE 12: VECTOR SHAPES LIBRARY + INTERACTIVE DRAW-ON-PAGE,
+  //             PAGE BACKGROUND, FONT +/-, BULLETS, EMOJI, SHORTCUT KEYS, ETC.
+  // ===========================================================================
   const SHAPE_LABELS = {
     rect: 'Rectangle',
     roundrect: 'Rounded Rectangle',
@@ -4619,7 +6158,7 @@
   };
 
   function initProEnhancementsAndShortcuts() {
-    // 1. Draw.io / MS Word-Style Shapes Library (18 vector shapes + choose & drag-draw on page!)
+    // 1. Vector Shapes Library (18 vector shapes + choose & drag-draw on page!)
     let preferredShapeFillMode = 'outline'; // 'outline' | 'filled'
     const shapesModalBody = document.getElementById('shapes-library-grid');
     const shapesSearchInput = document.getElementById('shapes-search-input');
@@ -4695,28 +6234,171 @@
       }
     });
 
-    // 2. Page Background Color Modal
+    // 2. Page Background Color Modal (Item #28 — Smart Page Swatches + Accent Row + Custom Palette)
     const pgBgScope = document.getElementById('page-bg-scope');
     const pgBgRange = document.getElementById('page-bg-range');
     const pgBgInput = document.getElementById('page-bg-color-input');
+    const pgBgHexInput = document.getElementById('page-bg-hex-input');
+    const pgBgPreview = document.getElementById('page-bg-live-preview');
+    const pgBgSmartRow = document.getElementById('page-bg-smart-swatches');
+    const pgBgSpectrum = document.getElementById('page-bg-spectrum');
+
+    const normalizeHexBg = (val) => {
+      if (!val) return null;
+      let s = String(val).trim();
+      if (!s.startsWith('#')) s = '#' + s;
+      if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+        s = '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+      }
+      return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toUpperCase() : null;
+    };
+
+    const setPageBgSelectedColor = (hexVal) => {
+      const norm = normalizeHexBg(hexVal);
+      if (!norm) return;
+      if (pgBgInput) pgBgInput.value = norm.toLowerCase();
+      if (pgBgHexInput) pgBgHexInput.value = norm;
+      if (pgBgPreview) {
+        pgBgPreview.style.backgroundColor = norm;
+        const r = parseInt(norm.slice(1, 3), 16);
+        const g = parseInt(norm.slice(3, 5), 16);
+        const b = parseInt(norm.slice(5, 7), 16);
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        pgBgPreview.style.color = luma < 145 ? '#F8FAFC' : '#0F172A';
+        const codeEl = pgBgPreview.querySelector('.pg-bg-prev-hex');
+        if (codeEl) codeEl.textContent = norm;
+      }
+      document.querySelectorAll('#modal-page-bg .pg-bg-swatch, #modal-page-bg .pg-bg-theme-card').forEach(el => {
+        const c = normalizeHexBg(el.dataset.bg);
+        el.classList.toggle('active', c === norm);
+      });
+    };
+
+    const sampleSmartDocumentPageColors = () => {
+      const detected = [];
+      const seen = new Set();
+      try {
+        const canvases = Array.from(document.querySelectorAll('#pages-container .page-wrapper canvas.pdf-canvas-layer, #pages-container .page-wrapper canvas.pdf-canvas, #pages-container .page-wrapper > canvas'));
+        for (let idx = 0; idx < Math.min(canvases.length, 12); idx++) {
+          const cv = canvases[idx];
+          if (!cv || cv.width < 20 || cv.height < 20) continue;
+          const ctx = cv.getContext('2d', { willReadFrequently: true });
+          if (!ctx) continue;
+          const pts = [[6, 6], [cv.width - 7, 6], [6, cv.height - 7], [cv.width - 7, cv.height - 7]];
+          const rs = [], gs = [], bs = [];
+          for (const [px, py] of pts) {
+            const d = ctx.getImageData(px, py, 1, 1).data;
+            if (d[3] >= 200) { rs.push(d[0]); gs.push(d[1]); bs.push(d[2]); }
+          }
+          if (rs.length >= 2) {
+            rs.sort((a, b) => a - b); gs.sort((a, b) => a - b); bs.sort((a, b) => a - b);
+            const m = Math.floor(rs.length / 2);
+            const hex = '#' + [rs[m], gs[m], bs[m]].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+            if (!seen.has(hex)) {
+              seen.add(hex);
+              const pgNum = (cv.id && /^pdf-canvas-(\d+)$/.test(cv.id)) ? (parseInt(cv.id.replace('pdf-canvas-', ''), 10) + 1) : (idx + 1);
+              detected.push({ hex, short: `Doc P${pgNum}`, label: `Page ${pgNum} Color`, fromDoc: true });
+            }
+          }
+        }
+      } catch (_) {}
+
+      const curatedDefaults = [
+        { hex: '#FFFFFF', short: 'Pure', label: 'Pure White' },
+        { hex: '#FFFBEB', short: 'Cream', label: 'Warm Cream' },
+        { hex: '#FAF5EF', short: 'Ivory', label: 'Soft Ivory' },
+        { hex: '#F0F9FF', short: 'Sky', label: 'Soft Sky' },
+        { hex: '#F0FDF4', short: 'Mint', label: 'Mint Paper' },
+        { hex: '#FDF2F8', short: 'Rose', label: 'Soft Rose' },
+        { hex: '#F5F3FF', short: 'Lavender', label: 'Lavender Mist' },
+        { hex: '#F1F5F9', short: 'Slate', label: 'Cool Slate' }
+      ];
+      const merged = [];
+      const used = new Set();
+      // Keep up to 3 unique non-white colors detected from the active document first, then fill to 8 smart paper tones
+      for (const d of detected) {
+        if (d.hex !== '#FFFFFF' && merged.length < 3 && !used.has(d.hex)) {
+          used.add(d.hex);
+          merged.push(d);
+        }
+      }
+      for (const c of curatedDefaults) {
+        if (merged.length >= 8) break;
+        if (!used.has(c.hex)) {
+          used.add(c.hex);
+          merged.push(c);
+        }
+      }
+      return merged;
+    };
+
+    const renderSmartPageSwatches = () => {
+      if (!pgBgSmartRow) return;
+      const items = sampleSmartDocumentPageColors();
+      pgBgSmartRow.innerHTML = '';
+      for (const it of items) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pg-bg-swatch' + (it.fromDoc ? ' pg-bg-swatch-doc' : '');
+        btn.dataset.bg = it.hex;
+        btn.title = `${it.label} (${it.hex})`;
+        btn.innerHTML = `<span class="pg-bg-swatch-fill" style="background:${it.hex};"></span><span class="pg-bg-swatch-name">${it.short}</span>`;
+        btn.addEventListener('click', () => setPageBgSelectedColor(it.hex));
+        pgBgSmartRow.appendChild(btn);
+      }
+    };
+
     document.getElementById('btn-pages-bg-color')?.addEventListener('click', () => {
       if (!requireDoc()) return;
       const curIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
       const curOpt = pgBgScope?.querySelector('option[value="current"]');
       if (curOpt) curOpt.textContent = `Current Page Only (Page ${curIdx + 1})`;
+      renderSmartPageSwatches();
+      setPageBgSelectedColor(pgBgInput?.value || '#FFFBEB');
       openModal('modal-page-bg');
     });
     pgBgScope?.addEventListener('change', () => {
       if (pgBgRange) pgBgRange.style.display = pgBgScope.value === 'custom' ? 'block' : 'none';
     });
-    document.querySelectorAll('.pg-bg-swatch').forEach(sw => {
+    document.querySelectorAll('#modal-page-bg .pg-bg-theme-card, #modal-page-bg .pg-bg-swatch').forEach(sw => {
       sw.addEventListener('click', () => {
-        if (pgBgInput && sw.dataset.bg) pgBgInput.value = sw.dataset.bg;
+        if (sw.dataset.bg) setPageBgSelectedColor(sw.dataset.bg);
       });
     });
+    pgBgInput?.addEventListener('input', () => setPageBgSelectedColor(pgBgInput.value));
+    pgBgHexInput?.addEventListener('change', () => setPageBgSelectedColor(pgBgHexInput.value));
+    pgBgHexInput?.addEventListener('input', () => {
+      const n = normalizeHexBg(pgBgHexInput.value);
+      if (n) setPageBgSelectedColor(n);
+    });
+    if (pgBgSpectrum) {
+      const pickSpectrum = (ev) => {
+        const rect = pgBgSpectrum.getBoundingClientRect();
+        const t = Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width)));
+        const h = t * 360;
+        const s = 0.85, l = 0.55;
+        const c = (1 - Math.abs(2 * l - 1)) * s;
+        const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+        const m = l - c / 2;
+        let r = 0, g = 0, b = 0;
+        if (h < 60) [r, g, b] = [c, x, 0];
+        else if (h < 120) [r, g, b] = [x, c, 0];
+        else if (h < 180) [r, g, b] = [0, c, x];
+        else if (h < 240) [r, g, b] = [0, x, c];
+        else if (h < 300) [r, g, b] = [x, 0, c];
+        else [r, g, b] = [c, 0, x];
+        const hex = '#' + [r + m, g + m, b + m].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+        setPageBgSelectedColor(hex);
+      };
+      let draggingSpec = false;
+      pgBgSpectrum.addEventListener('mousedown', (ev) => { draggingSpec = true; pickSpectrum(ev); });
+      window.addEventListener('mousemove', (ev) => { if (draggingSpec) pickSpectrum(ev); });
+      window.addEventListener('mouseup', () => { draggingSpec = false; });
+      pgBgSpectrum.addEventListener('click', pickSpectrum);
+    }
     document.getElementById('btn-apply-page-bg')?.addEventListener('click', async () => {
       if (!requireDoc()) return;
-      const color = pgBgInput?.value || '#fffbeb';
+      const color = normalizeHexBg(pgBgHexInput?.value) || normalizeHexBg(pgBgInput?.value) || '#FFFBEB';
       const scope = pgBgScope?.value || 'current';
       const pageRange = scope === 'custom' ? ((pgBgRange?.value || '').trim() || 'current') : scope;
       const curIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
@@ -4743,9 +6425,9 @@
       }
     });
 
-    // 3. Increase / Decrease Font Size by 1pt (works for selected native PDF text, Edit Text
+    // 3. Increase / Decrease Font Size by 1pt (works for selected native PDF text, Edit Text, TextBox, Table & Comments!)
     const stepFontSize = (delta) => {
-      // If user selected native PDF text directly (without entering Edit Text mode), mutate its font
+      // If user selected native PDF text directly (without entering Edit Text mode), mutate its font size directly!
       if (typeof window.stepSelectedNativeTextFontSize === 'function' && window.stepSelectedNativeTextFontSize(delta)) {
         return;
       }
@@ -4764,7 +6446,7 @@
     btnFsUp?.addEventListener('click', () => stepFontSize(1));
     btnFsDn?.addEventListener('click', () => stepFontSize(-1));
 
-    // 4. Bullet Library
+    // 4. Bullet Library (Item #27iii — None, •, ○, ■, ★, ➤, ✓ across TextBox, Edit Text, and Table cells)
     const bulletSel = document.getElementById('bullet-library-select');
     const BULLET_STRIP_RE = /^\s*(?:[•○■★➤✓\-*]|\d+\.)\s+/;
     const applyBulletToText = (raw, sym) => {
@@ -4846,7 +6528,7 @@
       }
     });
 
-    // 5. Tabbed Pro Emoji Dropdown Popover (Smileys, Gestures, Status, Office, Arrows —
+    // 5. Tabbed Pro Emoji Dropdown Popover (Smileys, Gestures, Status, Office, Arrows — PDF-compatible)
     const EMOJI_CATEGORIES = [
       {
         id: 'smileys',
@@ -5056,17 +6738,23 @@
       }
     });
 
-    // 7. Ctrl+Click Hyperlink testing directly inside the PDF viewer
+    // 7. Clickable Hyperlink & Printable ToC Internal Link Jump directly inside the PDF viewer (ISS-046)
     document.getElementById('pages-container')?.addEventListener('click', async (e) => {
-      if (!(e.ctrlKey || e.metaKey)) return;
+      const isCtrlClick = Boolean(e.ctrlKey || e.metaKey);
+      const isInlineEditing = Boolean(window.InlineTextEditor && (window.InlineTextEditor.isActive || window.InlineTextEditor.activeEditor));
+      const hasBlockingTool = Boolean(window.activeTool && window.activeTool !== 'select' && window.activeTool !== 'hand');
+      // Allow plain click on internal LINK_GOTO links (e.g. Printable ToC page!) when not actively editing/drawing
+      if (!isCtrlClick && (isInlineEditing || hasBlockingTool)) return;
       const wrap = e.target.closest('.page-wrapper');
       if (!wrap || !window.engine || !window.engine.pages) return;
       const pIdx = parseInt(wrap.dataset.pageIndex, 10);
-      try {
-        if (followObjectLinkAt(e, wrap, pIdx)) { e.preventDefault(); e.stopPropagation(); return; }
-      } catch (_) {}
+      if (isCtrlClick) {
+        try {
+          if (followObjectLinkAt(e, wrap, pIdx)) { e.preventDefault(); e.stopPropagation(); return; }
+        } catch (_) {}
+      }
       const pm = window.engine.pages[pIdx];
-      if (!pm || !pm.sourcePdfBytes) return;
+      if (!pm || (!pm.sourcePdfBytes && !pm.pdfjsDoc && !pm.serverDocId)) return;
       try {
         const pdfjsPage = await window.engine.getPDFJSPage(pm);
         if (!pdfjsPage) return;
@@ -5083,18 +6771,33 @@
           const topY = ph - y1;
           const botY = ph - y0;
           if (clickX >= x0 - 4 && clickX <= x1 + 4 && clickY >= topY - 4 && clickY <= botY + 4) {
-            e.preventDefault();
-            e.stopPropagation();
             if (lnk.url) {
+              if (!isCtrlClick) return; // External URLs still require Ctrl+Click for safety
+              e.preventDefault();
+              e.stopPropagation();
               window.open(lnk.url, '_blank', 'noopener,noreferrer');
               toast(`Opened link: ${lnk.url}`, 'info', 2000);
-            } else if (lnk.dest && window.engine.pdfjsDoc) {
-              const destArr = Array.isArray(lnk.dest) ? lnk.dest : await window.engine.pdfjsDoc.getDestination(lnk.dest);
+            } else if (lnk.dest) {
+              const pdoc = window.engine.pdfjsDoc || pm.pdfjsDoc;
+              if (!pdoc) return;
+              const destArr = Array.isArray(lnk.dest) ? lnk.dest : await pdoc.getDestination(lnk.dest);
               if (destArr && destArr[0]) {
-                const targetIdx = await window.engine.pdfjsDoc.getPageIndex(destArr[0]);
+                e.preventDefault();
+                e.stopPropagation();
+                const targetIdx = await pdoc.getPageIndex(destArr[0]);
                 const targetPm = window.engine.pages[targetIdx];
                 if (targetPm && targetPm.pageElement) {
-                  targetPm.pageElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  const vp = document.getElementById('viewport');
+                  let destTopY = null;
+                  if (destArr[1] && destArr[1].name === 'XYZ' && typeof destArr[3] === 'number') {
+                    destTopY = Math.max(0, (targetPm.height || 842) - destArr[3]);
+                  }
+                  if (vp && destTopY !== null && destTopY > 0) {
+                    const scale = (window.engine && window.engine.currentScale) || z || 1;
+                    vp.scrollTo({ top: Math.max(0, targetPm.pageElement.offsetTop + Math.round(destTopY * scale) - 24), behavior: 'smooth' });
+                  } else {
+                    targetPm.pageElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }
                   toast(`Jumped to Page ${targetIdx + 1}`, 'success', 1800);
                 }
               }
@@ -5105,17 +6808,19 @@
       } catch (_) {}
     });
 
-    // 8. Complete Global Keyboard Shortcuts from Shortcut Keys/keys_v1.txt
+    // 8. Complete Global Keyboard Shortcuts from Shortcut Keys/keys_v1.txt (deduplicated & modal-guarded)
     document.addEventListener('keydown', (e) => {
+      if (document.body.classList.contains('landing-active')) return;
+      if (document.querySelector('.modal-overlay.active')) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = (e.key || '').toLowerCase();
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
       const isTextInput = tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable);
 
-      // Find / Replace (Ctrl+F, Ctrl+H)
+      // Find / Replace (Ctrl+F, Ctrl+H, Mac Cmd+Option+F)
       if (mod && key === 'f') {
         e.preventDefault();
-        openFindReplaceBar(false);
+        openFindReplaceBar(Boolean(e.altKey));
         return;
       }
       if (mod && key === 'h') {
@@ -5123,26 +6828,11 @@
         openFindReplaceBar(true);
         return;
       }
-      // File shortcuts: Ctrl+N (New blank page), Ctrl+O (Open), Ctrl+S / Ctrl+Shift+S (Save/Save As)
+      // Ctrl+N (New blank page), Ctrl+W (Close doc), Ctrl+G / Ctrl+Shift+N / Cmd+Opt+G (Go to page)
+      // Note: Ctrl+O, Ctrl+S, Ctrl+Shift+S are handled in app.js capture phase; Ctrl+P is handled in print-studio.js!
       if (mod && key === 'n' && !e.shiftKey) {
         e.preventDefault();
         document.getElementById('btn-add-blank-page')?.click();
-        return;
-      }
-      if (mod && key === 'o') {
-        e.preventDefault();
-        document.getElementById('pdf-file-input')?.click();
-        return;
-      }
-      if (mod && key === 's') {
-        e.preventDefault();
-        if (e.shiftKey) document.getElementById('btn-save-as')?.click();
-        else document.getElementById('btn-export-pdf')?.click();
-        return;
-      }
-      if (mod && key === 'p') {
-        e.preventDefault();
-        window.print();
         return;
       }
       if (mod && key === 'w') {
@@ -5167,7 +6857,7 @@
       if (mod && e.shiftKey && key === 'v') {
         if (!isTextInput && typeof window._performEditPaste === 'function') {
           e.preventDefault();
-          window._performEditPaste();
+          window._performEditPaste(true);
           return;
         }
       }
@@ -5198,7 +6888,6 @@
         stepFontSize(-1);
         return;
       }
-      // Skip object/alignment/duplicate/nudge shortcuts while typing inside inputs/contenteditable
       if (isTextInput) return;
 
       // Formatting: Ctrl+L / E / R (Align Left / Center / Right)
@@ -5209,7 +6898,7 @@
           return;
         }
       }
-      // Duplicate selected object: Ctrl+D (with Undo support; never duplicates locked text markup)
+      // Duplicate selected object: Ctrl+D (preserves custom props + Undo support)
       if (mod && key === 'd') {
         let activeObj = null, activePm = null;
         if (window.engine && Array.isArray(window.engine.pages)) {
@@ -5220,6 +6909,11 @@
         }
         if (activeObj && activePm) {
           e.preventDefault();
+          const cloneProps = window.FABRIC_CUSTOM_CLONE_PROPS || [
+            'isHighlightObject', 'isAreaHighlight', 'highlightColor', 'isRedactionObject', 'isWatermark',
+            'isUnderlineObject', 'isStrikethroughObject', 'isImageUnderline', 'isImageStrikethrough',
+            'isPromotedPdfImage', 'isRectShape', 'annotationId', 'highlightGroupId'
+          ];
           activeObj.clone((cloned) => {
             cloned.set({ left: (activeObj.left || 0) + 18, top: (activeObj.top || 0) + 18 });
             activePm.fabricCanvas.add(cloned);
@@ -5230,7 +6924,7 @@
             }
             if (typeof window.markUnsavedChanges === 'function') window.markUnsavedChanges();
             toast('Duplicated selected object (Ctrl+D)', 'success', 1500);
-          });
+          }, cloneProps);
           return;
         }
       }
@@ -5252,7 +6946,7 @@
           return;
         }
       }
-      // Arrow keys: Nudge selected object by 1px (Shift+Arrow = 10px)
+      // Arrow keys: Nudge selected object by 1px (Shift+Arrow = 10px) with Undo support
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
         let activeObj = null, activePm = null;
         if (window.engine && Array.isArray(window.engine.pages)) {
@@ -5265,21 +6959,33 @@
           e.preventDefault();
           const step = e.shiftKey ? 10 : 1;
           const prevL = activeObj.left || 0, prevT = activeObj.top || 0;
-          if (e.key === 'ArrowLeft') activeObj.set('left', prevL - step);
-          if (e.key === 'ArrowRight') activeObj.set('left', prevL + step);
-          if (e.key === 'ArrowUp') activeObj.set('top', prevT - step);
-          if (e.key === 'ArrowDown') activeObj.set('top', prevT + step);
+          let nextL = prevL, nextT = prevT;
+          if (e.key === 'ArrowLeft') nextL = prevL - step;
+          if (e.key === 'ArrowRight') nextL = prevL + step;
+          if (e.key === 'ArrowUp') nextT = prevT - step;
+          if (e.key === 'ArrowDown') nextT = prevT + step;
+          activeObj.set({ left: nextL, top: nextT });
           activeObj.setCoords();
           activePm.fabricCanvas.renderAll();
+          if (typeof window.recordAction === 'function') {
+            window.recordAction({
+              type: 'modify',
+              pageIndex: window.engine.pages.indexOf(activePm),
+              object: activeObj,
+              prevState: { left: prevL, top: prevT },
+              newState: { left: nextL, top: nextT }
+            });
+          }
+          if (typeof window.markUnsavedChanges === 'function') window.markUnsavedChanges();
           return;
         }
       }
     });
   }
 
-  
+  // ===========================================================================
   // INITIALIZATION & MENU WIRING
-  
+  // ===========================================================================
   document.addEventListener('DOMContentLoaded', () => {
     initDraggablePopups();
     // Left Rail / Sidebar tab switcher (clicking active tab collapses drawer)
@@ -5301,17 +7007,62 @@
 
     document.getElementById('cfb-close')?.addEventListener('click', hideContextBar);
 
-    // OCR & Extract Text
-    document.getElementById('btn-convert-ocr')?.addEventListener('click', () => { if (requireDoc()) openModal('modal-ocr'); });
-    document.getElementById('btn-run-ocr')?.addEventListener('click', () => runOcrAction());
-    document.getElementById('btn-ocr-copy-text')?.addEventListener('click', () => {
-      const t = document.getElementById('ocr-extracted-preview')?.value || '';
-      if (t && navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {});
-      toast('Copied OCR text to clipboard!', 'success', 2000);
+    // Feature 1: OCR & Extract Text
+    document.getElementById('btn-convert-ocr')?.addEventListener('click', () => {
+      if (!requireDoc()) return;
+      resetOcrReviewState();
+      openModal('modal-ocr');
     });
-    document.getElementById('btn-convert-extract-text')?.addEventListener('click', runExtractAllText);
+    document.getElementById('btn-run-ocr')?.addEventListener('click', () => runOcrAction());
+    document.getElementById('btn-ocr-accept')?.addEventListener('click', () => acceptPendingOcrResult());
+    document.getElementById('btn-ocr-reject')?.addEventListener('click', () => rejectPendingOcrResult());
+    document.querySelectorAll('[data-close-modal="modal-ocr"]').forEach(btn => {
+      btn.addEventListener('click', () => resetOcrReviewState());
+    });
+    document.getElementById('btn-ocr-copy-text')?.addEventListener('click', async () => {
+      const ta = document.getElementById('ocr-extracted-preview');
+      const t = (ta ? ta.value : '') || '';
+      if (!t.trim()) {
+        toast('No extracted OCR text to copy.', 'warning', 2200);
+        return;
+      }
+      let copied = false;
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(t);
+          copied = true;
+        }
+      } catch (_) {
+        copied = false;
+      }
+      if (!copied) {
+        try {
+          const helper = document.createElement('textarea');
+          helper.value = t;
+          helper.setAttribute('readonly', '');
+          helper.style.position = 'fixed';
+          helper.style.top = '-9999px';
+          helper.style.left = '-9999px';
+          document.body.appendChild(helper);
+          helper.focus();
+          helper.select();
+          helper.setSelectionRange(0, t.length);
+          copied = document.execCommand('copy');
+          document.body.removeChild(helper);
+        } catch (_) {
+          copied = false;
+        }
+      }
+      if (copied) {
+        toast('Copied OCR text to clipboard!', 'success', 2200);
+      } else {
+        if (ta) { ta.focus(); ta.select(); }
+        toast('Press Ctrl+C (Cmd+C) to copy the selected OCR text.', 'info', 3000);
+      }
+    });
+    document.getElementById('btn-convert-extract-text')?.addEventListener('click', () => openExportRangeModal('txt'));
 
-    // Fill & Sign, Signature Vault & AcroForms
+    // Feature 2: Fill & Sign, Signature Vault & AcroForms
     initSignatureCreatorModal();
     renderSignatureVaultSidebar();
     document.getElementById('btn-insert-fill-sign')?.addEventListener('click', () => { if (requireDoc()) showFillSignContextBar(); });
@@ -5330,11 +7081,15 @@
       b.addEventListener('click', () => placeQuickFormMark(b.dataset.quickMark || '✓'));
     });
 
-    // Headers, Footers & Bates
+    // Feature 3: Headers, Footers & Bates
     initHeadersFootersModal();
-    document.getElementById('btn-insert-headers-footers')?.addEventListener('click', () => { if (requireDoc()) openModal('modal-headers-footers'); });
+    document.getElementById('btn-insert-headers-footers')?.addEventListener('click', () => {
+      if (!requireDoc()) return;
+      openModal('modal-headers-footers');
+      populateDocumentColorsBar('hf-doc-colors-bar', 'hf-color');
+    });
 
-    // Crop & Auto-Deskew
+    // Feature 4: Crop & Auto-Deskew
     document.getElementById('btn-pages-crop')?.addEventListener('click', () => { if (requireDoc()) openModal('modal-crop-deskew'); });
     document.getElementById('btn-pages-deskew')?.addEventListener('click', () => runDeskewAction('all'));
     document.getElementById('btn-start-visual-crop')?.addEventListener('click', startVisualCropMode);
@@ -5352,27 +7107,64 @@
       });
     });
 
-    // Stamps Studio (Rectangular + Circular), Dynamic Arrow Callout & Export Comments Summary
+    // Feature 5: Stamps Studio (Rectangular + Circular), Dynamic Arrow Callout & Export Comments Summary
     initStampsStudioModal();
 
-    // Split/Extract, Export DOCX/XLSX/Images, Images-to-PDF
+    // Feature 6: Split/Extract, Export DOCX/XLSX/Images, Images-to-PDF
     initSplitAndConvertModals();
     document.getElementById('btn-pages-split-extract')?.addEventListener('click', () => { if (requireDoc()) openModal('modal-split-extract'); });
     document.getElementById('btn-convert-images')?.addEventListener('click', () => { if (requireDoc()) openModal('modal-export-images'); });
     document.getElementById('btn-convert-images-to-pdf')?.addEventListener('click', () => openModal('modal-images-to-pdf'));
     document.getElementById('btn-file-images-to-pdf')?.addEventListener('click', () => openModal('modal-images-to-pdf'));
 
-    // Visual PDF Compare
+    // Feature 7: Visual PDF Compare
     initCompareModal();
     document.getElementById('btn-annotate-compare')?.addEventListener('click', () => { if (requireDoc()) openModal('modal-compare-pdfs'); });
 
-    // Bookmarks & Hyperlinks
+    // Feature 8: Separate Bookmarks & Table of Contents (ToC) + Printable ToC Page (ISS-044/045/046)
     initLinksModal();
+    initAutoBookmarksModal();
+
+    // Collapsible / Expandable Accordion Headers for Bookmarks vs ToC
+    const wireAccToggle = (btnId, secId) => {
+      document.getElementById(btnId)?.addEventListener('click', () => {
+        const sec = document.getElementById(secId);
+        const btn = document.getElementById(btnId);
+        if (!sec || !btn) return;
+        const nowOpen = sec.classList.toggle('is-open');
+        btn.setAttribute('aria-expanded', nowOpen ? 'true' : 'false');
+      });
+    };
+    wireAccToggle('btn-toggle-sec-bookmarks', 'bm-acc-bookmarks');
+    wireAccToggle('btn-toggle-sec-toc', 'bm-acc-toc');
+
     document.getElementById('btn-pages-bookmarks')?.addEventListener('click', () => {
       if (!requireDoc()) return;
       switchSidebarTab('bookmarks');
       loadBookmarksFromPdf();
     });
+
+    // Strictly User-Driven Bookmarks (NO Auto, Never Printed)
+    const addUserBookmarkFromInput = () => {
+      if (!requireDoc()) return;
+      bookmarkMutationVersion++;
+      const pageNum = (typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0) + 1;
+      const inp = document.getElementById('user-bookmark-title-input');
+      const rawTitle = (inp ? inp.value : '').trim();
+      const title = rawTitle || `Page ${pageNum} Bookmark`;
+      userBookmarksState.push({ id: `ubm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, title, page: pageNum });
+      userBookmarksDirty = true;
+      if (inp) inp.value = '';
+      renderUserBookmarksList();
+      toast(`Added personal bookmark for Page ${pageNum} (click Save to store in PDF).`, 'info', 2600);
+    };
+    document.getElementById('btn-user-bookmark-add')?.addEventListener('click', addUserBookmarkFromInput);
+    document.getElementById('user-bookmark-title-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); addUserBookmarkFromInput(); }
+    });
+    document.getElementById('btn-user-bookmark-save')?.addEventListener('click', saveUserBookmarksToPdf);
+
+    // Table of Contents (ToC) Controls + Printable ToC Page Insertion
     const addBookmarkFromInput = () => {
       if (!requireDoc()) return;
       const pageNum = (typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0) + 1;
@@ -5388,30 +7180,70 @@
       if (e.key === 'Enter') { e.preventDefault(); addBookmarkFromInput(); }
     });
     document.getElementById('btn-bookmark-save-pdf')?.addEventListener('click', saveBookmarksToPdf);
+    document.getElementById('btn-toc-open-insert')?.addEventListener('click', openInsertTocPageModal);
+    document.getElementById('chk-toc-in-document')?.addEventListener('change', (e) => {
+      const checked = Boolean(e.target && e.target.checked);
+      if (checked) {
+        if (!tocPageInfoState.inserted) {
+          // Keep unchecked until the user actually confirms insertion!
+          e.target.checked = false;
+          openInsertTocPageModal();
+        }
+      } else if (tocPageInfoState.inserted) {
+        executeRemoveTocPage();
+      }
+    });
+    document.querySelectorAll('input[name="toc-insert-target"]').forEach((rad) => {
+      rad.addEventListener('change', () => {
+        const cw = document.getElementById('toc-insert-custom-wrap');
+        const customChecked = Boolean(document.querySelector('input[name="toc-insert-target"][value="custom"]')?.checked);
+        if (cw) cw.style.display = customChecked ? 'flex' : 'none';
+      });
+    });
+    document.getElementById('btn-toc-confirm-insert')?.addEventListener('click', executeInsertTocPage);
+    document.getElementById('btn-bm-expand-all')?.addEventListener('click', () => {
+      collapsedBookmarkIds.clear();
+      renderBookmarksList();
+    });
+    document.getElementById('btn-bm-collapse-all')?.addEventListener('click', () => {
+      ensureBookmarkUids();
+      collapsedBookmarkIds.clear();
+      for (let i = 0; i < bookmarksState.length; i++) {
+        if (getBookmarkSubtreeEnd(i) > i + 1) {
+          collapsedBookmarkIds.add(bookmarksState[i]._uid);
+        }
+      }
+      renderBookmarksList();
+    });
     document.getElementById('btn-insert-hyperlink')?.addEventListener('click', startAddLinkMode);
 
-    // Flatten & Sanitize
+    // Feature 9: Flatten & Sanitize
     initFlattenSanitizeModal();
     document.getElementById('btn-protect-flatten-sanitize')?.addEventListener('click', openFlattenSanitizeModal);
 
-    // Find & Replace, View Modes & Batch Studio
+    // Feature 10: Find & Replace, View Modes & Batch Studio
     initFindReplaceAndViewModes();
     initBatchStudioModal();
     document.getElementById('btn-file-batch-studio')?.addEventListener('click', () => openModal('modal-batch-studio'));
     document.getElementById('btn-convert-batch-studio')?.addEventListener('click', () => openModal('modal-batch-studio'));
 
-    // Enhance Quality Suite
+    // Feature 11: Enhance Quality Suite
     initEnhanceQualityModal();
 
-    // Shapes Library, Page Background, Font +/-, Bullets, Emoji, Shortcuts & Two-Page Auto-Fit
+    // Feature 12: Shapes Library, Page Background, Font +/-, Bullets, Emoji, Shortcuts & Two-Page Auto-Fit
     initProEnhancementsAndShortcuts();
   });
 
   window.CommercialFeatures = {
+    applyMutatedPdfExternal: applyMutatedPdf,
+    populateDocumentColorsBar,
     onDocumentLoaded() {
       hideContextBar();
       clearSearchHighlights();
       clearAcroFormOverlays();
+      userBookmarksState = [];
+      userBookmarksDirty = false;
+      tocPageInfoState = { inserted: false, pageNumbers: [], startPage: null, count: 0 };
       detectDocumentIntelligence();
       if (window.MobileCompat && typeof window.MobileCompat.autoFitToViewport === 'function') {
         setTimeout(() => window.MobileCompat.autoFitToViewport(), 120);
@@ -5431,6 +7263,10 @@
       closeFindReplaceBar();
       clearAcroFormOverlays();
       bookmarksState = [];
+      userBookmarksState = [];
+      userBookmarksDirty = false;
+      tocPageInfoState = { inserted: false, pageNumbers: [], startPage: null, count: 0 };
+      renderUserBookmarksList();
       renderBookmarksList();
       switchSidebarTab('pages');
     },
@@ -5470,7 +7306,7 @@
       }
     },
     onSelectionCleared() {
-      // If focus just moved to a control inside #contextual-feature-bar (e.g. Arrow 2px dropdown), keep
+      // Item #21: If focus just moved to a control inside #contextual-feature-bar (e.g. Arrow 2px dropdown), keep the bar open!
       const cfbEl = document.getElementById('contextual-feature-bar');
       if (cfbEl && document.activeElement && cfbEl.contains(document.activeElement)) {
         return;
@@ -5495,6 +7331,19 @@
     },
     loadBookmarksFromPdf,
     saveBookmarksToPdf,
-    restoreUniformitySnapshots
+    restoreUniformitySnapshots,
+    activateAcroFormMode,
+    getCurrentPdfBase64AndBuffer,
+    applyMutatedPdf,
+    downloadBase64File,
+    openModal,
+    closeModal,
+    postJson,
+    getDocPassword,
+    getDocFilename,
+    requireDoc,
+    toast,
+    base64ToUint8Array,
+    arrayBufferToBase64
   };
 })();

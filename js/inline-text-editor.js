@@ -1,4 +1,14 @@
-// inline-text-editor.js
+/**
+ * inline-text-editor.js
+ *
+ * Native Inline Text-Editing Engine for PDF Editor.
+ * - Supports exact user text selection (single word, partial phrase, or multi-word range)
+ *   without escalating to entire lines or paragraphs.
+ * - Cleanly restores original text on Escape, clicking outside the editor, or toggling
+ *   "Edit Text" off (zero orphaned white masks, zero disappearing text).
+ * - Commits surgically via Apply button or Enter (Ctrl+Enter) with automatic sub-span
+ *   preservation vs. sibling-word reflow when length changes.
+ */
 
 (function (window) {
   'use strict';
@@ -24,6 +34,11 @@
       this.initialized = false;
     }
 
+    getZoom() {
+      const z = Number(window.currentZoom || this.currentZoom || 1);
+      return (Number.isFinite(z) && z > 0) ? z : 1;
+    }
+
     init() {
       if (this.initialized) return;
       this.initialized = true;
@@ -41,13 +56,13 @@
         }
       });
 
-      // Clicking outside the active inline editor commits if user modified text/style, or cancels
+      // Clicking outside the active inline editor commits if user modified text/style, or cancels cleanly if unchanged
       document.addEventListener('mousedown', (e) => {
         if (!this.activeEditor) return;
         const target = e.target;
         if (!target) return;
 
-        // Allow clicks inside the active editor, its drag handle, its Apply/Cancel bar, or
+        // Allow clicks inside the active editor, its drag handle, its Apply/Cancel bar, or formatting/menu toolbars
         if (
           (this.activeEditor.inputEl && this.activeEditor.inputEl.contains(target)) ||
           (this.activeEditor.dragHandleEl && this.activeEditor.dragHandleEl.contains(target)) ||
@@ -87,7 +102,7 @@
           String(st.fontFamily || '').toLowerCase() !== String(sp.font || 'Helvetica').toLowerCase()
         );
 
-        // Suppress the immediately following mouseup so closing/committing an editor never accidentally
+        // Suppress the immediately following mouseup so closing/committing an editor never accidentally opens another!
         this._suppressNextMouseUpUntil = Date.now() + 350;
         if (hasEdits) {
           this.commitActiveEditor();
@@ -97,7 +112,7 @@
         }
       }, true);
 
-      // Escape key ALWAYS cancels active editor cleanly; Shift+Enter in Edit Text mode triggers Option
+      // Escape key ALWAYS cancels active editor cleanly; Shift+Enter in Edit Text mode triggers Option 1 Push Down
       window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && this.activeEditor) {
           e.preventDefault();
@@ -130,7 +145,9 @@
       return null;
     }
 
-    // Capture any native text selection from PDF.js textLayer right before entering Edit Text mode
+    /**
+     * Capture any native text selection from PDF.js textLayer right before entering Edit Text mode
+     */
     capturePreActivationSelection() {
       const sel = window.getSelection();
       let range = null;
@@ -186,7 +203,9 @@
       return window.engine.pages.findIndex(p => p && (`wrapper_${p.id}` === id || p.pageElement === pageWrapper));
     }
 
-    // Liquidates all in-memory editor states, caches, ranges, and DOM overlays
+    /**
+     * Liquidates all in-memory editor states, caches, ranges, and DOM overlays
+     */
     liquidateState() {
       this.cancelActiveEditor();
       this.pageSpansCache = {};
@@ -334,19 +353,30 @@
       }
 
       document.querySelectorAll('.color-swatch, #tool-color').forEach(el => {
-        el.addEventListener('click', (e) => {
-          if (!this.activeEditor || !this.activeEditor.inputEl) return;
-          const color = el.dataset.color || el.value;
-          if (color) {
-            e.stopImmediatePropagation();
-            this.applyFormattingCommand('color', color);
-          }
-        });
         if (el.id === 'tool-color') {
-          el.addEventListener('input', (e) => {
+          const onColorPick = (e) => {
             if (!this.activeEditor || !this.activeEditor.inputEl) return;
-            e.stopImmediatePropagation();
-            this.applyFormattingCommand('color', e.target.value);
+            const color = e.target.value;
+            if (color) {
+              this.applyFormattingCommand('color', color);
+              if (window.telemetryLogger) {
+                window.telemetryLogger.log('INLINE_COLOR_APPLY', 'inline-text-editor', `Applied inline text color ${color}`, 'INFO', {}, 'inline-text-editor');
+              }
+            }
+          };
+          el.addEventListener('input', onColorPick);
+          el.addEventListener('change', onColorPick);
+        } else {
+          el.addEventListener('click', (e) => {
+            if (!this.activeEditor || !this.activeEditor.inputEl) return;
+            const color = el.dataset.color || el.value;
+            if (color) {
+              e.stopImmediatePropagation();
+              this.applyFormattingCommand('color', color);
+              if (window.telemetryLogger) {
+                window.telemetryLogger.log('INLINE_COLOR_APPLY', 'inline-text-editor', `Applied swatch color ${color}`, 'INFO', {}, 'inline-text-editor');
+              }
+            }
           });
         }
       });
@@ -486,7 +516,7 @@
 
       this.refreshAllPageOverlays().then(() => {
         if (!this.isActive) return;
-        // If the user already selected text before clicking "Edit Text", open strictly for that exact
+        // If the user already selected text before clicking "Edit Text", open strictly for that exact selection
         if (this._preActivationSelection) {
           const pre = this._preActivationSelection;
           this._preActivationSelection = null;
@@ -623,7 +653,7 @@
       if (this.pageSpansCache[pageIndex]) {
         return this.pageSpansCache[pageIndex];
       }
-      if (!pageModel || !pageModel.sourcePdfBytes) {
+      if (!pageModel || (!pageModel.sourcePdfBytes && !pageModel.serverDocId)) {
         return { spans: [], lines: [], blocks: [], fonts: [] };
       }
       if (!this._inFlightSpanFetches) this._inFlightSpanFetches = new Map();
@@ -634,32 +664,48 @@
       const fetchTask = (async () => {
         try {
           const password = (window.engine && window.engine.docSecurity && window.engine.docSecurity.currentPassword) || null;
-          // Option A — Stateless Single-Page Transfer: extract ~0.35MB 1-page slice instead of uploading
-          let uploadBuf = pageModel.sourcePdfBytes;
-          let reqPageIdx = pageModel.originalPageIndex !== undefined ? pageModel.originalPageIndex : pageIndex;
-          if (!password && window.engine && window.engine.pages && window.engine.pages.length > 1
-              && typeof window.engine.extractSinglePageBytes === 'function') {
-            const sliceBuf = await window.engine.extractSinglePageBytes(pageIndex);
-            if (sliceBuf) {
-              uploadBuf = sliceBuf;
-              reqPageIdx = 0;
-            }
-          }
-          const b64Pdf = this.arrayBufferToBase64(uploadBuf);
           const apiUrl = (typeof window._getApiEndpoint === 'function')
             ? window._getApiEndpoint('/api/extract-page-text')
             : '/api/extract-page-text';
 
+          // Phase 2 Zero-Base64 Delta Fast Path: send ~120-byte { docId, pageUid } instead of uploading PDF bytes!
+          const smm = window.StreamingMemoryManager;
+          const useStreamingDocId = Boolean(smm && smm.isStreamingEnabled() && smm.activeServerDocId && pageModel.pageUid && !password);
+          let reqPayload;
+          if (useStreamingDocId) {
+            reqPayload = {
+              docId: smm.activeServerDocId,
+              pageUid: pageModel.pageUid,
+              pageIndex,
+              password
+            };
+          } else {
+            // Option A fallback: extract ~0.35MB 1-page slice instead of uploading full document
+            let uploadBuf = pageModel.sourcePdfBytes;
+            let reqPageIdx = pageModel.originalPageIndex !== undefined ? pageModel.originalPageIndex : pageIndex;
+            if (!password && window.engine && window.engine.pages && window.engine.pages.length > 1
+                && typeof window.engine.extractSinglePageBytes === 'function') {
+              const sliceBuf = await window.engine.extractSinglePageBytes(pageIndex);
+              if (sliceBuf) {
+                uploadBuf = sliceBuf;
+                reqPageIdx = 0;
+              }
+            }
+            reqPayload = {
+              pdfBase64: this.arrayBufferToBase64(uploadBuf),
+              pageIndex: reqPageIdx,
+              password
+            };
+          }
+
+          const fetchHeaders = { 'Content-Type': 'application/json' };
+          if (window._sessionToken) fetchHeaders['X-Session-Token'] = window._sessionToken;
           let data = null;
           for (let attempt = 0; attempt < 2; attempt++) {
             const res = await fetch(apiUrl, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                pdfBase64: b64Pdf,
-                pageIndex: reqPageIdx,
-                password
-              })
+              headers: fetchHeaders,
+              body: JSON.stringify(reqPayload)
             });
             if ((res.status === 429 || res.status === 503) && attempt === 0) {
               await new Promise(r => setTimeout(r, 900));
@@ -682,7 +728,8 @@
             spans: data.spans || [],
             lines: data.lines || [],
             blocks: data.blocks || data.paragraphs || [],
-            fonts: data.fonts || []
+            fonts: data.fonts || [],
+            containers: data.containers || { tables: [], boxes: [] }
           };
 
           if (window.useEditorStore && typeof window.useEditorStore.setBaselineLayout === 'function') {
@@ -790,7 +837,13 @@
       return fallback;
     }
 
-    // Renders selectable line/run hitboxes over a page.
+    /**
+     * Renders selectable line/run hitboxes over a page.
+     * Supports:
+     *  - Drag-selecting ANY exact word, substring, or multi-word span
+     *  - Double-clicking ANY single word
+     *  - Single-clicking a word to edit strictly that word
+     */
     async renderPageOverlay(pageModel, pageIndex, zoom) {
       const pageWrapper = pageModel.pageElement || document.getElementById(`wrapper_${pageModel.id}`);
       if (!pageWrapper) return;
@@ -812,13 +865,16 @@
       }
 
       let pageData = null;
-      if (window.useEditorStore && typeof window.useEditorStore.getResolvedPageSpans === 'function') {
+      if (this.pageSpansCache && this.pageSpansCache[pageIndex] && window.useEditorStore && typeof window.useEditorStore.getResolvedPageSpans === 'function') {
         const fromStore = window.useEditorStore.getResolvedPageSpans(pageIndex);
         if (fromStore && fromStore.spans && fromStore.spans.length > 0) {
           pageData = fromStore;
         }
       }
       if (!pageData) {
+        if (window.useEditorStore && typeof window.useEditorStore.clearPageBaselineAndMutations === 'function') {
+          window.useEditorStore.clearPageBaselineAndMutations(pageIndex);
+        }
         pageData = await this.fetchPageSpans(pageIndex, pageModel);
       }
 
@@ -832,7 +888,7 @@
       const padLeft = parseFloat(style.paddingLeft) || 0;
       const padTop = parseFloat(style.paddingTop) || 0;
 
-      // Render every span at its exact PDF bbox so multi-column layouts, tables & single words align
+      // Render every span at its exact PDF bbox so multi-column layouts, tables & single words align 1:1 with rendered glyphs
       const renderSpanList = (spans && spans.length > 0) ? spans : lines.flatMap(l => l.spans || []);
       for (const span of renderSpanList) {
         if (!span || !span.text || !String(span.text).trim()) continue;
@@ -910,8 +966,9 @@
     _bindOverlaySelectionEvents(overlay, pageWrapper) {
       overlay.addEventListener('mousedown', (e) => {
         if (!this.isActive || e.button !== 0) return;
+        if (document.body.classList.contains('select-move-mode-active')) return;
         this._pointerDownPos = { x: e.clientX, y: e.clientY, time: Date.now() };
-        // Clear any stale previous browser selection so a click on empty space can never resurrect an old
+        // Clear any stale previous browser selection so a click on empty space can never resurrect an old top-of-page range
         if (!this.activeEditor) {
           const sel = window.getSelection();
           if (sel && sel.rangeCount > 0) {
@@ -922,6 +979,7 @@
 
       overlay.addEventListener('mouseup', (e) => {
         if (!this.isActive || e.button !== 0) return;
+        if (document.body.classList.contains('select-move-mode-active')) return;
         if (this._isCommitting || (this._suppressNextMouseUpUntil && Date.now() < this._suppressNextMouseUpUntil)) {
           return;
         }
@@ -936,7 +994,7 @@
 
         // Defer 1 tick so browser finalizes Selection range on drag or double-click
         setTimeout(() => {
-          if (!this.isActive) return;
+          if (!this.isActive || document.body.classList.contains('select-move-mode-active')) return;
           if (this.activeEditor || this._isCommitting) return;
 
           const dist = Math.hypot(upX - downSnapshot.x, upY - downSnapshot.y);
@@ -947,7 +1005,7 @@
             const ancestorEl = common.nodeType === Node.ELEMENT_NODE ? common : common.parentElement;
             if (ancestorEl && overlay.contains(ancestorEl)) {
               const rRect = range.getBoundingClientRect();
-              // Strict proximity guard: reject browser-snapped ranges far away from where the user actually
+              // Strict proximity guard: reject browser-snapped ranges far away from where the user actually dragged!
               if (this._isRectNearPointerDrag(rRect, downSnapshot, upX, upY, 45)) {
                 const opened = this.openEditorForSelectionRange(range, pageIndex, pageWrapper);
                 if (opened) return;
@@ -957,7 +1015,7 @@
             }
           }
 
-          // Collapsed single click (or drag that missed text): strictly hit-test ONLY the exact word
+          // Collapsed single click (or drag that missed text): strictly hit-test ONLY the exact word directly under the cursor
           if (dist <= 8) {
             this._openWordAtClientPoint(upX, upY, pageIndex, pageWrapper, overlay);
           }
@@ -978,11 +1036,150 @@
         }
         this._openWordAtClientPoint(e.clientX, e.clientY, pageIndex, pageWrapper, overlay);
       });
+
+      // Triple-click selects an entire paragraph block for multi-line editing / move / merge / indent (Issue 27)
+      overlay.addEventListener('click', (e) => {
+        if (!this.isActive || this._isCommitting || e.detail !== 3) return;
+        if (this.activeEditor && this.activeEditor.inputEl && this.activeEditor.inputEl.contains(e.target)) {
+          return;
+        }
+        const pageIndex = parseInt(overlay.dataset.pageIndex, 10);
+        if (isNaN(pageIndex) || pageIndex < 0) return;
+        const targetRun = e.target && e.target.closest ? e.target.closest('.inline-text-run') : null;
+        if (!targetRun || !targetRun._spanData) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (this.activeEditor) this.cancelActiveEditor();
+        this._openParagraphBlockForRun(targetRun, overlay, pageIndex, pageWrapper);
+      });
+
+      // Bind one global Ctrl+A listener in Edit Text mode to select all editable text on active page (Issue 27)
+      if (!this._globalEditTextSelectAllBound) {
+        this._globalEditTextSelectAllBound = true;
+        document.addEventListener('keydown', (ev) => {
+          if (!this.isActive || this._isCommitting || this.activeEditor) return;
+          if (!(ev.ctrlKey || ev.metaKey) || ev.shiftKey || ev.altKey) return;
+          if (ev.key !== 'a' && ev.key !== 'A') return;
+          const ae = document.activeElement;
+          if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
+          const pgIdx = (typeof window.getActivePageIndex === 'function') ? window.getActivePageIndex() : 0;
+          const pw = document.querySelector(`.page-wrapper[data-page-index="${pgIdx}"]`);
+          const ov = pw ? pw.querySelector('.inline-text-overlay-layer') : null;
+          if (!pw || !ov) return;
+          const allRuns = Array.from(ov.querySelectorAll('.inline-text-run')).filter((r) => r._spanData && r._spanData.bbox);
+          if (!allRuns.length) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          this._openMultiLineBlockFromRuns(allRuns, pgIdx, pw);
+        });
+      }
     }
 
-    // Strictly hit-tests ONLY the text span directly under (clientX, clientY) within a tight
+    _openParagraphBlockForRun(anchorRun, overlay, pageIndex, pageWrapper) {
+      const anchorSpan = anchorRun._spanData;
+      if (!anchorSpan || !anchorSpan.bbox) return false;
+      const allRuns = Array.from(overlay.querySelectorAll('.inline-text-run'))
+        .filter((r) => r._spanData && r._spanData.bbox);
+      let paraRuns = [];
+      if (anchorSpan.blockId !== undefined && anchorSpan.blockId !== null && String(anchorSpan.blockId) !== '') {
+        paraRuns = allRuns.filter((r) => String(r._spanData.blockId) === String(anchorSpan.blockId));
+      }
+      if (paraRuns.length <= 1) {
+        // Fallback: group contiguous lines within 1.8x font-size vertical gap and matching horizontal column
+        const fs = anchorSpan.size || 12;
+        const maxGap = Math.max(12, fs * 1.8);
+        const colLeft = anchorSpan.bbox[0] - 40;
+        const colRight = anchorSpan.bbox[2] + 180;
+        const sorted = allRuns
+          .filter((r) => r._spanData.bbox[2] >= colLeft && r._spanData.bbox[0] <= colRight)
+          .sort((a, b) => (a._spanData.bbox[1] - b._spanData.bbox[1]) || (a._spanData.bbox[0] - b._spanData.bbox[0]));
+        const idx = sorted.indexOf(anchorRun);
+        if (idx !== -1) {
+          let lo = idx;
+          let hi = idx;
+          while (lo > 0 && (sorted[lo]._spanData.bbox[1] - sorted[lo - 1]._spanData.bbox[3]) <= maxGap) lo--;
+          while (hi < sorted.length - 1 && (sorted[hi + 1]._spanData.bbox[1] - sorted[hi]._spanData.bbox[3]) <= maxGap) hi++;
+          paraRuns = sorted.slice(lo, hi + 1);
+        }
+      }
+      if (!paraRuns.length) paraRuns = [anchorRun];
+      return this._openMultiLineBlockFromRuns(paraRuns, pageIndex, pageWrapper);
+    }
+
+    _openMultiLineBlockFromRuns(runsList, pageIndex, pageWrapper) {
+      if (!runsList || !runsList.length) return false;
+      const zoom = this.getZoom();
+      const sorted = [...runsList].sort((a, b) => {
+        const ay = a._spanData.bbox[1], by = b._spanData.bbox[1];
+        const tol = Math.max(4, Math.min(a._spanData.size || 12, b._spanData.size || 12) * 0.45);
+        if (Math.abs(ay - by) > tol) return ay - by;
+        return a._spanData.bbox[0] - b._spanData.bbox[0];
+      });
+      // Group into visual lines and join with spaces within a line and '\n' across lines
+      const lines = [];
+      for (const r of sorted) {
+        const sp = r._spanData;
+        const cy = 0.5 * (sp.bbox[1] + sp.bbox[3]);
+        const tol = Math.max(5, (sp.size || 12) * 0.55);
+        const curLine = lines[lines.length - 1];
+        if (curLine && Math.abs(cy - curLine.cy) <= tol) {
+          curLine.spans.push(sp);
+        } else {
+          lines.push({ cy, spans: [sp] });
+        }
+      }
+      const lineTexts = lines.map((ln) => {
+        ln.spans.sort((a, b) => a.bbox[0] - b.bbox[0]);
+        let t = '';
+        for (let i = 0; i < ln.spans.length; i++) {
+          const sp = ln.spans[i];
+          const s = sp.text || '';
+          if (i > 0) {
+            const gap = sp.bbox[0] - ln.spans[i - 1].bbox[2];
+            if (gap > Math.max(1.5, (sp.size || 12) * 0.16) && !t.endsWith(' ') && !s.startsWith(' ')) t += ' ';
+          }
+          t += s;
+        }
+        return t.trimEnd();
+      });
+      const combinedText = lineTexts.join('\n').trim();
+      if (!combinedText) return false;
+
+      const firstSpan = sorted[0]._spanData;
+      const unionX0 = Math.min(...sorted.map((r) => r._spanData.bbox[0]));
+      const unionY0 = Math.min(...sorted.map((r) => r._spanData.bbox[1]));
+      const unionX1 = Math.max(...sorted.map((r) => r._spanData.bbox[2]));
+      const unionY1 = Math.max(...sorted.map((r) => r._spanData.bbox[3]));
+      const unionBbox = [unionX0, unionY0, unionX1, unionY1];
+
+      const syntheticSpan = {
+        ...firstSpan,
+        text: combinedText,
+        bbox: unionBbox,
+        originalBbox: [...unionBbox],
+        origin: [unionX0, firstSpan.origin ? firstSpan.origin[1] : unionY0 + (firstSpan.size || 12) * 0.85],
+        _isMultiLineBlock: true,
+        _coveredBboxes: sorted.map((r) => [...r._spanData.bbox])
+      };
+      return this.openEditorForSubstring({
+        span: syntheticSpan,
+        charStart: 0,
+        charEnd: combinedText.length,
+        selectedText: combinedText,
+        subBbox: unionBbox,
+        pageIndex,
+        pageWrapper,
+        zoom
+      });
+    }
+
+    /**
+     * Strictly hit-tests ONLY the text span directly under (clientX, clientY) within a tight tolerance.
+     * NEVER snaps to a distant span at the top of the page (fixes the top-of-page jump bug).
+     */
     _openWordAtClientPoint(clientX, clientY, pageIndex, pageWrapper, overlay) {
       // PASS 0: Check newly inserted Fabric Textbox / IText objects sitting on top of the PDF page
+      // so "Insert Text" -> "Edit Text" works seamlessly on the exact same Edit Text workflow!
       try {
         const pm = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
         const fc = pm && pm.fabricCanvas ? pm.fabricCanvas : null;
@@ -1014,6 +1211,9 @@
       } catch (e) {}
 
       // PASS 0.5 (Option B — App-Inserted Table Auto-Open):
+      // Clicking inside an app-inserted committed table while Edit Text is active automatically opens the
+      // rich Interactive Table Editor hydrated from canonical structured JSON (Control #3) so rows & borders
+      // grow smoothly at 60fps and commit atomically (Controls #1-#5)!
       try {
         const pm = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
         if (pm && Array.isArray(pm.tables) && pm.tables.length > 0 && window.InteractiveTableOverlay
@@ -1040,7 +1240,7 @@
               }
               const hasHdr = cols.some(c => Boolean(c.header));
               const hdrH = hasHdr ? Number(tblRec.data.headerHeight || 26) : 0;
-              let hitRow = -1; // 1 = header row, 0..N = body row
+              let hitRow = -1; // -1 = header row, 0..N = body row
               if (!hasHdr || ptY >= tb.y0 + hdrH) {
                 const rows = (tblRec.data && tblRec.data.rows) || [];
                 const defRh = Math.max(20, (tb.h - hdrH) / Math.max(1, rows.length));
@@ -1070,7 +1270,8 @@
       let bestRun = null;
       let bestDist = Infinity;
 
-      // PASS 1 (exact): the run whose OWN rendered rect contains the pointer wins outright. This
+      // PASS 1 (exact): the run whose OWN rendered rect contains the pointer wins outright. This prevents a
+      // neighbouring / lower line from stealing the click through its padded parent line-box.
       {
         let exact = null;
         let exactD = Infinity;
@@ -1129,6 +1330,7 @@
       if (len === 0) return false;
 
       // Determine exact character offset inside bestRun:
+      // Use caretRangeFromPoint ONLY when it lands inside bestRun itself; otherwise compute proportionally from exact bbox!
       let caretOffset = -1;
       if (document.caretRangeFromPoint) {
         const r = document.caretRangeFromPoint(clientX, clientY);
@@ -1177,7 +1379,10 @@
       return this.openEditorForSelectionRange(wordRange, pageIndex, pageWrapper);
     }
 
-    // Opens the inline editor strictly for the exact DOM Range selected by the user
+    /**
+     * Opens the inline editor strictly for the exact DOM Range selected by the user
+     * (whether a single word, partial word, or multi-word selection on a line).
+     */
     openEditorForSelectionRange(range, pageIndex, pageWrapper) {
       if (!range || range.collapsed) return false;
       const rawSelected = range.toString();
@@ -1243,6 +1448,7 @@
       }
 
       // Multi-span selection on the SAME visual line: compare actual PDF line Y geometry
+      // (each run has its own .inline-text-line-box wrapper, so checking startLine === endLine was always false!)
       const overlayEl = startEl.closest('.inline-text-overlay-layer');
       const sSpan = startEl._spanData;
       const eSpan = endEl._spanData;
@@ -1326,7 +1532,19 @@
         }
       }
 
-      // Cross-line selection fallback: anchor strictly to the selected portion of the starting span
+      // Multi-line / paragraph / full-page cross-line selection (Issue 27)
+      if (overlayEl) {
+        const allRuns = Array.from(overlayEl.querySelectorAll('.inline-text-run'))
+          .filter((r) => r._spanData && r._spanData.bbox);
+        const touched = allRuns.filter((r) => {
+          try { return range.intersectsNode(r); } catch (_) { return false; }
+        });
+        if (touched.length >= 2) {
+          return this._openMultiLineBlockFromRuns(touched, pageIndex, pageWrapper);
+        }
+      }
+
+      // Single-span fallback
       const span = startEl._spanData;
       const fullText = span.text || '';
       const charStart = (range.startContainer === startEl.firstChild) ? range.startOffset : 0;
@@ -1347,7 +1565,10 @@
       });
     }
 
-    // Measures exact horizontal PDF-point bounds of span.text.slice(charStart, charEnd)
+    /**
+     * Measures exact horizontal PDF-point bounds of span.text.slice(charStart, charEnd)
+     * using canvas text measurement normalized to the true PyMuPDF span width.
+     */
     _computeSubSpanBbox(span, charStart, charEnd, domPdfRect = null) {
       const [x0, y0, x1, y1] = span.bbox || [0, 0, 100, 16];
       const fullText = span.text || '';
@@ -1393,6 +1614,7 @@
         const [dx0, , dx1] = domPdfRect;
         if (dx0 >= x0 - 3 && dx1 <= x1 + 3 && (dx1 - dx0) >= 3) {
           // Prefer canvas-scaled glyph metrics because PyMuPDF span.bbox is exact PDF space
+          // while DOM font metrics can drift slightly if substituted
         }
       }
 
@@ -1404,7 +1626,9 @@
       ];
     }
 
-    // Legacy compatibility entry point (opens word at point or full span if called
+    /**
+     * Legacy compatibility entry point (opens word at point or full span if called programmatically)
+     */
     activateSpanAtPoint(pageIndex, xOrEvent, maybeY) {
       if (!this.isActive) return false;
       const pageModel = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
@@ -1475,7 +1699,9 @@
       return opened;
     }
 
-    // Compatibility wrapper: opens editor for a specific span object
+    /**
+     * Compatibility wrapper: opens editor for a specific span object
+     */
     openEditorForSpan(span, pageIndex, pageWrapper, zoom) {
       if (!span || !pageWrapper) return false;
       const text = span.text || '';
@@ -1491,7 +1717,10 @@
       });
     }
 
-    // Samples the true document background color immediately around a PDF bbox from the rendered
+    /**
+     * Samples the true document background color immediately around a PDF bbox from the rendered
+     * PDF.js page canvas (ignoring dark text ink pixels) so Edit Text ALWAYS blends with the document background.
+     */
     _sampleDocumentBackgroundColor(pageIndex, pdfBbox) {
       try {
         const pageModel = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
@@ -1539,9 +1768,86 @@
       }
     }
 
-    // Core Inline Editor Mount: opens a crisp, 100%-visible editor box strictly over the selected
+    _findContainerForBbox(pageIndex, bbox) {
+      if (!bbox || bbox.length < 4 || !this.pageSpansCache || !this.pageSpansCache[pageIndex]) return null;
+      const cont = this.pageSpansCache[pageIndex].containers;
+      if (!cont) return null;
+      const cx = 0.5 * (bbox[0] + bbox[2]);
+      const cy = 0.5 * (bbox[1] + bbox[3]);
+
+      const tables = cont.tables || [];
+      for (const tbl of tables) {
+        const tb = tbl.bbox;
+        if (!tb || cx < tb[0] - 2 || cx > tb[2] + 2 || cy < tb[1] - 2 || cy > tb[3] + 2) continue;
+        const colXs = tbl.colXs || [];
+        const rowSpans = tbl.rowSpans || [];
+        for (let ri = 0; ri < rowSpans.length; ri++) {
+          const [ry0, ry1] = rowSpans[ri];
+          if (cy >= ry0 - 1.5 && cy <= ry1 + 1.5) {
+            for (let ci = 0; ci < colXs.length - 1; ci++) {
+              if (cx >= colXs[ci] - 1.5 && cx <= colXs[ci + 1] + 1.5) {
+                return {
+                  type: 'table_row',
+                  tableIndex: tbl.tableIndex,
+                  rowIndex: ri,
+                  colIndex: ci,
+                  wrapLeft: colXs[ci] + 6,
+                  wrapRight: colXs[ci + 1] - 6,
+                  containerRightX: colXs[ci + 1]
+                };
+              }
+            }
+          }
+        }
+      }
+
+      const boxes = cont.boxes || [];
+      let bestBox = null;
+      let bestArea = Infinity;
+      for (const bx of boxes) {
+        const bb = bx.bbox;
+        if (!bb) continue;
+        if (cx >= bb[0] - 2 && cx <= bb[2] + 2 && cy >= bb[1] - 2 && cy <= bb[3] + 2) {
+          const area = (bb[2] - bb[0]) * (bb[3] - bb[1]);
+          if (area < bestArea) {
+            bestArea = area;
+            bestBox = bx;
+          }
+        }
+      }
+      if (bestBox) {
+        return {
+          type: 'box',
+          boxId: bestBox.boxId,
+          rowId: bestBox.rowId,
+          rowSize: bestBox.rowSize || 1,
+          hasGrid: Boolean(bestBox.hasGrid),
+          gridRows: bestBox.gridRows || 1,
+          gridCols: bestBox.gridCols || 1,
+          wrapLeft: bestBox.wrapLeft,
+          wrapRight: bestBox.wrapRight,
+          containerRightX: bestBox.bbox[2]
+        };
+      }
+      return null;
+    }
+
+    /**
+     * Core Inline Editor Mount: opens a crisp, 100%-visible editor box strictly over the selected text/word
+     * with a floating Apply (✓) / Cancel (✕) micro-bar.
+     */
     async openEditorForSubstring({ span, charStart, charEnd, selectedText, subBbox, pageIndex, pageWrapper, zoom }) {
       if (!span || !pageWrapper) return false;
+      if (this._isOpeningEditor) return false;
+      this._isOpeningEditor = true;
+      try {
+        return await this._openEditorForSubstringImpl({ span, charStart, charEnd, selectedText, subBbox, pageIndex, pageWrapper, zoom });
+      } finally {
+        this._isOpeningEditor = false;
+      }
+    }
+
+    async _openEditorForSubstringImpl({ span, charStart, charEnd, selectedText, subBbox, pageIndex, pageWrapper, zoom }) {
 
       // Cancel any previously open editor cleanly before opening a new one (never leaves ghost masks)
       if (this.activeEditor) {
@@ -1582,7 +1888,7 @@
       const isUnderline = Boolean(span.textDecoration && span.textDecoration.includes('underline'));
       const isStrike = Boolean(span.textDecoration && span.textDecoration.includes('line-through'));
 
-      // Always sample the EXACT document background color around this text (never arbitrary color or
+      // Always sample the EXACT document background color around this text (never arbitrary color or forced white!)
       const docBgColor = this._sampleDocumentBackgroundColor(pageIndex, subBbox);
 
       // Layer 1: Document-background-matched mask covering ONLY the exact selected word/substring
@@ -1603,10 +1909,15 @@
       inputEl.setAttribute('aria-label', 'Edit selected PDF text');
       inputEl.textContent = selectedText;
 
-      // Keep live preview constrained to the page's natural right margin so long edits wrap visually as
+      // Keep live preview constrained to the enclosing box/table cell (or natural page margin) so edits wrap visually as you type!
       const pmForBounds = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
       const pagePtW = (pmForBounds && pmForBounds.width) ? pmForBounds.width : 612;
-      const maxInputPxW = Math.max(w + 24, Math.round(Math.max(120, (pagePtW - 36) - bx0) * z));
+      const activeContainer = this._findContainerForBbox(pageIndex, subBbox);
+      let wrapRightPt = pagePtW - 36;
+      if (activeContainer && typeof activeContainer.wrapRight === 'number' && activeContainer.wrapRight > bx0 + 24) {
+        wrapRightPt = activeContainer.wrapRight;
+      }
+      const maxInputPxW = Math.max(w + 12, Math.round(Math.max(48, wrapRightPt - bx0) * z));
 
       inputEl.style.left = `${l}px`;
       inputEl.style.top = `${t}px`;
@@ -1655,7 +1966,7 @@
       actionBarEl.appendChild(applyBtn);
       actionBarEl.appendChild(cancelBtn);
 
-      // Word-style quick flow controls for native PDF lines (Push Down, Pull Up/Close Gap, Delete Line
+      // Word-style quick flow controls for native PDF lines (Push Down, Pull Up/Close Gap, Delete Line, Indent L/R)
       if (!isFabricText) {
         const sepEl = document.createElement('span');
         sepEl.className = 'inline-text-action-sep';
@@ -1674,14 +1985,103 @@
 
         actionBarEl.appendChild(mkFlowBtn('flow-btn', '↓ Push', 'Push line & content below down (Shift+Enter)', () => this.pushDownAtActiveLine(16)));
         actionBarEl.appendChild(mkFlowBtn('flow-btn', '↑ Pull', 'Close empty gap above / align with heading', () => this.closeGapAtActiveLine()));
+        actionBarEl.appendChild(mkFlowBtn('flow-btn', '⇤ ⌫', 'Backspace — Pull this line onto previous line & reflow paragraph cleanly without overlap', () => this.joinWithPreviousLine()));
         actionBarEl.appendChild(mkFlowBtn('danger-btn', '⌫ Line', 'Delete this entire line & shift content up', () => this.deleteActiveLine()));
         actionBarEl.appendChild(mkFlowBtn('flow-btn', '←', 'Move / indent line left (Shift+Tab)', () => this.alignActiveText('indent_left', 18)));
         actionBarEl.appendChild(mkFlowBtn('flow-btn', '→', 'Move / indent line right (Tab)', () => this.alignActiveText('indent_right', 18)));
+
+        // Phase B & C: Interactive Auto-Grow Checkbox & 2/3-Box Symmetric Row Lock selector
+        if (activeContainer && activeContainer.type === 'table_row') {
+          const cSep = document.createElement('span');
+          cSep.className = 'inline-text-action-sep';
+          actionBarEl.appendChild(cSep);
+          const lbl = document.createElement('label');
+          lbl.className = 'inline-container-check inline-container-check-table';
+          lbl.title = `Editing Table Row ${activeContainer.rowIndex + 1} — check to expand row height dynamically as text wraps`;
+          const chk = document.createElement('input');
+          chk.type = 'checkbox';
+          chk.checked = (this._preferredAutoGrow !== false);
+          lbl.appendChild(chk);
+          lbl.appendChild(document.createTextNode(` Row ${activeContainer.rowIndex + 1} Auto-Grow`));
+          lbl.addEventListener('mousedown', (ev) => { ev.stopPropagation(); });
+          lbl.addEventListener('click', (ev) => { ev.stopPropagation(); });
+          chk.addEventListener('change', (ev) => {
+            ev.stopPropagation();
+            this._preferredAutoGrow = Boolean(chk.checked);
+            if (this.activeEditor) this.activeEditor.autoGrowContainer = Boolean(chk.checked);
+          });
+          actionBarEl.appendChild(lbl);
+        } else if (activeContainer && activeContainer.type === 'box') {
+          const cSep = document.createElement('span');
+          cSep.className = 'inline-text-action-sep';
+          actionBarEl.appendChild(cSep);
+
+          const lbl = document.createElement('label');
+          lbl.className = 'inline-container-check inline-container-check-box';
+          lbl.title = 'Expand box height dynamically as text wraps (uncheck to keep original box size)';
+          const chk = document.createElement('input');
+          chk.type = 'checkbox';
+          chk.checked = (this._preferredAutoGrow !== false);
+          lbl.appendChild(chk);
+          lbl.appendChild(document.createTextNode(activeContainer.rowSize >= 2 ? ' Auto-Grow' : ' Box Auto-Grow'));
+          lbl.addEventListener('mousedown', (ev) => { ev.stopPropagation(); });
+          lbl.addEventListener('click', (ev) => { ev.stopPropagation(); });
+          actionBarEl.appendChild(lbl);
+
+          let symSel = null;
+          if (activeContainer.rowSize >= 2) {
+            symSel = document.createElement('select');
+            symSel.className = 'inline-container-sym-select';
+            symSel.title = `Control height symmetry for ${activeContainer.rowSize} side-by-side boxes`;
+            const optRow = document.createElement('option');
+            optRow.value = 'row';
+            optRow.textContent = `Row Sync (${activeContainer.rowSize} Boxes)`;
+            symSel.appendChild(optRow);
+            if (activeContainer.hasGrid) {
+              const optGrid = document.createElement('option');
+              optGrid.value = 'grid';
+              optGrid.textContent = `Grid Sync (${activeContainer.gridRows}×${activeContainer.gridCols})`;
+              symSel.appendChild(optGrid);
+            }
+            const optOne = document.createElement('option');
+            optOne.value = 'single';
+            optOne.textContent = 'This Box Only';
+            symSel.appendChild(optOne);
+            symSel.value = this._preferredBoxSymmetryMode || 'row';
+            symSel.disabled = !chk.checked;
+            symSel.addEventListener('mousedown', (ev) => { ev.stopPropagation(); });
+            symSel.addEventListener('click', (ev) => { ev.stopPropagation(); });
+            symSel.addEventListener('change', (ev) => {
+              ev.stopPropagation();
+              this._preferredBoxSymmetryMode = symSel.value;
+              if (this.activeEditor) this.activeEditor.boxSymmetryMode = symSel.value;
+            });
+            actionBarEl.appendChild(symSel);
+          }
+
+          chk.addEventListener('change', (ev) => {
+            ev.stopPropagation();
+            const on = Boolean(chk.checked);
+            this._preferredAutoGrow = on;
+            if (this.activeEditor) this.activeEditor.autoGrowContainer = on;
+            if (symSel) symSel.disabled = !on;
+          });
+        }
       }
 
       pageWrapper.appendChild(maskEl);
       pageWrapper.appendChild(inputEl);
       pageWrapper.appendChild(actionBarEl);
+
+      // Keep the entire floating Apply/Auto-Grow action bar cleanly inside the page bounds
+      try {
+        const pwClient = pageWrapper.clientWidth || 600;
+        const barW = actionBarEl.offsetWidth || 0;
+        const curL = parseFloat(actionBarEl.style.left) || 4;
+        if (barW > 0 && curL + barW > pwClient - 6) {
+          actionBarEl.style.left = `${Math.max(4, pwClient - barW - 6)}px`;
+        }
+      } catch (_) {}
 
       const editStyle = {
         fontFamily: fontCheck.resolvedFontName || span.font || 'Helvetica',
@@ -1710,7 +2110,10 @@
         dragHandleEl,
         actionBarEl,
         zoom: z,
-        editStyle
+        editStyle,
+        activeContainer,
+        autoGrowContainer: (this._preferredAutoGrow !== false),
+        boxSymmetryMode: (activeContainer && activeContainer.type === 'box') ? (this._preferredBoxSymmetryMode || 'row') : 'row'
       };
       this.activeEditor = editorState;
       if (!isFabricText) {
@@ -1746,6 +2149,12 @@
       });
 
       // Recommended Hybrid Mapping (Delete_line_backspace_introduction_v1.txt):
+      // - Enter (plain): Option 2 live newline split inside the active edit box; pushes content down on commit
+      // - Ctrl+Enter / Cmd+Enter: Commit immediately
+      // - Shift+Enter: Option 1 immediate 16pt Push Down at cursor_line_y0
+      // - Tab / Shift+Tab (when text unmodified): Indent Right / Left via Option 1
+      // - Backspace / Delete: Normal 60fps edit; triggers pull-up reflow on commit if line emptied or shrunk
+      // - Escape: Cancel and restore original text
       inputEl.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -1932,7 +2341,10 @@
       });
     }
 
-    // Synchronously cancels the active inline text edit, removes all mask/input/bar DOM nodes,
+    /**
+     * Synchronously cancels the active inline text edit, removes all mask/input/bar DOM nodes,
+     * and restores the original untouched PDF text immediately.
+     */
     cancelActiveEditor() {
       const ed = this.activeEditor;
       this.activeEditor = null;
@@ -1967,7 +2379,9 @@
       // No-op compatibility stub (live text is read directly from activeEditor.inputEl on commit)
     }
 
-    // Measures text width in PDF points using a 2D canvas context
+    /**
+     * Measures text width in PDF points using a 2D canvas context
+     */
     _measurePtWidth(text, styleObj) {
       if (!text) return 0;
       const sz = this.sanitizeMetric(styleObj.fontSize, 12);
@@ -1982,7 +2396,14 @@
       return text.length * sz * 0.55;
     }
 
-    // Commits the active inline text edit surgically to the backend PyMuPDF engine.
+    /**
+     * Commits the active inline text edit surgically to the backend PyMuPDF engine.
+     * - If nothing changed (same text, same formatting, not moved), simply cancels cleanly.
+     * - If editing a single word/substring whose width fits or has no trailing suffix on the span,
+     *   commits with isSubSpan:true & exactBbox:true so neighboring words are 100% untouched.
+     * - If editing a word followed by suffix text and width changed noticeably, reconstructs
+     *   [prefix, edited, suffix] runs over the parent span so the suffix reflows cleanly with zero overlap.
+     */
     async commitActiveEditor() {
       if (this._activeCommitPromise) return this._activeCommitPromise;
       const editorInstance = this.activeEditor;
@@ -2067,6 +2488,8 @@
       }
 
       // Lock commit & detach activeEditor pointer so no double-commit can race.
+      // CRITICAL: Keep inputEl visibly rendered in-place over maskEl (borderless, read-only) while
+      // the backend updates & repaints so the edited text NEVER vanishes into a blank white hole!
       this._isCommitting = true;
       this.activeEditor = null;
       try { if (actionBarEl && actionBarEl.parentNode) actionBarEl.remove(); } catch (e) {}
@@ -2092,7 +2515,7 @@
       this._activeCommitPromise = (async () => {
         try {
           const pageModel = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
-          if (!pageModel || !pageModel.sourcePdfBytes) {
+          if (!pageModel || (!pageModel.sourcePdfBytes && !pageModel.serverDocId)) {
             throw new Error('Page model or source PDF bytes not found');
           }
 
@@ -2101,6 +2524,7 @@
           const isFullSpan = (charStart === 0 && charEnd >= originalFullText.length);
 
           // Collect immediately adjacent same-line right-hand sibling spans so inserting/shortening text
+          // smoothly reflows the whole sentence on that line without leaving extra gaps or colliding!
           const origSpanBbox = span.originalBbox || span.bbox;
           const rightSiblings = [];
           if (!hasMoved && origSpanBbox && this.pageSpansCache && this.pageSpansCache[pageIndex]) {
@@ -2115,7 +2539,12 @@
               .sort((a, b) => a.bbox[0] - b.bbox[0]);
             let prevRight = origSpanBbox[2];
             const maxWordGap = Math.max(20.0, origStyle.fontSize * 2.2);
+            const activeCont = editorInstance.activeContainer || null;
+            const maxRightBound = (activeCont && typeof activeCont.containerRightX === 'number')
+              ? (activeCont.containerRightX - 1.5)
+              : Infinity;
             for (const sib of candidates) {
+              if (sib.bbox[0] >= maxRightBound) break;
               const gap = sib.bbox[0] - prevRight;
               if (gap <= maxWordGap) {
                 rightSiblings.push({ span: sib, gap });
@@ -2134,7 +2563,7 @@
             (rightSiblings.length > 0 && widthChanged)
           );
 
-          // Helper to merge consecutive runs with identical font/size/style so PyMuPDF renders one seamless
+          // Helper to merge consecutive runs with identical font/size/style so PyMuPDF renders one seamless string (ZERO inter-run gaps!)
           const mergeIdenticalRuns = (rawRuns) => {
             const merged = [];
             for (const r of rawRuns) {
@@ -2171,6 +2600,7 @@
 
           if (needsSiblingReflow) {
             // Reconstruct the parent span (+ any contiguous same-line right siblings) as cleanly merged runs
+            // with ZERO extra boundary spaces and ZERO phantom letter-spacing inflation!
             let cleanNewSel = newSelectedText;
             let cleanSuffix = suffix;
             if (cleanNewSel.length === 0 && prefix.endsWith(' ') && cleanSuffix.startsWith(' ')) {
@@ -2226,7 +2656,7 @@
               });
             }
 
-            // Append contiguous same-line right-hand sibling spans cleanly with single-space separation when
+            // Append contiguous same-line right-hand sibling spans cleanly with single-space separation when needed
             let unionX0 = origSpanBbox[0], unionY0 = origSpanBbox[1], unionX1 = origSpanBbox[2], unionY1 = origSpanBbox[3];
             for (const item of rightSiblings) {
               const sib = item.span;
@@ -2284,7 +2714,9 @@
               isItalic: Boolean(editStyle.isItalic),
               underline: editStyle.underline,
               strikethrough: editStyle.strikethrough,
-              pullUpOnEmpty: true
+              pullUpOnEmpty: true,
+              autoGrowContainer: Boolean(editorInstance.autoGrowContainer !== false),
+              boxSymmetryMode: editorInstance.boxSymmetryMode || this._preferredBoxSymmetryMode || 'row'
             };
           } else {
             // Surgical exact word / sub-span replacement — surrounding words are 100% untouched!
@@ -2309,18 +2741,20 @@
               wordSpacing: 0
             }] : [];
 
+            const isMultiBlock = Boolean(span._isMultiLineBlock);
             updateEntry = {
               pageIndex: pageModel.originalPageIndex !== undefined ? pageModel.originalPageIndex : pageIndex,
               spanId: span.spanId || span.structuralPathId || '',
               blockId: span.blockId || '',
-              isBlock: false,
-              isSubSpan: true,
-              exactBbox: true,
+              isBlock: isMultiBlock,
+              isSubSpan: !isMultiBlock,
+              exactBbox: !isMultiBlock,
               hasMoved: Boolean(hasMoved),
               charStart,
               charEnd,
               originalFullText,
               parentSpanBbox: span.bbox ? [...span.bbox] : [...subBbox],
+              redactBboxes: isMultiBlock && Array.isArray(span._coveredBboxes) ? span._coveredBboxes : undefined,
               isOcrHidden: Boolean(span.isOcrHidden),
               originalText: originalSelectedText,
               newText: newSelectedText,
@@ -2339,36 +2773,73 @@
               isItalic: Boolean(editStyle.isItalic),
               underline: editStyle.underline,
               strikethrough: editStyle.strikethrough,
-              pullUpOnEmpty: true
+              pullUpOnEmpty: true,
+              autoGrowContainer: Boolean(editorInstance.autoGrowContainer !== false),
+              boxSymmetryMode: editorInstance.boxSymmetryMode || this._preferredBoxSymmetryMode || 'row'
             };
           }
 
-          // Snapshot pre-edit single-page bytes (for fast Option A Undo!) or full bytes
-          let prePdfBytes = pageModel.sourcePdfBytes.slice(0);
-          if (window.engine && window.engine.pages && window.engine.pages.length > 1
-              && typeof window.engine.extractSinglePageBytes === 'function') {
-            try {
-              const preSlice = await window.engine.extractSinglePageBytes(pageIndex);
-              if (preSlice) prePdfBytes = preSlice.slice(0);
-            } catch (_) {}
-          }
+          // Phase 2 Streaming Mode: zero binary snapshot in browser heap! Use lightweight server_doc_rev Undo entry.
+          const _smmCmt = window.StreamingMemoryManager;
+          const _useStreamingUndo = Boolean(_smmCmt && _smmCmt.isStreamingEnabled() && _smmCmt.activeServerDocId && pageModel && pageModel.pageUid && !(window.engine && window.engine.docSecurity && window.engine.docSecurity.currentPassword));
           let actionMemento = null;
-          if (typeof window.recordAction === 'function') {
-            actionMemento = {
-              type: 'inline_text_edit',
-              pageIndex,
-              targetPathId: span.structuralPathId || span.spanId || '',
-              span,
-              prevPdfBytes: prePdfBytes,
-              prevData: { text: originalSelectedText },
-              newData: { text: newSelectedText }
-            };
-            window.recordAction(actionMemento);
+          if (_useStreamingUndo) {
+            if (typeof window.recordAction === 'function') {
+              actionMemento = {
+                type: 'server_doc_rev',
+                docId: _smmCmt.activeServerDocId,
+                pageIndex,
+                pageUid: pageModel.pageUid,
+                targetPathId: span.structuralPathId || span.spanId || '',
+                prevData: { text: originalSelectedText },
+                newData: { text: newSelectedText },
+                label: 'Edit Text'
+              };
+              window.recordAction(actionMemento);
+            }
+          } else {
+            let prePdfBytes = pageModel.sourcePdfBytes ? pageModel.sourcePdfBytes.slice(0) : null;
+            if (window.engine && window.engine.pages && window.engine.pages.length > 1
+                && typeof window.engine.extractSinglePageBytes === 'function') {
+              try {
+                const preSlice = await window.engine.extractSinglePageBytes(pageIndex);
+                if (preSlice) prePdfBytes = preSlice.slice(0);
+              } catch (_) {}
+            }
+            if (!prePdfBytes && window.engine && typeof window.engine.getSynchronizedPdfBytes === 'function') {
+              try {
+                const syncBuf = await window.engine.getSynchronizedPdfBytes();
+                if (syncBuf) prePdfBytes = syncBuf.slice(0);
+              } catch (_) {}
+            }
+            if (typeof window.recordAction === 'function') {
+              actionMemento = {
+                type: 'inline_text_edit',
+                pageIndex,
+                targetPathId: span.structuralPathId || span.spanId || '',
+                span,
+                prevPdfBytes: prePdfBytes,
+                prevData: { text: originalSelectedText },
+                newData: { text: newSelectedText }
+              };
+              window.recordAction(actionMemento);
+            }
           }
 
           await this._sendTextEditToBackend(pageIndex, pageModel, updateEntry, maskEl, actionMemento, inputEl);
         } catch (err) {
           console.error('Failed to commit text edit:', err);
+          const errMsg = (err && err.message) ? err.message : String(err || 'Unknown Edit Text error');
+          try {
+            if (typeof window.logServerAction === 'function') {
+              window.logServerAction('TEXT_EDIT_FAILED', `Failed to apply Edit Text on Page ${pageIndex + 1}: ${errMsg}`, 'ERROR', 'inline_text_editor');
+            }
+          } catch (_) {}
+          try {
+            if (typeof window.dispatchSessionAction === 'function') {
+              window.dispatchSessionAction('TEXT_EDIT_FAILED', `Edit Text failed on Page ${pageIndex + 1}: ${errMsg}`, pageIndex);
+            }
+          } catch (_) {}
           if (inputEl && inputEl.parentNode) {
             try { inputEl.remove(); } catch (e) {}
           }
@@ -2376,9 +2847,10 @@
             try { maskEl.remove(); } catch (e) {}
           }
           if (typeof window.showToast === 'function') {
-            window.showToast('Failed to save text edit: ' + (err.message || err), 'error', 4000);
+            window.showToast('Failed to save text edit: ' + errMsg, 'error', 4500);
           }
         } finally {
+          this.activeEditor = null;
           this._isCommitting = false;
           this._activeCommitPromise = null;
           this._evictAllEditorElements();
@@ -2397,6 +2869,113 @@
       const apiUrl = (typeof window._getApiEndpoint === 'function')
         ? window._getApiEndpoint('/api/save-text-edit')
         : '/api/save-text-edit';
+
+      // Phase 2 Zero-Base64 Delta Fast Path + Disk-Backed Server Undo (0 MB browser Undo RAM!)
+      const smm = window.StreamingMemoryManager;
+      if (smm && smm.isStreamingEnabled() && smm.activeServerDocId && pageModel && pageModel.pageUid && !password) {
+        const deltaPayload = {
+          ...updateEntry,
+          docId: smm.activeServerDocId,
+          pageUid: pageModel.pageUid,
+          pageIndex,
+          password,
+          updates: [{ ...updateEntry, pageIndex }]
+        };
+        const deltaHeaders = { 'Content-Type': 'application/json' };
+        if (window._sessionToken) deltaHeaders['X-Session-Token'] = window._sessionToken;
+        let data = null;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const res = await fetch(apiUrl, {
+            method: 'POST',
+            headers: deltaHeaders,
+            body: JSON.stringify(deltaPayload)
+          });
+          if ((res.status === 429 || res.status === 503) && attempt === 0) {
+            await new Promise(r => setTimeout(r, 900));
+            continue;
+          }
+          data = await this._parseJsonResponseSafe(res, `saving streaming text edit on Page ${pageIndex + 1}`);
+          if (!res.ok || !data || !data.success) {
+            throw new Error((data && data.error) || `Server error (${res.status}) while saving text edit`);
+          }
+          break;
+        }
+
+        const affectedIndices = await smm.applyServerDeltaPages(window.engine, data);
+        if (typeof window.hasUnsavedChanges !== 'undefined') window.hasUnsavedChanges = true;
+
+        const affectedZeroIdx = new Set([pageIndex, ...affectedIndices]);
+        for (const zIdx of affectedZeroIdx) {
+          delete this.pageSpansCache[zIdx];
+          if (window.useEditorStore && typeof window.useEditorStore.clearPageBaselineAndMutations === 'function') {
+            window.useEditorStore.clearPageBaselineAndMutations(zIdx);
+          }
+        }
+        const reflowStats = (data && data.reflowStats) || {};
+        const overflowAdded = Number(reflowStats.overflowPagesAdded || 0);
+
+        if (actionMemento) {
+          actionMemento.type = 'server_doc_rev';
+          actionMemento.docId = data.docId;
+          actionMemento.rev = data.rev;
+          actionMemento.affectedPageUids = data.affectedPageUids || [pageModel.pageUid];
+          actionMemento.prevPdfBytes = null;
+          actionMemento.newPdfBytes = null;
+        }
+
+        if (overflowAdded > 0 && typeof window.renderAllPages === 'function') {
+          await window.renderAllPages(true);
+        } else if (typeof window.renderSinglePage === 'function') {
+          for (const zIdx of affectedZeroIdx) {
+            await window.renderSinglePage(zIdx);
+          }
+        } else if (typeof window.renderAllPages === 'function') {
+          await window.renderAllPages(true);
+        }
+        if (typeof window.renderThumbnails === 'function') window.renderThumbnails();
+
+        if (maskEl && maskEl.parentNode) {
+          try { maskEl.remove(); } catch (_) {}
+        }
+        if (inputEl && inputEl.parentNode) {
+          try { inputEl.remove(); } catch (_) {}
+        }
+        if (this.isActive && window.engine && window.engine.pages) {
+          const z = (typeof window.currentZoom === 'number' && window.currentZoom > 0) ? window.currentZoom : 1.0;
+          for (const zIdx of affectedZeroIdx) {
+            if (window.engine.pages[zIdx]) {
+              await this.renderPageOverlay(window.engine.pages[zIdx], zIdx, z);
+            }
+          }
+        }
+        const rs = data && data.reflowStats ? data.reflowStats : {};
+        let toastMsg = 'Text updated cleanly';
+        let auditDetail = `Edited text on Page ${pageIndex + 1}`;
+        if (rs.tableRowExpanded) {
+          toastMsg = `Table row expanded (+${Math.round(rs.tableRowDeltaY || 0)}pt) cleanly`;
+          auditDetail = `Edited table cell & expanded row (+${Math.round(rs.tableRowDeltaY || 0)}pt) on Page ${pageIndex + 1}`;
+        } else if (rs.boxExpanded) {
+          const nRes = Number(rs.boxesResized || 1);
+          toastMsg = nRes > 1
+            ? `Resized ${nRes} symmetric boxes (+${Math.round(rs.boxDeltaY || 0)}pt)`
+            : `Box expanded (+${Math.round(rs.boxDeltaY || 0)}pt) cleanly`;
+          auditDetail = nRes > 1
+            ? `Edited text & resized ${nRes} symmetric boxes (+${Math.round(rs.boxDeltaY || 0)}pt) on Page ${pageIndex + 1}`
+            : `Edited text & expanded box (+${Math.round(rs.boxDeltaY || 0)}pt) on Page ${pageIndex + 1}`;
+        }
+        try {
+          if (typeof window.logServerAction === 'function') {
+            window.logServerAction('TEXT_EDIT_APPLY', auditDetail, 'SUCCESS', 'inline_text_editor');
+          }
+          if (typeof window.dispatchSessionAction === 'function') {
+            window.dispatchSessionAction('TEXT_EDIT_APPLY', auditDetail, pageIndex);
+          }
+        } catch (_) {}
+        if (typeof window.showToast === 'function') {
+          window.showToast(toastMsg, 'success', 2200);
+        }
+        return data;
+      }
 
       const postEditRequest = async (pdfBuf, reqEntry, isSinglePage) => {
         const b64Pdf = this.arrayBufferToBase64(pdfBuf);
@@ -2427,7 +3006,8 @@
         return respData;
       };
 
-      // Option A — Stateless Single-Page Transfer: send ONLY the single edited page (~0.35MB instead of
+      // Option A — Stateless Single-Page Transfer: send ONLY the single edited page (~0.35MB instead of 11.9MB!)
+      // If an edit genuinely overflows onto Page N+1, server returns needsMultiPageReflow:true and we retry once with full doc.
       let usedSinglePage = false;
       let data = null;
       const canSinglePage = !password && window.engine && window.engine.pages && window.engine.pages.length > 1
@@ -2538,8 +3118,21 @@
       if (maskEl && maskEl.parentNode) {
         try { maskEl.remove(); } catch (e) {}
       }
+      try {
+        const fbDetail = reflowStats.tableRowExpanded
+          ? `Edited table cell & expanded row (+${Math.round(reflowStats.tableRowDeltaY || 0)}pt) on Page ${pageIndex + 1}`
+          : (reflowStats.boxExpanded
+            ? `Edited text & resized ${Number(reflowStats.boxesResized || 1)} box(es) (+${Math.round(reflowStats.boxDeltaY || 0)}pt) on Page ${pageIndex + 1}`
+            : `Edited text on Page ${pageIndex + 1}`);
+        if (typeof window.logServerAction === 'function') {
+          window.logServerAction('TEXT_EDIT_APPLY', fbDetail, 'SUCCESS', 'inline_text_editor');
+        }
+        if (typeof window.dispatchSessionAction === 'function') {
+          window.dispatchSessionAction('TEXT_EDIT_APPLY', fbDetail, pageIndex);
+        }
+      } catch (_) {}
 
-      // Refresh Edit Text overlay spans cleanly in background for all affected pages if still in Edit
+      // Refresh Edit Text overlay spans cleanly in background for all affected pages if still in Edit Text mode
       if (this.isActive) {
         for (const idx of affectedZeroIdx) {
           const pm = window.engine && window.engine.pages ? window.engine.pages[idx] : null;
@@ -2554,7 +3147,9 @@
       }
     }
 
-    // Synchronously rescales line boxes, runs, span boxes, and any active editor on zoom changes
+    /**
+     * Synchronously rescales line boxes, runs, span boxes, and any active editor on zoom changes
+     */
     updatePageZoom(pageModel, pageIndex, zoom) {
       this.currentZoom = zoom;
       const pageWrapper = pageModel.pageElement || document.getElementById(`wrapper_${pageModel.id}`);
@@ -2730,7 +3325,10 @@
             const safeFam = `pdf-font-${cleanBase.replace(/[^a-z0-9_-]/g, '')}`;
             if (!this.loadedFontFaces.has(safeFam)) {
               try {
-                const face = new FontFace(safeFam, `url("${info.fontUrl}")`);
+                const resolvedFontUrl = (typeof window._getApiEndpoint === 'function')
+                  ? window._getApiEndpoint(info.fontUrl)
+                  : info.fontUrl;
+                const face = new FontFace(safeFam, `url("${resolvedFontUrl}")`);
                 await face.load();
                 document.fonts.add(face);
                 this.loadedFontFaces.add(safeFam);
@@ -2773,14 +3371,21 @@
     clearPageCache(pageIndex) {
       if (pageIndex !== undefined && pageIndex !== null) {
         delete this.pageSpansCache[pageIndex];
+        if (window.useEditorStore && typeof window.useEditorStore.clearPageBaselineAndMutations === 'function') {
+          window.useEditorStore.clearPageBaselineAndMutations(pageIndex);
+        }
       } else {
         this.pageSpansCache = {};
+        if (window.useEditorStore && typeof window.useEditorStore.clearAllBaselinesAndMutations === 'function') {
+          window.useEditorStore.clearAllBaselinesAndMutations();
+        }
       }
     }
 
-    
+    // =========================================================================
     // Word-Style Flow, Alignment & Keep-With-Next Controls (Items 5–8)
-    
+    // Implements Delete_line_backspace_introduction_v1.txt Option 1 + Trap 4 Sync
+    // =========================================================================
 
     hasActiveOrTargetedLine() {
       if (this.activeEditor && !this.activeEditor.fabricTextObj) return true;
@@ -2821,7 +3426,7 @@
       const lineBbox = opts.lineBbox || ctx.lineBbox || null;
       const targetSpan = opts.span || ctx.span || null;
       const pageModel = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
-      if (!pageModel || !pageModel.sourcePdfBytes) {
+      if (!pageModel || (!pageModel.sourcePdfBytes && !pageModel.serverDocId)) {
         if (typeof window.showToast === 'function') {
           window.showToast('Open a PDF document first to adjust line layout.', 'warning', 2200);
         }
@@ -2836,6 +3441,7 @@
       }
 
       // Preserve active editor context so the Edit Text popup stays open after reflow/alignment actions
+      // until the user explicitly clicks outside, presses Esc, or deselects Edit Text!
       let prevEditorSnap = null;
       if (this.activeEditor && !this.activeEditor.fabricTextObj) {
         const ed = this.activeEditor;
@@ -2872,6 +3478,86 @@
           lineBbox,
           ...opts.extraPayload
         };
+
+        // Phase 2 Zero-Base64 Delta Fast Path + Disk-Backed Undo for Reflow Actions!
+        const smm = window.StreamingMemoryManager;
+        if (smm && smm.isStreamingEnabled() && smm.activeServerDocId && pageModel && pageModel.pageUid && !password) {
+          const deltaPayload = {
+            ...basePayload,
+            docId: smm.activeServerDocId,
+            pageUid: pageModel.pageUid,
+            pageIndex,
+            password
+          };
+          const reflowHeaders = { 'Content-Type': 'application/json' };
+          if (window._sessionToken) reflowHeaders['X-Session-Token'] = window._sessionToken;
+          const res = await fetch(apiUrl, {
+            method: 'POST',
+            headers: reflowHeaders,
+            body: JSON.stringify(deltaPayload)
+          });
+          const data = await this._parseJsonResponseSafe(res, `executing streaming ${action} on Page ${pageIndex + 1}`);
+          if (!res.ok || !data || !data.success) {
+            throw new Error((data && data.error) || `Server error (${res.status}) during ${action}`);
+          }
+          const affectedIndices = await smm.applyServerDeltaPages(window.engine, data);
+          if (typeof window.hasUnsavedChanges !== 'undefined') window.hasUnsavedChanges = true;
+
+          const reflowStats = data.reflowStats || {};
+          const overflowAdded = Number(reflowStats.overflowPagesAdded || 0);
+          const affectedZeroIdx = new Set([pageIndex, ...affectedIndices]);
+
+          if (action === 'align_horizontal' && Array.isArray(data.updatedBbox) && data.updatedBbox.length === 4) {
+            this.lastFocusedLine = {
+              pageIndex,
+              span: targetSpan ? { ...targetSpan, bbox: [...data.updatedBbox] } : null,
+              lineBbox: [...data.updatedBbox]
+            };
+          } else if (action === 'push_down' && lineBbox) {
+            const dy = Number((opts.extraPayload && opts.extraPayload.deltaY) || 16);
+            this.lastFocusedLine = {
+              pageIndex,
+              span: targetSpan,
+              lineBbox: [lineBbox[0], lineBbox[1] + dy, lineBbox[2], lineBbox[3] + dy]
+            };
+          } else if (action === 'delete_line') {
+            this.lastFocusedLine = null;
+            this.hoveredLine = null;
+          }
+
+          if (typeof window.recordAction === 'function') {
+            window.recordAction({
+              type: 'server_doc_rev',
+              docId: data.docId,
+              rev: data.rev,
+              pageIndex,
+              affectedPageUids: data.affectedPageUids || [pageModel.pageUid],
+              label: `Reflow (${action})`
+            });
+          }
+
+          for (const zIdx of affectedZeroIdx) {
+            delete this.pageSpansCache[zIdx];
+          }
+          if (overflowAdded > 0 && typeof window.renderAllPages === 'function') {
+            await window.renderAllPages(true);
+          } else if (typeof window.renderSinglePage === 'function') {
+            for (const zIdx of affectedZeroIdx) {
+              await window.renderSinglePage(zIdx);
+            }
+          } else if (typeof window.renderAllPages === 'function') {
+            await window.renderAllPages(true);
+          }
+          if (typeof window.renderThumbnails === 'function') window.renderThumbnails();
+
+          if (prevEditorSnap && action !== 'delete_line') {
+            await this._reopenEditorAfterReflow(prevEditorSnap, action, data, reflowStats, opts, affectedZeroIdx);
+          }
+          if (typeof window.showToast === 'function' && typeof opts.successToast === 'function') {
+            window.showToast(opts.successToast(data, reflowStats), 'success', 2200);
+          }
+          return true;
+        }
 
         const postReflow = async (pdfBuf, reqPageIdx, isSinglePage) => {
           const payload = {
@@ -2920,7 +3606,7 @@
             fullBuf = await window.engine.getSynchronizedPdfBytes();
           }
           if (!fullBuf) fullBuf = pageModel.sourcePdfBytes;
-          prePdfBytes = fullBuf.slice(0);
+          prePdfBytes = fullBuf ? fullBuf.slice(0) : null;
           data = await postReflow(fullBuf, pageIndex, false);
           usedSinglePage = false;
         }
@@ -3039,6 +3725,7 @@
             }
           }
           // Re-anchor the inline editor popup cleanly at the shifted/new coordinates so it stays open
+          // until the user explicitly clicks outside, presses Esc, or deselects Edit Text!
           if (prevEditorSnap) {
             this._suppressNextMouseUpUntil = Date.now() + 260;
             await this._reopenEditorAfterReflow(prevEditorSnap, action, data, reflowStats, opts, affectedZeroIdx);
@@ -3060,7 +3747,10 @@
       }
     }
 
-    // Quietly removes active inline editor DOM overlays during a reflow repaint without
+    /**
+     * Quietly removes active inline editor DOM overlays during a reflow repaint without
+     * logging a cancellation or exiting Edit Text mode.
+     */
     _clearEditorDomOnly() {
       const ed = this.activeEditor;
       this.activeEditor = null;
@@ -3073,7 +3763,10 @@
       this._evictAllEditorElements();
     }
 
-    // Locates the moved word/line on the repainted page(s) and re-opens the inline Edit Text popup
+    /**
+     * Locates the moved word/line on the repainted page(s) and re-opens the inline Edit Text popup
+     * in-place so repeated arrow/push/pull/align clicks work smoothly without losing the popup!
+     */
     async _reopenEditorAfterReflow(snap, action, data, reflowStats, opts, affectedZeroIdx) {
       if (!snap || !this.isActive) return false;
       try {
@@ -3222,6 +3915,29 @@
           return kept > 0
             ? `Inserted space (+${deltaY}pt) & kept ${kept} heading(s) attached to section`
             : `Inserted vertical space (+${deltaY}pt) & shifted content down`;
+        }
+      });
+    }
+
+    async joinWithPreviousLine() {
+      const ctx = this.getTargetLineContext();
+      if (!ctx || !ctx.lineBbox) {
+        if (typeof window.showToast === 'function') {
+          window.showToast('In Edit Text mode, click the line you want to pull back onto the previous line.', 'info', 2600);
+        }
+        return null;
+      }
+      return this.executeReflowShift('join_prev_line', {
+        pageIndex: ctx.pageIndex,
+        lineBbox: ctx.lineBbox,
+        span: ctx.span,
+        extraPayload: {},
+        description: `Joined broken paragraph line onto previous line on Page ${ctx.pageIndex + 1}`,
+        successToast: (_d, st) => {
+          const saved = Number(st.linesSaved || 0);
+          return saved > 0
+            ? `Joined line onto previous line & reflowed paragraph (${saved} line${saved > 1 ? 's' : ''} closed)`
+            : 'Re-wrapped line cleanly with previous line (zero overlap)';
         }
       });
     }

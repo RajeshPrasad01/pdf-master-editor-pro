@@ -1,5 +1,5 @@
-# Multi-worker systemd template for PDF Master Editor Pro (ports 8001-8004)
-# Copy to /etc/systemd/system/pdfeditor@.service and replace /opt/pdfeditor if installed elsewhere
+# PDF Master Editor Pro (v0.2) — Multi-Worker Systemd Template Unit (Ports 8001..8004)
+# Install at: /etc/systemd/system/pdfeditor@.service (requires sudo)
 
 [Unit]
 Description=PDF Master Editor Pro Worker (Port %i)
@@ -9,21 +9,34 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=pdfeditor
-Group=pdfeditor
+Group=www-data
+UMask=0027
 WorkingDirectory=/opt/pdfeditor
 
-# Shared HMAC secret across workers so load-balanced sessions stay valid
 EnvironmentFile=-/etc/pdfeditor/session.env
 
 Environment="PYTHONUNBUFFERED=1"
 Environment="PDFEDITOR_HOST=127.0.0.1"
 Environment="PDFEDITOR_PORT=%i"
 Environment="PDFEDITOR_TRUSTED_PROXIES=127.0.0.1"
-Environment="PDFEDITOR_LOGS_DIR=/opt/pdfeditor/logs"
+Environment="PDFEDITOR_STREAMING_MODE=1"
+Environment="PDFEDITOR_SESSIONS_DIR=/var/lib/pdfeditor/sessions"
+Environment="PDFEDITOR_AUDIT_DIR=/var/lib/pdfeditor/sessions/_audit_events"
+Environment="PDFEDITOR_ACCEL_PREFIX=/internal_pdf_store"
+Environment="PDFEDITOR_LINEARIZE_THRESHOLD_BYTES=2097152"
+Environment="PDFEDITOR_AUTO_SANITIZE=1"
+Environment="PDFEDITOR_JOB_SANDBOX=1"
+Environment="PDFEDITOR_JOB_MEM_LIMIT_MB=1200"
+Environment="PDFEDITOR_JOB_TIMEOUT_SEC=240"
+Environment="PDFEDITOR_LOGS_DIR=/var/log/pdfeditor"
 Environment="PDFEDITOR_TEMP_DIR=/opt/pdfeditor/temp_compression"
 Environment="PDFEDITOR_FONTS_CACHE_DIR=/opt/pdfeditor/fonts_cache"
 Environment="PDFEDITOR_MAX_HEAVY_JOBS=2"
 Environment="PDFEDITOR_HEAVY_WAIT_SEC=45"
+Environment="PDFEDITOR_MAX_DOC_BYTES=2147483648"
+Environment="PDFEDITOR_SESSION_MAX_BYTES=4294967296"
+Environment="PDFEDITOR_GLOBAL_STORE_MAX_BYTES=21474836480"
+Environment="PDFEDITOR_SESSION_IDLE_TTL_SEC=7200"
 
 ExecStart=/opt/pdfeditor/venv/bin/python /opt/pdfeditor/server.py --no-browser
 Restart=always
@@ -37,9 +50,9 @@ LimitNOFILE=8192
 
 NoNewPrivileges=true
 PrivateTmp=true
-ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=/opt/pdfeditor/logs /opt/pdfeditor/temp_compression /opt/pdfeditor/fonts_cache
+ReadWritePaths=/var/lib/pdfeditor/sessions /var/log/pdfeditor /opt/pdfeditor/temp_compression /opt/pdfeditor/fonts_cache
+InaccessiblePaths=-/root
 
 [Install]
 WantedBy=multi-user.target

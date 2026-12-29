@@ -1,100 +1,139 @@
-# PDF Master Editor Pro (`v0.1`) — Complete User Guide
+# PDF Master Editor Pro (v0.2) — User Guide
 
-Welcome! This guide explains the workspace layout, tools, shortcuts, and common workflows in simple English.
-
----
-
-## 1. Getting Started (Landing Screen)
-
-When you open the editor, you first see the **Workspace Sign-In** screen (designed to fit on one screen without scrolling on laptops and desktops):
-1. **Full Name (Required):** Shown in your round top-right Initials badge, comment cards, PDF Author metadata, and the Audit Ledger.
-2. **Email Address (Optional):** Validated if entered; leave blank if you prefer.
-3. **"Do not use this address in PDF document":** Keep checked if you do **not** want your email embedded in saved PDF metadata.
-4. Review the **GNU AGPL-3.0 & Third-Party Licensing Terms** notice below the buttons, then click **Continue** to enter the workspace (or **Clear** to reset).
+Welcome to **PDF Master Editor Pro v0.2**. This guide covers everyday editing, large-file streaming (up to 2 GB), Appearance & Workspace Layouts, Bookmarks vs. Table of Contents, Office conversions, PII auto-redaction, interactive forms, PAdES digital signing, offline OCR, live Print Preview, and ISO Document Properties.
 
 ---
 
-## 2. Workspace Layout (`v0.1`)
+## 1. Opening, Streaming & Navigating Documents
 
-### Left Vertical Tool Rail & Collapsible Drawer
-- **Organize:** Vertical page thumbnails, drag-to-reorder, rotate, delete, `+ Page` (insert blank page), and `+ PDF` (merge another PDF).
-- **Bookmarks:** View, add, edit, and write Table of Contents bookmarks into the PDF.
-- **Sign:** Draw/type/upload signatures, reuse **Stored Signatures**, and insert Business Stamps or Circular Seals.
-- **Convert:** Offline **OCR (Make Searchable)**, **Extract Text (.txt)**, **Export to Word (.docx)**, **Export Tables to Excel (.xlsx)**, **Export Pages to PNG/JPG**, **Images to PDF**, and **Batch Multi-PDF Studio**.
-- **Protect:** **Compress PDF** (Manual or Strict Target Size), **Password & Permissions (AES-256)**, **Flatten & Sanitize Metadata**, and **Audit Ledger**.
-- **Enhance Quality:** 4-stage visual cleanup wizard (Error Audit, Font Smoothing, Image Enhancement, Document Uniformity) with scope selection (`Current Page`, `All Pages`, or `Selected Pages`).
-- **◀ Hide:** Collapses the left rail cleanly into a fixed **▶ Tools** tab on the left edge.
-
-### Top Bar (Row 1 — Navigation & Session)
-- **File:** Open PDF (`Ctrl+O`), Save (`Ctrl+S`), Save As Copy (`_copy_N`), Document Properties, Images to PDF, Batch Studio, Reject Changes, Close Document.
-- **Edit:** Select (Copy/Move), Edit Text, Find & Replace (`Ctrl+F`), Text Highlight (locked `/QuadPoints`), Area Highlight (locked at `0°`), Add Comment, Underline, Strike, Business Stamps, Circular Seal, Arrow Callout, Compare Two PDFs, Export Comments, Permanent Redact, and Cut/Copy/Paste/Delete.
-- **Insert:** Text Box, Interactive Table, Image/Logo, Hyperlink / Page Jump (`Ctrl+Click` to test live), Fill & Sign, Interactive AcroForms, Headers/Footers/Bates Numbers, Freehand Draw, Rectangle, **Shapes Library (18 Shapes)**, Watermark, and Page Borders.
-- **Pages:** Arrange Pages Matrix, Insert Blank Page, Merge PDF, Split/Extract Pages, Crop & Auto-Trim, Auto-Deskew Scans, Bookmarks, and Page Background Color (single, all, or selected pages).
-- **Center Controls:** Security Status badge (`Unprotected` / `Protected`), Zoom (`−`, `%`, `+`), **View** (`Single Page`, `Two-Page Book Spread`, `Eye-Comfort Dark Reading`), and **Find**.
-- **Right Controls:** **Save**, round **User Initials Dropdown** (Account details, Email metadata toggle, **Light / Dark Mode**, **Top Menu Arrangement: Auto / 2 / 3 / 4 Rows**), and **▲ Hide Top Bar** (`Ctrl+Shift+H` / fixed **▼ Show Top Menu** restore tab).
-
-### Formatting Bar (Row 2 — Quick Tools)
-- **History & Clipboard:** Undo (`Ctrl+Z`), Redo (`Ctrl+Y`), Cut, Copy, Paste, Delete.
-- **Typography:** Font Family (includes detected **Document Fonts** + Standard + **Hindi/Devanagari** + Monospace), Font Size (`pt`), Increase/Decrease by 1pt, **B**, *I*, **U**, **S**, **Format Painter**, **H (Highlight)**, and **Redact**.
-- **Layout & Insert:** Left/Center/Right Align, Left/Right Indent, **Bullets Library**, and **5-Tab Emoji Picker** (**Smileys & Faces**, **Gestures**, **Status**, **Office**, **Arrows**).
-- **Word-Style Flow & Styling:** Push Down (`Shift+Enter`), Pull Up, Delete Selected Line, Fix Floating Headings, **Color Square Popover** (swatches + rainbow spectrum + hex + custom picker), and Stroke Width (`px`/`pt`).
-
-### Mobile & Phone Workspace (`<= 767px`)
-- Compact zero-overflow 2-row phone header (`☰`, `pdfEditor`, `File/Edit/Insert/Pages`, `Save`, `RP`, `Zoom`, `View`, `Find`).
-- Tapping **`☰`** opens the full-height **Tools & Panels** slide-over drawer with quick tabs for **Organize**, **Bookmarks**, **Sign**, **Convert**, **Protect**, and **✨ Enhance**.
-- Fixed bottom thumb bar (**Organize**, **Edit**, **Tools**, **Insert**, **✨ Enhance**, **Undo**, **Save**) keeps daily actions within reach.
+1. Launch the server (`python server.py` locally, `./run_editor.sh` on Ubuntu, or visit your Docker/Nginx URL).
+2. Enter your display name (and optional email) on the Landing Screen.
+   - Toggle **Exclude E-mail from PDF metadata** if you do not want your email embedded in saved PDF Info/XMP properties.
+   - Review the **GNU AGPL-3.0 & Third-Party Licensing Terms** notice below the buttons, then click **Continue** (or select a PDF immediately).
+3. **Open a PDF:** Click **Choose PDF File** / **File -> Open** (or drag and drop a PDF into the workspace).
+   - **Small PDFs (< 1 MB):** Open immediately in browser memory.
+   - **Large PDFs (1 MB – 2 GB):** Upload in `5 MB` raw binary chunks to your isolated streaming session (`streaming_sessions/`), linearize automatically via `qpdf`, and stream pages on demand via HTTP `206 Partial Content` byte-range requests while keeping browser RAM lean.
+   - **Active Safety Scan:** Incoming PDFs are inspected by `pdf_sanitizer.py` to strip potentially dangerous `/JavaScript`, `/OpenAction`, `/Launch`, or `/RichMedia` triggers before editing.
+4. **Bottom Status Bar & Quick Navigation Pad:**
+   - The bottom status bar displays current/total pages, page word count, active selection word count, pinned object/selection coordinates and dimensions, Single-Page / Two-Page reading toggle, and a smooth zoom slider.
+   - Toggle the compact right-edge **Quick Navigation Pad** (via the right dock or **View -> Quick Navigation**) for instant `Home`, `End`, `Previous`, `Next`, `Up/Down`, and `GoTo Page` jumps.
+5. **Saving:**
+   - **Save (`Ctrl+S`):** Downloads the updated PDF with ISO 32000-1 Info + ISO 16684-1 XMP revision history.
+   - **Save As Copy (`Ctrl+Shift+S`):** Exports an independent copy under a custom filename.
 
 ---
 
-## 3. Key Step-by-Step Workflows
+## 2. Appearance Studio, Themes & Workspace Layouts
 
-### A. Inspecting Font Properties (Floating Inspector Card)
-1. In default reading mode (no tool active), drag to select any text on the PDF.
-2. A compact floating **Inspector** card pops up at the **bottom-right** showing Font, Size, Style, and Font Library status (hover to pause auto-hide, or press `Esc` / `×`).
+Open the round **Account Initials** menu in the top-right corner and click **Appearance** to launch the live **Appearance & Workspace Layout** dialog:
 
-### B. Editing Existing PDF Text (Word-Style)
-1. Open **Edit → Edit Text** and click any word or drag across a phrase.
-2. Type edits and format using Row 2 controls.
-3. Press `Enter` for a line break, `Shift+Enter` / **↓ Push** to add vertical space, **↑ Pull** to close gaps, **⌫ Line** to delete a line, or `←`/`→` to align horizontally. The action bar stays open for repeated nudges until you click outside or press `Esc`.
-4. Press `Ctrl+Enter` or click **✓ Apply** to commit.
-
-### C. Drawing Shapes (Draw.io / MS Word–Style Shapes Library)
-1. Click **Insert → Shapes Library...** (18 shapes across **Basic Shapes**, **Lines & Arrows**, and **Flowchart, Callouts & Symbols**).
-2. Optional: filter with the search box and pick **Outline** or **Filled**.
-3. Click any shape tile — the modal closes and enters crosshair draw mode with a top banner.
-4. **Drag on any page** to draw the shape at your chosen size (hold `Shift` for equal 1:1 ratio, or single-click to drop a neat default size; press `Esc` to cancel).
-5. Use corner handles to resize, top handle to tilt, or the floating Object toolbar to Flip, Rotate, toggle Fill/Hollow, or layer Front/Back.
-
-### D. Inserting Smileys & Emojis
-1. Click the **Emoji** button on Row 2.
-2. Pick from **Smileys & Faces** (open by default), **Gestures**, **Status**, **Office**, or **Arrows**.
-3. Click any emoji — if editing a Text Box it inserts inline; otherwise it inserts a crisp resizable emoji object onto the active page.
-
-### E. Compressing Large PDFs
-1. Open **Protect → Compress PDF** from the left rail.
-2. Wait briefly for the fast component probe (`< 8s` even on 150+ page PDFs).
-3. Choose either **Manual Optimization** (Quality, DPI scale, Color/Grayscale/B&W) **or** **Target Maximum File Size** (auto-tunes quality and DPI to stay strictly below your target limit).
-4. Review the before/after size and Page 1 preview, then click **Apply / Save**.
-
-### F. Exporting to Word (`.docx`) & Excel (`.xlsx`)
-1. Open **Convert → Export to Word (.docx)** or **Export Tables to Excel (.xlsx)** from the left rail.
-2. All live text edits, tables, highlights, comments, and overlays are automatically baked before export.
+- **10 Live Color Themes (Instant Preview):**
+  - **Light Palettes:** *Crisp Daylight*, *Dragon Silver*, *Neutral Studio*, *Warm Paper*, *Nordic Sage*.
+  - **Dark Palettes:** *Obsidian Dragon*, *Carbon Studio*, *Ninja Cyber*, *Slate Studio*, *Phantom Violet*.
+- **4 Adaptive Workspace Layouts:**
+  - **Auto (Smart Fit):** Automatically adapts across phones (Touch Compact), laptops (Classic Ribbon), and wide 4K/5K displays (3-Pane Studio).
+  - **Classic Ribbon:** Centered compact top ribbon that never over-stretches on wide monitors.
+  - **Studio Workspace:** Auto-docks Pages (left), Document Canvas (center), and Comments (right) side-by-side on wide displays.
+  - **Focus Mode:** Edge-to-edge document canvas with a compact floating pill toolbar.
+- **Resizable Left Sidebar:** Drag the divider edge of any left-rail panel (`Organize`, `Bookmarks / TOC`, `Convert`, `Protect`, etc.) up to 2× width or retract it cleanly via **Hide**.
+- **Landing Visual Toggle:** Toggle **Show Dragon** / **Hide Dragon** on the workspace landing screen inside Account Details.
 
 ---
 
-## 4. Keyboard Shortcuts
+## 3. Insert Text, Edit Text & Smart Paragraph Reflow
+
+### Insert New Text
+1. Click **Insert -> Text** (or the top-bar **Insert Text** button).
+2. Click anywhere on the page, type your content, and style it live with font family, size, Bold (`B`), Italic (`I`), Underline (`U`), Strikethrough (`S`), color, and alignment.
+
+### Edit Existing PDF Text Directly (With Box Auto-Outgrow)
+1. Click **Edit Text** on the top toolbar and click any existing word, line, or multi-line paragraph.
+2. Edit inline — the inline action bar provides **Apply**, **Cancel**, **Push** (open space below), **Pull** (close gap), **Line** (delete line), **Backspace Shift** (pull content smoothly onto the previous line), and alignment arrows.
+3. **Box Auto-Outgrow:** When editing text inside a styled box or callout card, **Box Auto-Outgrow** automatically expands the surrounding card cleanly without white border seams or page-edge clipping.
+4. **Automatic Font Matching:** Internal PDF font references (such as `F1`/`F2`) resolve to actual typeface names matched against embedded or local metric-compatible open-source fonts (`Carlito`, `Lato`, `Liberation`).
+
+### Smart Select, Copy & Move
+1. Click **Select (Copy/Move)** and drag across text, an embedded graphic, or a styled card.
+2. Toggle **Text + Region**, **Box + Text**, or **Text Only** on the floating selection bar and drag to relocate or copy cleanly; `Ctrl+Z` restores exact pre-move coordinates at any zoom level.
+3. **Smart Paragraph Merge:** Drop selected text onto the end of another paragraph to merge seamlessly with natural spacing and font matching. When overflow creates a continuation page, page headers and footers are automatically cloned with incremented page numbers.
+
+---
+
+## 4. Bookmarks & Table of Contents (`Bookmarks / TOC`)
+
+The left-rail **Bookmarks / TOC** panel separates outline bookmarks from document tables of contents:
+
+- **Bookmarks:** Expand the **Bookmarks** section to add, rename, nest, expand/collapse, drag-reorder, or delete user-driven outline entries.
+- **Table of Contents (ToC):** Expand the **Table of Contents** section to run **Auto** (Smart ToC detection that cleanly ignores table cells when *Ignore Table Cells* is checked), collapse/expand heading tiers, drag-reorder chapters, save the ToC outline, or **Insert Printable Clickable ToC Page** at a chosen page position (e.g., Page 2) with working internal page links.
+
+---
+
+## 5. Shapes, Tables, Markups, Comments & Page Tools
+
+- **Shapes Library (18 Vector Shapes):** Categorized gallery (*Basic Shapes*, *Lines & Arrows*, *Flowchart, Callouts & Symbols*) with instant search, Outline/Filled toggle, and drag-to-draw placement (`Shift` locks 1:1 ratio, `Esc` cancels).
+- **Interactive Tables:** Click **Insert -> Table** or edit existing tables inline with multi-page splitting and reflow.
+- **0.00pt Text Markups & Format Painter:** Apply **H (Highlight)** (rendered cleanly behind text so words stay selectable for editing/commenting), **Underline**, **Strikethrough**, **Area Highlight**, or copy font + Bold/Italic/Underline/Strikethrough/Color formatting via **Format Painter**.
+- **Threaded Right-Hand Comments Panel:** Browse comments organized by page with author, timestamp, wrapped text, nested multi-user reply chains (author edit-lock preserves earlier reviewers' comments while allowing replies), click-to-jump navigation, and **Export Comments Review Summary**.
+- **Page Tools (`Organize` & `Pages`):** Visual drag-and-drop **Page Arrangement Matrix**, **Detect & Delete Blank Pages** (including styled dark blank pages), **Page Background Color** (with curated swatches + custom picker working even on dark vector covers), **Crop Pages & Auto Trim**, **Embedded Image Crop & Replace**, and overwrite-safe **Headers, Footers & Bates Numbers** (with Document Colors + Custom Color).
+
+---
+
+## 6. Interactive Forms Studio (`Forms`)
+
+1. Open **Forms** from the left rail to **Create New Form**, **Insert Form into Document**, **Modify Existing Form Fields**, or **Auto-Detect Fillable Form Fields**.
+2. Click **Auto-Scan / Rescan Fields** directly inside Modify Existing Forms to detect flat visual fields on any page in one click.
+3. Add text inputs, multi-line fields, dropdowns, checkboxes, radio groups, dates, signatures, and native aspect-ratio resizable images.
+4. Open **Settings & Theme** to choose preset palettes or pick a **custom brand color**, upload an auto-trimmed **company logo** (page 1 or all pages, non-overlapping title layout), and pair seamlessly with watermarks.
+
+---
+
+## 7. Digital Certificate Signing — PAdES (`Cert Sign`)
+
+1. Open **Cert Sign** from the left rail.
+2. **Sign with Digital Certificate:** Upload a `.p12` / `.pfx` bundle (or PEM certificate + private key), enter the passphrase, select `SHA-256` / `SHA-384` / `SHA-512`, optionally attach a handwritten signature graphic and place the visible stamp box on a page, select a certification level (`P1`–`P3`), and optionally add a trusted RFC 3161 TSA timestamp URL.
+3. **Generate Test Certificate (`.p12`):** Generates a verified PKCS#12 bundle in RAM (with `AuthorityKeyIdentifier` and automatic round-trip verification) for testing or internal departmental workflows.
+4. **Verify Signatures:** Click **Verify** in the drawer header to inspect cryptographic integrity, signer identity, certificate chain, and timestamp status — also surfaced inside **File -> Document Properties -> Compliance & Legal**.
+5. **Security Guarantee:** Private keys and passphrases stay exclusively in volatile RAM, never touch disk or logs, and are zero-wiped immediately after signing.
+
+---
+
+## 8. Offline OCR, Conversions & Security (`Convert`, `Protect`, `Enhance Quality`)
+
+- **OCR — Make Searchable:** Run offline Tesseract OCR (with Auto-Deskew and Smart Multi-Column Reading Order) on `All`, current, or custom page ranges. Review extracted text, **Copy Text**, **Accept & Apply Changes** (immediately editable), **Reject & Retry**, or **Close**.
+- **Export Formats:**
+  - **Export PDF (`.pdf`)**, **Export to Word (`.docx`)**, **Export to PowerPoint (`.pptx`)**, **Export Pages to PNG / JPG**, **Extract Text (`.txt`)** — all with All / Current / Custom page range selection.
+  - **Export Tables to Excel (`.xlsx`):** Detects regular, borderless, and side-by-side tables and exports *only* detected tables with original header colors and typography plus a per-page export summary.
+  - **Convert to PDF/A-2b (Archival):** Converts documents to archival ISO PDF/A-2b locally.
+- **Office / HTML / MD to PDF:** Drag and drop `.docx`, `.xlsx`, `.pptx`, `.html`, or `.md` files into the theme-aware dropzone for an instant first-page preview, then open standalone or insert at a chosen single page of your open PDF.
+- **Permanent Redaction & Local PII Auto-Redaction (`Protect`):** Permanently strip underlying PDF text streams manually or run **Search & Auto-Redact (PII)** locally (detects emails, Luhn-verified cards, Verhoeff-verified national IDs, phones, and SSNs with selective preview before permanent purge).
+- **Compare Two PDFs (`Edit -> Compare Two PDFs`):** Reports text changes, formatting updates, paragraph merges, and object edits with a structured executive export report.
+- **Smart Compression & Enhance Quality:** Ratio-guided compression and 4-stage scan cleanup (deskew, contrast/denoise, binarization preview, apply).
+
+---
+
+## 9. Live Print Studio, Document Properties & Audit Ledger
+
+- **Print Studio (`File -> Print` or `Ctrl+P`):** Detects local printers, displays exact page counts, and expands **More Settings** into a side-by-side **Live Print Preview** updating dynamically as you change Paper Size, Pages per Sheet, Margins, Scale, Background Graphics, Selection Only, or Custom Headers & Footers. Press `Esc` anytime to close.
+- **Document Properties (`File -> Document Properties`):** Inspects ISO 32000-1 Info, Engineering dimensions, Legal Compliance (including live verified PAdES signatures), and XMP revision history.
+- **Audit Ledger (`Protect -> Audit Ledger`):** Deterministic, multi-worker chronological log of all actions with zero credential or PDF-byte leakage.
+
+---
+
+## 10. Keyboard Shortcuts
 
 | Shortcut | Action |
-|---|---|
-| `Ctrl+O` / `Ctrl+S` | Open PDF / Save PDF |
-| `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
-| `Ctrl+F` | Find & Replace |
-| `Ctrl+B` / `Ctrl+I` / `Ctrl+U` | Bold / Italic / Underline |
-| `Ctrl+]` / `Ctrl+[` | Increase / Decrease font size by 1pt |
-| `Ctrl+Shift+H` | Hide / Show Top Menu Bar |
-| `Enter` / `Ctrl+Enter` *(Edit Text)* | New line / Apply edit |
-| `Shift+Enter` *(Edit Text)* | Push line & lower content down (`+16pt`) |
-| `Tab` / `Shift+Tab` *(Edit Text)* | Indent line Right / Left |
-| `Ctrl+Click` *(on hyperlink)* | Test inserted hyperlink / page jump live |
-| `Esc` | Cancel edit / exit active tool / close popover or drawer |
-| `Del` | Delete selected object |
+| --- | --- |
+| `Ctrl + S` | Save PDF |
+| `Ctrl + Shift + S` | Save As Copy |
+| `Ctrl + P` | Open Print Studio |
+| `Ctrl + Z` | Undo |
+| `Ctrl + Y` / `Ctrl + Shift + Z` | Redo |
+| `Ctrl + F` | Find & Replace in Document |
+| `Ctrl + Shift + H` | Hide / Restore Top Toolbar |
+| `Esc` | Cancel active drawing/selection or close the topmost modal |
+
+---
+
+## 11. Licensing & Third-Party Notices
+
+By using PDF Master Editor Pro (or optional helpers like `download_free_fonts.py`), you agree to abide by this project's **[GNU AGPL-3.0 License](../LICENSE)** and the respective licensing terms of all third-party software and font vendors listed in **[NOTICE](../NOTICE)** and **[THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md)**.

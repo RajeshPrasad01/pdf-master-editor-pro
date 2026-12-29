@@ -21,7 +21,7 @@ jobs:
         id: repo
         run: echo "image=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
-      - name: Set up QEMU (ARM64 / Raspberry Pi support)
+      - name: Set up QEMU (ARM64 support)
         uses: docker/setup-qemu-action@v4
 
       - name: Set up Docker Buildx

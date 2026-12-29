@@ -7,24 +7,60 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#ffffff">
   <title>pdfEditor</title>
-  <link rel="icon" type="image/x-icon" href="favicon.ico?v=1.0.76">
-  <!-- Google Fonts: Inter, Roboto, Merriweather, Montserrat, Poppins, Source Sans 3, Fira Code -->
+  <link rel="icon" type="image/x-icon" href="favicon.ico?v=2.0.0">
+  <link rel="icon" type="image/png" sizes="512x512" href="images/icon.png?v=2.0.0">
+  <link rel="apple-touch-icon" href="images/icon.png?v=2.0.0">
+  <!-- Preload self-hosted Landing Page fonts (zero layout shift & instant first paint) -->
+  <link rel="preload" href="css/fonts/montserrat-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="css/fonts/source-sans-3-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="css/fonts/poppins-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="css/fonts/poppins-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="images/landing_bg.jpg?v=1.0.78" as="image" fetchpriority="high">
+  <!-- Non-blocking Editor Google Fonts (loaded after first paint so Landing LCP/CLS stay spotless) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Inter:wght@400;500;600;700&family=Lato:wght@400;700&family=Merriweather:ital,wght@0,400;0,700;1,400&family=Montserrat:wght@300;400;500;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Serif+Devanagari:wght@400;600;700&family=Open+Sans:wght@400;600;700&family=Oswald:wght@500;600&family=Playfair+Display:ital,wght@0,600;1,400&family=Poppins:wght@400;500;600;700&family=Raleway:wght@400;600&family=Roboto+Mono:wght@400;500&family=Roboto:ital,wght@0,400;0,500;0,700;1,400&family=Source+Sans+3:wght@400;500;600&display=swap" rel="stylesheet">
-  
-  <!-- Stylesheet -->
+  <link id="editor-google-fonts-link" rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Inter:wght@400;500;600;700&family=Lato:wght@400;700&family=Merriweather:ital,wght@0,400;0,700;1,400&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Serif+Devanagari:wght@400;600;700&family=Open+Sans:wght@400;600;700&family=Oswald:wght@500;600&family=Playfair+Display:ital,wght@0,600;1,400&family=Raleway:wght@400;600&family=Roboto+Mono:wght@400;500&family=Roboto:ital,wght@0,400;0,500;0,700;1,400&display=swap">
   <script>
-    (function(){try{var t=localStorage.getItem('pdfeditor_theme');if(t==='dark'||t==='light'){document.documentElement.setAttribute('data-theme',t);}else{document.documentElement.setAttribute('data-theme','light');}}catch(_){document.documentElement.setAttribute('data-theme','light');}})();
+    (function(){
+      try{
+        var validPresets=['obsidian-dragon-forge','dragon-scale-silver','crisp-daylight-pro','neutral-studio-light','carbon-studio-dark','ninja-cyber-deck','warm-paper-terracotta','slate-studio','nordic-sage-jade','phantom-midnight-violet'];
+        var darkPresets=['obsidian-dragon-forge','carbon-studio-dark','ninja-cyber-deck','slate-studio','phantom-midnight-violet'];
+        var t=localStorage.getItem('pdfeditor_theme');
+        var p=localStorage.getItem('pdfeditor_theme_preset');
+        if(p&&validPresets.indexOf(p)!==-1){
+          t=darkPresets.indexOf(p)!==-1?'dark':'light';
+        }else{
+          t=(t==='dark'||t==='light')?t:'light';
+          p=(t==='dark')?'obsidian-dragon-forge':'crisp-daylight-pro';
+        }
+        document.documentElement.setAttribute('data-theme',t);
+        document.documentElement.setAttribute('data-theme-preset',p);
+        if(localStorage.getItem('pdfeditor_show_dragon')==='false'){
+          document.documentElement.setAttribute('data-hide-dragon','true');
+        }
+        var validLayouts=['auto','classic','studio','focus'];
+        var lp=localStorage.getItem('pdfeditor_workspace_layout');
+        if(!lp||validLayouts.indexOf(lp)===-1){lp='auto';}
+        var vw=window.innerWidth||1280;
+        var la=(lp==='focus')?'focus':(lp==='studio')?'studio':(lp==='classic')?(vw<768?'mobile':'classic'):(vw>=1800?'studio':(vw<768?'mobile':'classic'));
+        document.documentElement.setAttribute('data-layout-pref',lp);
+        document.documentElement.setAttribute('data-layout-active',la);
+      }catch(_){
+        document.documentElement.setAttribute('data-theme','light');
+        document.documentElement.setAttribute('data-theme-preset','crisp-daylight-pro');
+        document.documentElement.setAttribute('data-layout-pref','auto');
+        document.documentElement.setAttribute('data-layout-active','classic');
+      }
+      window.addEventListener('load',function(){
+        var gf=document.getElementById('editor-google-fonts-link');
+        if(gf&&gf.rel!=='stylesheet'){gf.rel='stylesheet';}
+      });
+    })();
   </script>
-  <link rel="stylesheet" href="css/styles.css?v=1.0.92">
-  
-  <!-- Core Vendor Libraries (Local js/vendor with CDN Fallbacks) -->
-  <script src="js/vendor/pdf.min.js"></script>
-  <script>window.pdfjsLib || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"><\/script>')</script>
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Inter:wght@400;500;600;700&family=Lato:wght@400;700&family=Merriweather:ital,wght@0,400;0,700;1,400&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Serif+Devanagari:wght@400;600;700&family=Open+Sans:wght@400;600;700&family=Oswald:wght@500;600&family=Playfair+Display:ital,wght@0,600;1,400&family=Raleway:wght@400;600&family=Roboto+Mono:wght@400;500&family=Roboto:ital,wght@0,400;0,500;0,700;1,400&display=swap"></noscript>
 
-  <script src="js/vendor/pdf-lib.min.js"></script>
-  <script>window.PDFLib || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"><\/script>')</script>
+  <!-- Stylesheet -->
+  <link rel="stylesheet" href="css/styles.css?v=3.2.0">
 
   <!-- Silence Fabric.js WebGL diagnostic log -->
   <script>
@@ -36,8 +72,10 @@
       };
     })();
   </script>
-  <script src="js/vendor/fabric.min.js"></script>
-  <script>window.fabric || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.1/fabric.min.js"><\/script>')</script>
+  <!-- Core Vendor Libraries (Deferred for zero render-blocking; strictly ordered before app scripts) -->
+  <script defer src="js/vendor/pdf.min.js"></script>
+  <script defer src="js/vendor/pdf-lib.min.js"></script>
+  <script defer src="js/vendor/fabric.min.js"></script>
 </head>
 <body class="landing-active">
 
@@ -45,11 +83,13 @@
   <section id="pdf-landing-screen" class="pdf-landing-screen" aria-label="pdfEditor Welcome">
     <!-- Unified Full-Page Stage (One cohesive page — zero split seam) -->
     <div class="landing-unified-stage">
-      <!-- Mobile/Portrait Seamless Full-Width Artwork Header (hidden on Desktop/Landscape where -->
+      <!-- Mobile/Portrait Seamless Full-Width Artwork Header (hidden on Desktop/Landscape where full-bleed canvas fills viewport) -->
       <div class="landing-mobile-artwork" aria-hidden="true">
         <img
-          src="images/landing_bg.jpg?v=1.0.75"
+          src="images/landing_bg.jpg?v=1.0.78"
           alt=""
+          width="1280"
+          height="720"
           class="landing-mobile-hero-img"
           decoding="async"
           fetchpriority="high"
@@ -57,14 +97,16 @@
         <div class="landing-mobile-fade"></div>
       </div>
 
-      <!-- Shared Right-Side Column: Brand Lockup (Montserrat + Source Sans 3) aligned -->
+      <!-- Shared Right-Side Column: Brand Lockup (Montserrat + Source Sans 3) aligned pixel-for-pixel with Sign-In Card (Poppins) -->
       <div class="landing-right-column">
         <header class="landing-brand-header">
           <div class="landing-brand-row">
             <div class="landing-brand-icon-wrap">
               <img
-                src="images/icon.jpg?v=1.0.75"
+                src="images/icon.png?v=2.0.0"
                 alt="pdfEditor"
+                width="512"
+                height="512"
                 class="landing-brand-icon-img"
                 decoding="async"
                 fetchpriority="high"
@@ -172,27 +214,81 @@
   <button type="button" class="opt2-restore-top-tab" id="btn-restore-top-bar" title="Show Top Menu Bar">▼ Show Top Menu</button>
   <button type="button" class="opt2-restore-left-tab" id="btn-restore-left-rail" title="Show Left Tool Bar">▶ Tools</button>
 
+  <!-- Focus Mode Floating Pill Island Toolbar (Top-center on Desktop/Tablet, Bottom Thumb Dock on Mobile) -->
+  <div class="focus-pill-island" id="focus-pill-island" role="toolbar" aria-label="Focus Mode Quick Toolbar">
+    <button type="button" class="fpi-btn" id="fpi-open" data-focus-proxy="pdf-file-input" title="Open PDF Document">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+      <span class="fpi-lbl">Open</span>
+    </button>
+    <span class="fpi-sep" aria-hidden="true"></span>
+    <button type="button" class="fpi-btn" id="fpi-select" data-focus-proxy="btn-ww-select" title="Select (Copy / Move)">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M5 3.2L19.2 12.1L12.7 13.7L15.8 19.6L13.3 20.9L10.2 15.0L5.6 18.8Z"></path></svg>
+      <span class="fpi-lbl">Select</span>
+    </button>
+    <button type="button" class="fpi-btn" id="fpi-edit-text" data-focus-proxy="btn-ww-edit-text" title="Edit Text Inline">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path></svg>
+      <span class="fpi-lbl">Edit Text</span>
+    </button>
+    <button type="button" class="fpi-btn" id="fpi-highlight" data-focus-proxy="btn-ribbon-highlight" title="Highlight Text or Area">
+      <span class="fpi-hl-badge">H</span>
+      <span class="fpi-lbl">Highlight</span>
+    </button>
+    <button type="button" class="fpi-btn fpi-hide-xs" id="fpi-draw" data-focus-proxy="tool-draw" title="Freehand Draw">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.375 2.625a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4Z"></path></svg>
+      <span class="fpi-lbl">Draw</span>
+    </button>
+    <button type="button" class="fpi-btn" id="fpi-comments" data-focus-proxy="btn-toggle-comments-panel" title="Toggle Comments Panel">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+      <span class="fpi-lbl">Comments</span>
+    </button>
+    <button type="button" class="fpi-btn fpi-hide-sm" id="fpi-find" data-focus-proxy="btn-quick-find" title="Find &amp; Replace (Ctrl+F)">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+    </button>
+    <span class="fpi-sep fpi-hide-sm" aria-hidden="true"></span>
+    <button type="button" class="fpi-btn fpi-hide-sm" id="fpi-undo" data-focus-proxy="btn-undo" title="Undo (Ctrl+Z)">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M3 7v6h6"></path><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path></svg>
+    </button>
+    <div class="fpi-zoom-group fpi-hide-sm" aria-label="Zoom">
+      <button type="button" class="fpi-btn fpi-icon-only" id="fpi-zoom-out" data-focus-proxy="btn-zoom-out" title="Zoom Out">&minus;</button>
+      <span class="fpi-zoom-val" id="focus-pill-zoom-label">100%</span>
+      <button type="button" class="fpi-btn fpi-icon-only" id="fpi-zoom-in" data-focus-proxy="btn-zoom-in" title="Zoom In">+</button>
+    </div>
+    <span class="fpi-sep" aria-hidden="true"></span>
+    <button type="button" class="fpi-btn fpi-primary" id="fpi-save" data-focus-proxy="btn-export-pdf" title="Save Updated PDF (Ctrl+S)">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
+      <span class="fpi-lbl">Save</span>
+    </button>
+    <button type="button" class="fpi-btn" id="btn-focus-appearance" title="Open Appearance &amp; Layout Settings">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+      <span class="fpi-lbl">Layout</span>
+    </button>
+    <button type="button" class="fpi-btn fpi-exit" id="btn-focus-exit" title="Exit Focus Mode and restore full toolbars">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+      <span class="fpi-lbl">Exit Focus</span>
+    </button>
+  </div>
+
   <!-- Hidden PDF File Input (Triggered by File -> Open PDF and Empty State Choose PDF button) -->
   <input type="file" id="pdf-file-input" accept=".pdf" style="display: none;">
 
-  <!-- Option 2 Top Header: Brand Square (80px) | Centered Justified Editorial Menu Block | -->
+  <!-- Option 2 Top Header: Brand Square (80px) | Centered Justified Editorial Menu Block | Right Hide Anchor -->
   <header class="app-header pro-slim-header opt2-topbar" id="app-header">
-    <!-- Far Left: Brand Square (Icon on top + pdfEditor below; exact 80px width & 1px border -->
+    <!-- Far Left: Brand Square (Icon on top + pdfEditor below; exact 80px width & 1px border aligned with Left Rail) -->
     <div class="opt2-brand-square">
       <button type="button" class="btn btn-icon mobile-drawer-btn" id="btn-mobile-sidebar-toggle" title="Pages &amp; Panels" aria-label="Toggle Pages Sidebar">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
       </button>
       <div class="opt2-brand-icon-wrap">
-        <img src="images/icon.jpg?v=1.0.75" alt="pdfEditor" class="pro-brand-app-icon" decoding="async">
+        <img src="images/icon.png?v=2.0.0" alt="pdfEditor" width="512" height="512" class="pro-brand-app-icon" decoding="async">
       </div>
       <span class="opt2-brand-label">pdfEditor</span>
     </div>
 
-    <!-- Center Editorial Stage: Compact, Centered Above PDF Page, Flush-Left & Flush-Right -->
+    <!-- Center Editorial Stage: Compact, Centered Above PDF Page, Flush-Left & Flush-Right Justified -->
     <div class="opt2-topbar-stage" id="opt2-topbar-stage">
       <div class="opt2-topbar-block mode-2" id="opt2-topbar-block">
 
-        <!-- ROW 1: File, Edit, Insert, Pages | Unprotected, Zoom, View, Find | Save, RP Initials -->
+        <!-- ROW 1: File, Edit, Insert, Pages | Unprotected, Zoom, View, Find | Save, RP Initials Dropdown -->
         <div class="opt2-row-nav" id="opt2-row-nav">
           <!-- Row 1 Left: File + Document Menus (Edit, Insert, Pages) -->
           <div class="opt2-nav-left">
@@ -219,35 +315,25 @@
                     </span>
                     <span class="pro-dd-kbd">Ctrl+S</span>
                   </button>
-                  <button type="button" class="pro-dd-item" id="btn-save-as" title="Save PDF under a new file name" role="menuitem">
+                  <button type="button" class="pro-dd-item" id="btn-save-as" title="Save PDF under a new file name (Ctrl+Shift+S)" role="menuitem">
                     <span class="pro-dd-item-left">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
                       <span>Save As Copy...</span>
                     </span>
-                    <span class="pro-dd-badge">_copy_N</span>
+                    <span class="pro-dd-kbd">Ctrl+Shift+S</span>
+                  </button>
+                  <button type="button" class="pro-dd-item" id="btn-menu-print" title="Print PDF document with custom pages, layout &amp; scaling (Ctrl+P)" role="menuitem">
+                    <span class="pro-dd-item-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+                      <span>Print Document...</span>
+                    </span>
+                    <span class="pro-dd-kbd">Ctrl+P</span>
                   </button>
                   <button type="button" class="pro-dd-item tool-btn" id="btn-doc-properties" data-tooltip="Document Properties" role="menuitem">
                     <span class="pro-dd-item-left">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
                       <span>Document Properties</span>
                     </span>
-                  </button>
-                </div>
-                <div class="pro-dd-section pm-sec-teal">
-                  <div class="pro-dd-title">Create &amp; Batch Studio</div>
-                  <button type="button" class="pro-dd-item" id="btn-file-images-to-pdf" role="menuitem">
-                    <span class="pro-dd-item-left">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
-                      <span>Images to PDF...</span>
-                    </span>
-                    <span class="pro-dd-badge pm-badge-teal">Create</span>
-                  </button>
-                  <button type="button" class="pro-dd-item" id="btn-file-batch-studio" role="menuitem">
-                    <span class="pro-dd-item-left">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="15" height="14" rx="2"></rect><path d="M7 7V4a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-3"></path></svg>
-                      <span>Batch Multi-PDF Studio</span>
-                    </span>
-                    <span class="pro-dd-badge pm-badge-blue">ZIP</span>
                   </button>
                 </div>
                 <div class="pro-dd-section pm-sec-rose">
@@ -304,12 +390,11 @@
 
                   <div class="pro-dd-section pm-sec-lav">
                     <div class="pro-dd-title">Annotate, Markup &amp; Review</div>
-                    <button type="button" class="pro-dd-item btn-icon" id="btn-highlight" data-tooltip="Text Highlight (Locked to text geometry — /Highlight + /QuadPoints)" role="menuitem">
+                    <button type="button" class="pro-dd-item btn-icon" id="btn-highlight" data-tooltip="Text Highlight (/Highlight + /QuadPoints)" role="menuitem">
                       <span class="pro-dd-item-left">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
                         <span>Text Highlight</span>
                       </span>
-                      <span class="pro-dd-badge pm-badge-amber">Locked</span>
                     </button>
                     <button type="button" class="pro-dd-item btn-icon" id="btn-area-highlight" data-tooltip="Area Highlight Box (For images or scanned areas — rotation locked at 0°)" role="menuitem">
                       <span class="pro-dd-item-left">
@@ -334,20 +419,6 @@
                         <span>Strike</span>
                       </button>
                     </div>
-                    <button type="button" class="pro-dd-item" id="btn-annotate-stamps" role="menuitem">
-                      <span class="pro-dd-item-left">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 20h14"></path><path d="M7 16h10l-1-4H8l-1 4z"></path><path d="M10 12V7a2 2 0 1 1 4 0v5"></path></svg>
-                        <span>Business Stamps Gallery</span>
-                      </span>
-                      <span class="pro-dd-badge pm-badge-blue">Dynamic</span>
-                    </button>
-                    <button type="button" class="pro-dd-item" id="btn-annotate-circular-stamp" role="menuitem">
-                      <span class="pro-dd-item-left">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="5.5"></circle><line x1="7" y1="12" x2="17" y2="12"></line></svg>
-                        <span>Circular Seal Stamp</span>
-                      </span>
-                      <span class="pro-dd-badge pm-badge-teal">Round</span>
-                    </button>
                     <button type="button" class="pro-dd-item" id="btn-annotate-callout" role="menuitem">
                       <span class="pro-dd-item-left">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="10" y="3" width="11" height="10" rx="2"></rect><path d="M10 11L3 20"></path><polyline points="3 15 3 20 8 20"></polyline></svg>
@@ -366,13 +437,6 @@
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                         <span>Export Comments Summary</span>
                       </span>
-                    </button>
-                    <button type="button" class="pro-dd-item pro-dd-redact btn-icon" id="btn-redact" data-tooltip="Blackout / Permanent Redact (Text, Image, or Region)" role="menuitem">
-                      <span class="pro-dd-item-left">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
-                        <span>Permanent Redact</span>
-                      </span>
-                      <span class="pro-dd-badge pm-badge-rose">Irreversible</span>
                     </button>
                   </div>
 
@@ -436,7 +500,7 @@
                     </button>
                   </div>
                   <div class="pro-dd-section pm-sec-sky">
-                    <div class="pro-dd-title">Sign, Forms &amp; Numbering</div>
+                    <div class="pro-dd-title">Sign &amp; Numbering</div>
                     <button type="button" class="pro-dd-item" id="btn-insert-fill-sign" role="menuitem">
                       <span class="pro-dd-item-left">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 20h20"></path><path d="M5 17c1.5-5 4-11 6-11s1 8 3 8c1.5 0 2.5-3 4-3 1 0 1.5 1.5 2 3"></path></svg>
@@ -444,17 +508,10 @@
                       </span>
                       <span class="pro-dd-badge pm-badge-blue">Stored</span>
                     </button>
-                    <button type="button" class="pro-dd-item" id="btn-insert-acroforms" role="menuitem">
-                      <span class="pro-dd-item-left">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="7" y1="9" x2="17" y2="9"></line><line x1="7" y1="14" x2="13" y2="14"></line></svg>
-                        <span>Fill Interactive Form Fields</span>
-                      </span>
-                      <span class="pro-dd-badge">AcroForm</span>
-                    </button>
                     <button type="button" class="pro-dd-item" id="btn-insert-headers-footers" role="menuitem">
                       <span class="pro-dd-item-left">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"></rect><line x1="8" y1="6" x2="16" y2="6"></line><line x1="8" y1="18" x2="16" y2="18"></line></svg>
-                        <span>Headers, Footers &amp; Bates Nos.</span>
+                        <span>Headers, Footers &amp; Page Numbers</span>
                       </span>
                     </button>
                   </div>
@@ -557,6 +614,20 @@
                       </span>
                       <span class="pro-dd-badge pm-badge-amber">Color</span>
                     </button>
+                    <button type="button" class="pro-dd-item" id="btn-pages-bates" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 10h10M7 14h6"></path></svg>
+                        <span>Legal Bates Numbering...</span>
+                      </span>
+                      <span class="pro-dd-badge">Legal</span>
+                    </button>
+                    <button type="button" class="pro-dd-item" id="btn-pages-blank-detect" role="menuitem">
+                      <span class="pro-dd-item-left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><line x1="9" y1="15" x2="15" y2="15"></line></svg>
+                        <span>Detect &amp; Remove Blank Pages</span>
+                      </span>
+                      <span class="pro-dd-badge pm-badge-teal">Auto</span>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -615,6 +686,13 @@
                     </span>
                     <span class="pro-dd-badge">Night</span>
                   </button>
+                  <button type="button" class="pro-dd-item" id="btn-view-nav-pad" role="menuitem">
+                    <span class="pro-dd-item-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 9 2 12 5 15"></polyline><polyline points="9 5 12 2 15 5"></polyline><polyline points="15 19 12 22 9 19"></polyline><polyline points="19 9 22 12 19 15"></polyline><line x1="2" y1="12" x2="22" y2="12"></line><line x1="12" y1="2" x2="12" y2="22"></line></svg>
+                      <span>Quick Navigation Pad</span>
+                    </span>
+                    <span class="pro-dd-badge" id="view-nav-pad-badge">Off</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -628,8 +706,29 @@
             </button>
           </div>
 
-          <!-- Row 1 Right: Save + Round User Initials Avatar Dropdown (NO Open button!) -->
+          <!-- Row 1 Right: Minimized Circular Task Progress + Save + Round User Initials Avatar Dropdown -->
           <div class="opt2-nav-right">
+            <!-- Minimized Circular Task Progress Indicator (Google Download Style — shown before Save when progress bar is minimized) -->
+            <div class="bg-task-mini-anchor" id="bg-task-mini-anchor" style="display: none;">
+              <button type="button" class="bg-task-mini-btn" id="bg-task-mini-btn" aria-label="Restore Task Progress Bar">
+                <svg class="bg-task-mini-svg" viewBox="0 0 36 36" aria-hidden="true">
+                  <circle class="bg-task-mini-track" cx="18" cy="18" r="15.5"></circle>
+                  <circle class="bg-task-mini-ring" id="bg-task-mini-ring" cx="18" cy="18" r="15.5" stroke-dasharray="97.4" stroke-dashoffset="97.4"></circle>
+                </svg>
+                <span class="bg-task-mini-center" id="bg-task-mini-center">0%</span>
+                <span class="bg-task-mini-qbadge" id="bg-task-mini-qbadge" style="display: none;">0</span>
+              </button>
+              <div class="bg-task-mini-tooltip" id="bg-task-mini-tooltip" role="tooltip">
+                <div class="bg-task-mini-tt-head">
+                  <span class="bg-task-mini-tt-title" id="bg-task-mini-tt-title">Processing...</span>
+                  <span class="bg-task-mini-tt-pct" id="bg-task-mini-tt-pct">0%</span>
+                </div>
+                <div class="bg-task-mini-tt-status" id="bg-task-mini-tt-status">Working in background...</div>
+                <div class="bg-task-mini-tt-queue" id="bg-task-mini-tt-queue" style="display: none;"></div>
+                <div class="bg-task-mini-tt-hint">Click circle to restore progress bar</div>
+              </div>
+            </div>
+
             <button type="button" class="btn btn-primary pro-btn-save opt2-save-btn" id="btn-export-pdf" title="Save updated PDF document directly (Ctrl+S)">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
@@ -659,21 +758,20 @@
                 </div>
 
                 <div class="opt2-acct-section">
-                  <div class="opt2-acct-kicker">Appearance</div>
-                  <div class="opt2-seg-group opt2-seg-2">
-                    <button type="button" class="opt2-seg-btn active" data-theme-pick="light">☀ Light Mode</button>
-                    <button type="button" class="opt2-seg-btn" data-theme-pick="dark">🌙 Dark Mode</button>
+                  <div class="opt2-acct-head-row" style="margin-bottom:6px;">
+                    <span class="opt2-acct-kicker">Workspace &amp; Visuals</span>
+                    <span class="opt2-theme-active-badge" id="opt2-theme-active-label">Crisp Daylight</span>
                   </div>
-                </div>
-
-                <div class="opt2-acct-section">
-                  <div class="opt2-acct-kicker">Top Menu Arrangement</div>
-                  <div class="opt2-seg-group opt2-seg-4">
-                    <button type="button" class="opt2-seg-btn active" data-row-pick="auto">Auto</button>
-                    <button type="button" class="opt2-seg-btn" data-row-pick="2">2 Rows</button>
-                    <button type="button" class="opt2-seg-btn" data-row-pick="3">3 Rows</button>
-                    <button type="button" class="opt2-seg-btn" data-row-pick="4">4 Rows</button>
-                  </div>
+                  <button type="button" class="opt2-appearance-launch-btn" id="btn-open-appearance" title="Open Appearance &amp; Workspace Layout window (preview changes live on the fly)">
+                    <span class="opt2-ap-btn-ic" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="9" y1="21" x2="9" y2="9"></line></svg>
+                    </span>
+                    <span class="opt2-ap-btn-text">
+                      <span class="opt2-ap-btn-title">Appearance</span>
+                      <span class="opt2-ap-btn-sub" id="opt2-appearance-summary">Light &middot; Crisp Daylight &middot; Auto (Smart Fit)</span>
+                    </span>
+                    <span class="opt2-ap-btn-arrow" aria-hidden="true">&rarr;</span>
+                  </button>
                 </div>
 
                 <div class="opt2-acct-section opt2-acct-legal">
@@ -688,7 +786,7 @@
 
         <!-- ROW 2 (Splits cleanly into 2 aligned full-width rows in 3-Row / 4-Row mode) -->
         <div class="winword-format-bar secondary-toolbar opt2-row-fmt" id="winword-format-bar" role="toolbar" aria-label="Formatting &amp; Quick Tools">
-          <!-- Band A: Undo/Redo, Cut, Copy, Paste, Delete | Font Type, Font Size, Inc/Dec | B, I, U, S -->
+          <!-- Band A: Undo/Redo, Cut, Copy, Paste, Delete | Font Type, Font Size, Inc/Dec | B, I, U, S, Format Painter -->
           <div class="opt2-fmt-band opt2-fmt-band-a">
             <div class="ww-group opt2-fmt-group" id="actions-option-group" aria-label="Clipboard">
               <button type="button" class="ww-icon-btn opt2-tbtn" id="btn-undo" title="Undo (Ctrl+Z)" disabled>
@@ -790,7 +888,7 @@
 
           <div class="opt2-vsep opt2-sep-mid"></div>
 
-          <!-- Band B: Align + Indent + Bullets | Larger Emoji | Flow + Square Color Picker + Line Width -->
+          <!-- Band B: Align + Indent + Bullets | Larger Emoji | Flow + Square Color Picker + Line Width + px -->
           <div class="opt2-fmt-band opt2-fmt-band-b">
             <div class="ww-group opt2-fmt-group" aria-label="Alignment">
               <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn" id="btn-align-left" data-tooltip="Align Left">
@@ -829,8 +927,14 @@
 
             <div class="opt2-vsep"></div>
 
-            <!-- Word-Style Flow + Color Square Dropdown + Line Width & px -->
-            <div class="ww-group opt2-fmt-group" aria-label="Flow, Color &amp; Stroke">
+            <!-- Select, Edit Text & Word-Style Flow Group -->
+            <div class="ww-group opt2-fmt-group" aria-label="Select, Edit Text &amp; Flow">
+              <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn opt2-tool-pill-btn opt2-btn-select" id="btn-ww-select" data-tooltip="Select (Copy/Move)&#10;Copy or move text, images, objects &amp; tables">
+                <svg class="select-pointer-icon" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M5 3.2L19.2 12.1L12.7 13.7L15.8 19.6L13.3 20.9L10.2 15.0L5.6 18.8Z"></path></svg>
+              </button>
+              <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn opt2-tool-pill-btn opt2-btn-edit-text" id="btn-ww-edit-text" data-tooltip="Edit Text&#10;Click any PDF text to edit inline">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path></svg>
+              </button>
               <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn" id="btn-flow-push-down" data-tooltip="Push Line / Content Down — Insert Space (Shift+Enter)">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="5" x2="20" y2="5"></line><line x1="12" y1="9" x2="12" y2="20"></line><polyline points="8 16 12 20 16 16"></polyline></svg>
               </button>
@@ -843,7 +947,12 @@
               <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn" id="btn-flow-keep-heading" data-tooltip="Fix Floating Headings (Keep Heading With Section)">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16"></path><path d="M4 9h10"></path><rect x="4" y="13" width="16" height="7" rx="1.5"></rect></svg>
               </button>
+            </div>
 
+            <div class="opt2-vsep"></div>
+
+            <!-- Dedicated Color & Line Thickness Group -->
+            <div class="ww-group opt2-fmt-group opt2-color-stroke-group" aria-label="Color &amp; Line Thickness">
               <!-- Color Square Button + Persistent Dropdown (Full Palette + Custom Color Picker) -->
               <div class="option-group color-option-group opt2-color-anchor" id="color-option-group" aria-label="Color">
                 <button type="button" class="opt2-color-square-btn" id="btn-color-square-trigger" data-tooltip="Text / Stroke / Highlight Color (Click to open palette)" style="background-color: #000000;"></button>
@@ -911,7 +1020,7 @@
     </div>
   </header>
 
-  <!-- App Body Layout: Left Vertical Tool Rail (80px) + Adjacent Slide-Out Drawer + Center PDF -->
+  <!-- App Body Layout: Left Vertical Tool Rail (80px) + Adjacent Slide-Out Drawer + Center PDF Viewport -->
   <div class="app-body opt2-app-body" id="main-container">
     <!-- Left Vertical Tool Rail (Exact 80px width aligned to pdfEditor Brand Square) -->
     <aside class="opt2-left-rail" id="opt2-left-rail" aria-label="Primary Tool Rail">
@@ -923,11 +1032,11 @@
           <span>Organize</span>
         </button>
 
-        <button type="button" class="opt2-rail-btn sidebar-tab-btn" id="sidebar-tab-bookmarks" data-sidebar-tab="bookmarks" role="tab" aria-selected="false" title="Bookmarks / Table of Contents">
+        <button type="button" class="opt2-rail-btn sidebar-tab-btn" id="sidebar-tab-bookmarks" data-sidebar-tab="bookmarks" role="tab" aria-selected="false" title="Bookmarks &amp; Table of Contents (TOC)">
           <span class="opt2-rail-ic">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"></path></svg>
           </span>
-          <span>Bookmarks <span class="sidebar-tab-badge" id="sidebar-bookmarks-count" style="display:none;">0</span></span>
+          <span class="opt2-rail-lbl-stack">Bookmarks<br>/ TOC <span class="sidebar-tab-badge" id="sidebar-bookmarks-count" style="display:none;">0</span></span>
         </button>
 
         <button type="button" class="opt2-rail-btn sidebar-tab-btn" id="sidebar-tab-signatures" data-sidebar-tab="signatures" role="tab" aria-selected="false" title="Fill &amp; Sign, Signatures &amp; Stamps">
@@ -935,6 +1044,20 @@
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M2 20h20"></path><path d="M5 17c1.5-5 4-11 6-11s1 8 3 8c1.5 0 2.5-3 4-3 1 0 1.5 1.5 2 3"></path></svg>
           </span>
           <span>Sign</span>
+        </button>
+
+        <button type="button" class="opt2-rail-btn sidebar-tab-btn" id="sidebar-tab-cert-sign" data-sidebar-tab="cert-sign" role="tab" aria-selected="false" title="Digitally Sign &amp; Verify PDF with X.509 Certificate (PAdES / RFC 3161 TSA / LTV)">
+          <span class="opt2-rail-ic">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="5"></circle><path d="m9 13.5-1.5 7.5 4.5-2.5 4.5 2.5L15 13.5"></path><path d="m10 9 1.3 1.3L14 7.6"></path></svg>
+          </span>
+          <span>Cert Sign <span class="sidebar-tab-badge" id="sidebar-cert-count" style="display:none;">0</span></span>
+        </button>
+
+        <button type="button" class="opt2-rail-btn sidebar-tab-btn" id="sidebar-tab-forms" data-sidebar-tab="forms" role="tab" aria-selected="false" title="Create &amp; Modify Interactive PDF Forms">
+          <span class="opt2-rail-ic">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="8" y1="8" x2="16" y2="8"></line><line x1="8" y1="12" x2="13" y2="12"></line><path d="m8 16 1.5 1.5L12 15"></path></svg>
+          </span>
+          <span>Forms</span>
         </button>
 
         <button type="button" class="opt2-rail-btn sidebar-tab-btn" id="sidebar-tab-convert" data-sidebar-tab="convert" role="tab" aria-selected="false" title="Convert, OCR &amp; Export (Word, Excel, Images)">
@@ -978,8 +1101,10 @@
         </div>
         <div class="mobile-drawer-tabs" role="tablist" aria-label="Mobile Tool Panels">
           <button type="button" class="mobile-drawer-tab-btn active" data-mobile-tab="pages">Organize</button>
-          <button type="button" class="mobile-drawer-tab-btn" data-mobile-tab="bookmarks">Bookmarks</button>
+          <button type="button" class="mobile-drawer-tab-btn" data-mobile-tab="bookmarks">Bookmarks/TOC</button>
           <button type="button" class="mobile-drawer-tab-btn" data-mobile-tab="signatures">Sign</button>
+          <button type="button" class="mobile-drawer-tab-btn" data-mobile-tab="cert-sign">Cert Sign</button>
+          <button type="button" class="mobile-drawer-tab-btn" data-mobile-tab="forms">Forms</button>
           <button type="button" class="mobile-drawer-tab-btn" data-mobile-tab="convert">Convert</button>
           <button type="button" class="mobile-drawer-tab-btn" data-mobile-tab="protect">Protect</button>
           <button type="button" class="mobile-drawer-tab-btn mobile-drawer-tab-enhance" data-mobile-action="enhance">✨ Enhance</button>
@@ -1000,21 +1125,77 @@
         <div class="thumbnails-container" id="thumbnails-container"></div>
       </div>
 
-      <!-- Pane 2: Bookmarks / Table of Contents Editor -->
+      <!-- Pane 2: Separate Bookmarks (User-Driven, Non-Printing) & Table of Contents (ToC) -->
       <div class="sidebar-pane" id="sidebar-pane-bookmarks">
         <div class="sidebar-header">
-          <span class="page-mgmt-title">Bookmarks (TOC)</span>
+          <span class="page-mgmt-title">Bookmarks / TOC</span>
           <div class="sidebar-actions">
-            <button type="button" class="btn btn-icon cf-btn-save-toc" id="btn-bookmark-save-pdf" title="Write Bookmarks into PDF">Save TOC</button>
             <button type="button" class="opt2-drawer-close" data-close-drawer title="Collapse Panel">&times;</button>
           </div>
         </div>
-        <div class="cf-bm-add-row">
-          <input type="text" id="bookmark-new-title-input" class="cf-input" placeholder="New bookmark title..." style="height:28px;font-size:0.76rem;padding:2px 7px;">
-          <button type="button" class="btn btn-primary cf-btn-sm" id="btn-bookmark-add" title="Add Bookmark at Current Page">+ Add</button>
-        </div>
-        <div class="sidebar-pane-body" id="bookmarks-tree-list">
-          <div class="cf-sidebar-empty">Open a PDF to view or create clickable Table of Contents bookmarks.</div>
+
+        <div class="cf-acc-stack">
+          <!-- Section A: User Bookmarks (Strictly user-driven navigation, NEVER printed, NO Auto!) -->
+          <section class="cf-acc-section is-open" id="bm-acc-bookmarks">
+            <button type="button" class="cf-acc-header" id="btn-toggle-sec-bookmarks" aria-expanded="true">
+              <span class="cf-acc-chevron" aria-hidden="true">▾</span>
+              <span class="cf-acc-title">Bookmarks</span>
+              <span class="cf-acc-pill" id="bm-user-count">0</span>
+            </button>
+            <div class="cf-acc-body" id="bm-acc-bookmarks-body">
+              <div class="cf-acc-sub">User-driven quick jumps — never printed with document.</div>
+              <div class="cf-bm-add-row" style="padding:4px 0 6px;border-bottom:none;">
+                <input type="text" id="user-bookmark-title-input" class="cf-input" placeholder="Bookmark this page..." style="height:26px;font-size:0.74rem;padding:2px 6px;">
+                <button type="button" class="btn btn-primary cf-btn-sm" id="btn-user-bookmark-add" title="Bookmark Current Page">+ Add</button>
+                <button type="button" class="btn cf-btn-sm" id="btn-user-bookmark-save" title="Save User Bookmarks into PDF">Save</button>
+              </div>
+              <div class="cf-acc-list" id="user-bookmarks-list">
+                <div class="cf-sidebar-empty">No user bookmarks yet. Add one above to mark pages for quick navigation.</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Section B: Table of Contents (ToC — Auto-Generate, Save ToC, Hierarchy + Printable ToC Page) -->
+          <section class="cf-acc-section is-open" id="bm-acc-toc">
+            <button type="button" class="cf-acc-header" id="btn-toggle-sec-toc" aria-expanded="true">
+              <span class="cf-acc-chevron" aria-hidden="true">▾</span>
+              <span class="cf-acc-title">Table of Contents (ToC)</span>
+              <span class="cf-acc-pill" id="bm-toc-count">0</span>
+            </button>
+            <div class="cf-acc-body" id="bm-acc-toc-body">
+              <div class="cf-toc-action-bar">
+                <button type="button" class="btn cf-btn-sm cf-btn-auto-bm" id="btn-bookmark-auto-generate" title="Auto-Generate Table of Contents (Smart Heading Detection)">Auto</button>
+                <button type="button" class="btn cf-btn-sm cf-btn-save-toc" id="btn-bookmark-save-pdf" title="Save ToC Outline into PDF">Save ToC</button>
+                <button type="button" class="btn cf-btn-sm" id="btn-toc-open-insert" title="Insert printable clickable ToC page into main document" disabled>Insert ToC Page</button>
+              </div>
+
+              <!-- Printable ToC Page Inclusion Checkbox (Unchecked by default; live-synced to PDF!) -->
+              <div class="cf-toc-doc-box" id="toc-doc-include-box">
+                <label class="cf-toc-doc-chk-label" title="When checked, a printable Table of Contents page with working links is included inside the main PDF.">
+                  <input type="checkbox" id="chk-toc-in-document">
+                  <span>Include ToC in Document</span>
+                </label>
+                <span class="cf-toc-status-pill" id="toc-doc-status-badge">Not in doc</span>
+              </div>
+
+              <div class="cf-bm-add-row" style="padding:4px 0 6px;border-bottom:none;">
+                <input type="text" id="bookmark-new-title-input" class="cf-input" placeholder="Add ToC chapter/section..." style="height:26px;font-size:0.74rem;padding:2px 6px;">
+                <button type="button" class="btn btn-primary cf-btn-sm" id="btn-bookmark-add" title="Add ToC Entry at Current Page">+ Add</button>
+              </div>
+
+              <div class="cf-bm-tree-controls" id="bm-tree-controls" style="display:none;">
+                <span class="cf-bm-tree-hint">Drag ⋮⋮ to reorder</span>
+                <div class="cf-bm-tree-btns">
+                  <button type="button" class="cf-bm-mini-btn" id="btn-bm-expand-all" title="Expand all chapters">Expand All</button>
+                  <button type="button" class="cf-bm-mini-btn" id="btn-bm-collapse-all" title="Collapse to top-level chapters">Collapse All</button>
+                </div>
+              </div>
+
+              <div class="cf-acc-list" id="bookmarks-tree-list">
+                <div class="cf-sidebar-empty">Open a PDF to view, auto-generate, or build a Table of Contents.</div>
+              </div>
+            </div>
+          </section>
         </div>
       </div>
 
@@ -1038,8 +1219,8 @@
             </div>
           </div>
           <div class="opt2-drawer-quick-links">
-            <button type="button" class="opt2-drawer-action-item" data-proxy-click="btn-annotate-stamps">🏷️ Business Stamps Gallery</button>
-            <button type="button" class="opt2-drawer-action-item" data-proxy-click="btn-annotate-circular-stamp">⭕ Circular Seal Stamp</button>
+            <button type="button" class="opt2-drawer-action-item" id="btn-annotate-stamps">🏷️ Business Stamps Gallery</button>
+            <button type="button" class="opt2-drawer-action-item" id="btn-annotate-circular-stamp">⭕ Circular Seal Stamp</button>
           </div>
           <div id="sidebar-signature-vault-list" class="cf-sig-list">
             <div class="cf-sidebar-empty">No saved signatures yet. Click "+ New" to draw, type, or upload one.</div>
@@ -1062,10 +1243,14 @@
             <span class="pro-dd-badge pm-badge-teal">Offline</span>
           </button>
           <button type="button" class="opt2-drawer-action-item" id="btn-convert-extract-text">
-            <span>Extract All Text (.txt)</span>
+            <span>Extract Text (.txt)</span>
           </button>
 
           <div class="opt2-pane-group-title">Export Formats</div>
+          <button type="button" class="opt2-drawer-action-item" id="btn-convert-export-pdf">
+            <span>Export PDF (.pdf)</span>
+            <span class="pro-dd-badge pm-badge-blue">PDF</span>
+          </button>
           <button type="button" class="opt2-drawer-action-item" id="btn-convert-docx">
             <span>Export to Word (.docx)</span>
             <span class="pro-dd-badge pm-badge-blue">DOCX</span>
@@ -1074,14 +1259,26 @@
             <span>Export Tables to Excel (.xlsx)</span>
             <span class="pro-dd-badge pm-badge-teal">XLSX</span>
           </button>
+          <button type="button" class="opt2-drawer-action-item" id="btn-convert-pptx">
+            <span>Export to PowerPoint (.pptx)</span>
+            <span class="pro-dd-badge pm-badge-amber">PPTX</span>
+          </button>
           <button type="button" class="opt2-drawer-action-item" id="btn-convert-images">
             <span>Export Pages to PNG / JPG</span>
             <span class="pro-dd-badge">300 DPI</span>
           </button>
+          <button type="button" class="opt2-drawer-action-item" id="btn-convert-pdfa">
+            <span>Convert to PDF/A-2b (Archival)</span>
+            <span class="pro-dd-badge pm-badge-teal">ISO</span>
+          </button>
 
-          <div class="opt2-pane-group-title">Combine &amp; Batch</div>
+          <div class="opt2-pane-group-title">Combine &amp; Create</div>
+          <button type="button" class="opt2-drawer-action-item" id="btn-convert-office-to-pdf">
+            <span>Office / HTML / MD to PDF</span>
+            <span class="pro-dd-badge pm-badge-blue">Create</span>
+          </button>
           <button type="button" class="opt2-drawer-action-item" id="btn-convert-images-to-pdf">
-            <span>Images to PDF...</span>
+            <span>Images to PDF</span>
           </button>
           <button type="button" class="opt2-drawer-action-item" id="btn-convert-batch-studio">
             <span>Batch Multi-PDF Studio</span>
@@ -1111,20 +1308,110 @@
             <span>Flatten PDF &amp; Sanitize Privacy</span>
             <span class="pro-dd-badge pm-badge-rose">Clean</span>
           </button>
-          <button type="button" class="opt2-drawer-action-item" data-proxy-click="btn-redact">
+          <button type="button" class="opt2-drawer-action-item" id="btn-redact" data-tooltip="Blackout / Permanent Redact (Text, Image, or Region)">
             <span>Permanent Redact</span>
             <span class="pro-dd-badge pm-badge-rose">Blackout</span>
+          </button>
+          <button type="button" class="opt2-drawer-action-item" id="btn-protect-pii-redact">
+            <span>Search &amp; Auto-Redact (PII)</span>
+            <span class="pro-dd-badge pm-badge-rose">PII</span>
           </button>
           <button type="button" class="opt2-drawer-action-item" id="btn-audit-ledger" title="View Session Action History Ledger">
             <span>Audit Ledger</span>
           </button>
         </div>
       </div>
+
+      <!-- Pane 6: Create & Modify Interactive PDF Forms -->
+      <div class="sidebar-pane" id="sidebar-pane-forms">
+        <div class="sidebar-header">
+          <span class="page-mgmt-title">Forms Studio</span>
+          <div class="sidebar-actions">
+            <button type="button" class="opt2-drawer-close" data-close-drawer title="Collapse Panel">&times;</button>
+          </div>
+        </div>
+        <div class="sidebar-pane-body opt2-pane-stack">
+          <div class="opt2-pane-group-title">Create Forms</div>
+          <button type="button" class="opt2-drawer-action-item" id="btn-forms-create-new">
+            <span>Create New Form PDF</span>
+            <span class="pro-dd-badge pm-badge-blue">New</span>
+          </button>
+          <button type="button" class="opt2-drawer-action-item" id="btn-forms-insert-doc">
+            <span>Insert Form into Document</span>
+            <span class="pro-dd-badge pm-badge-teal">Insert</span>
+          </button>
+
+          <div class="opt2-pane-group-title">Modify &amp; Fill Forms</div>
+          <button type="button" class="opt2-drawer-action-item" id="btn-forms-modify-existing">
+            <span>Modify Existing Form Fields</span>
+            <span class="pro-dd-badge">Edit</span>
+          </button>
+          <button type="button" class="opt2-drawer-action-item" id="btn-forms-auto-detect">
+            <span>Auto-Detect Form Fields</span>
+            <span class="pro-dd-badge pm-badge-teal">Auto</span>
+          </button>
+          <button type="button" class="opt2-drawer-action-item" id="btn-forms-fill-existing">
+            <span>Fill Interactive Form Fields</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Pane 7: Digital Certificate Signing & Cryptographic Verification (PAdES / ISO 32000-1) -->
+      <div class="sidebar-pane" id="sidebar-pane-cert-sign">
+        <div class="sidebar-header">
+          <span class="page-mgmt-title">Certificate Sign</span>
+          <div class="sidebar-actions">
+            <button type="button" class="btn btn-icon" id="btn-cs-verify-now" title="Verify embedded cryptographic signatures">Verify</button>
+            <button type="button" class="opt2-drawer-close" data-close-drawer title="Collapse Panel">&times;</button>
+          </div>
+        </div>
+        <div class="sidebar-pane-body opt2-pane-stack">
+          <div id="cs-drawer-status" class="cs-status-banner cs-status-neutral">
+            <strong>No Document Checked</strong>
+            <div class="cs-status-sub">Open a PDF to verify signatures or digitally sign with an X.509 certificate.</div>
+          </div>
+
+          <div class="opt2-pane-group-title">Digital Certificate Signing</div>
+          <button type="button" class="opt2-drawer-action-item" id="btn-cs-open-studio">
+            <span>Sign with Digital Certificate</span>
+            <span class="pro-dd-badge pm-badge-teal">PAdES</span>
+          </button>
+          <button type="button" class="opt2-drawer-action-item" id="btn-cs-place-box">
+            <span>Place Signature Box on Page</span>
+            <span class="pro-dd-badge pm-badge-blue">Visual</span>
+          </button>
+
+          <div id="cs-verified-list" class="cs-verified-list"></div>
+
+          <div class="opt2-pane-group-title">Testing &amp; Compliance</div>
+          <button type="button" class="opt2-drawer-action-item" id="btn-cs-open-testgen">
+            <span>Generate Test Certificate (.p12)</span>
+            <span class="pro-dd-badge pm-badge-amber">Demo</span>
+          </button>
+
+          <div class="cs-pillars-card">
+            <div class="cs-pillars-title">ISO 32000-1 &amp; PAdES Trust Safeguards</div>
+            <ul>
+              <li><strong>SHA-256 / 384 / 512</strong> only (SHA-1/MD5 blocked)</li>
+              <li><strong>PAdES (/ETSI.CAdES.detached)</strong> + full CA chain</li>
+              <li><strong>RFC 3161 TSA</strong> timestamp + <strong>LTV /DSS</strong></li>
+              <li><strong>Incremental updates</strong> (multi-party safe + DocMDP)</li>
+              <li><strong>Zero disk storage</strong> for .pfx keys &amp; passphrases</li>
+            </ul>
+          </div>
+        </div>
+      </div>
     </aside>
 
-    <!-- Center Main Viewport -->
+    <!-- User-Draggable Left Drawer Resize Splitter (up to 2x width + double-click retract) -->
+    <div class="sidebar-resize-handle" id="sidebar-resize-handle" role="separator" aria-orientation="vertical" aria-label="Resize left submenu panel" title="Drag to resize left panel (up to 2× width) — double-click to collapse">
+      <span class="sidebar-resize-grip" aria-hidden="true"></span>
+    </div>
+
+    <!-- Center Main Viewport Column (PDF Canvas Area + Slim Word-Style Bottom Status Bar) -->
+    <div class="viewport-column" id="viewport-column">
     <main class="viewport" id="viewport">
-      <!-- Context-Aware Dynamic Feature Bar (Pops up ONLY for active/detected commercial workflows -->
+      <!-- Context-Aware Dynamic Feature Bar (Pops up ONLY for active/detected commercial workflows; backup always in main menus) -->
       <div class="contextual-feature-bar" id="contextual-feature-bar" style="display: none;" role="region" aria-label="Contextual Tool Bar">
         <span class="cfb-badge" id="cfb-badge">OCR</span>
         <span class="cfb-message" id="cfb-message">Scanned pages detected.</span>
@@ -1148,22 +1435,117 @@
           <button type="button" class="fr-action-btn fr-action-primary" id="fr-replace-all-btn">Replace All</button>
         </div>
       </div>
-      <!-- Empty State before opening PDF -->
+      <!-- Empty State before opening PDF — Transparent Floating Dragon (Dragon-Only Shine + 3.6s Neon-Red Eye Pulse) -->
       <div class="empty-state" id="empty-state">
-        <div class="empty-icon">
-          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/>
-            <polyline points="14 2 14 8 20 8"/>
-          </svg>
+        <div class="empty-dragon-stage">
+          <img src="images/dragon_hero.png?v=1.0.0" alt="pdfEditor" class="empty-dragon-img" decoding="async" fetchpriority="high">
+          <span class="empty-dragon-shine" aria-hidden="true"></span>
+          <span class="empty-dragon-eye empty-dragon-eye-left" aria-hidden="true"></span>
+          <span class="empty-dragon-eye empty-dragon-eye-right" aria-hidden="true"></span>
         </div>
-        <h3 class="empty-title">Select a PDF File to Start Editing</h3>
-        <p class="empty-desc">Upload any PDF document to edit text, blackout sensitive info, highlight text, insert images, add/shuffle pages, and export updated PDF.</p>
-        <label for="pdf-file-input" class="btn btn-primary" id="btn-open-file-center" style="cursor: pointer;">Choose PDF File</label>
+        <label for="pdf-file-input" class="btn btn-primary empty-choose-btn" id="btn-open-file-center">Choose PDF File</label>
       </div>
 
       <!-- PDF Rendered Pages Container -->
       <div id="pages-container"></div>
     </main>
+
+    <!-- Slim Word-Style Document Status Bar (PDF Workspace Only — Never Overlaps Left Rail) -->
+    <footer class="word-status-bar" id="word-status-bar" role="status" aria-label="Document Status Bar" style="display: none;">
+      <div class="wsb-left">
+        <button type="button" class="wsb-item wsb-btn" id="wsb-page-indicator" title="Current page / Total pages (Click to jump)">
+          <span>Page <strong id="wsb-cur-page">1</strong> of <strong id="wsb-total-pages">1</strong></span>
+        </button>
+        <span class="wsb-vsep" aria-hidden="true"></span>
+        <span class="wsb-item" id="wsb-word-count" title="Word count on current page">0 words</span>
+      </div>
+
+      <div class="wsb-center" id="wsb-center">
+        <span class="wsb-telemetry" id="wsb-telemetry" title="Live canvas coordinates, selection span &amp; selected object properties"></span>
+      </div>
+
+      <div class="wsb-right">
+        <div class="wsb-view-modes" role="group" aria-label="Page View Mode">
+          <button type="button" class="wsb-mode-btn active" id="wsb-view-single" title="Single Page View" aria-pressed="true">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"></rect><line x1="8" y1="8" x2="16" y2="8"></line><line x1="8" y1="12" x2="16" y2="12"></line></svg>
+          </button>
+          <button type="button" class="wsb-mode-btn" id="wsb-view-two" title="Two Pages (Reading Mode)" aria-pressed="false">
+            <svg width="14" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="9" height="16" rx="1.5"></rect><rect x="13" y="4" width="9" height="16" rx="1.5"></rect></svg>
+          </button>
+        </div>
+        <span class="wsb-vsep" aria-hidden="true"></span>
+        <div class="wsb-zoom-wrap" aria-label="Zoom Controls">
+          <button type="button" class="wsb-zoom-btn" id="wsb-zoom-out" title="Zoom Out">&minus;</button>
+          <input type="range" class="wsb-zoom-slider" id="wsb-zoom-slider" min="50" max="300" step="5" value="100" aria-label="Zoom Percentage">
+          <button type="button" class="wsb-zoom-btn" id="wsb-zoom-in" title="Zoom In">+</button>
+          <button type="button" class="wsb-zoom-pct" id="wsb-zoom-pct" title="Reset Zoom to 100%">100%</button>
+        </div>
+      </div>
+    </footer>
+    </div>
+
+    <!-- Right-Side Collapsible Page-Wise Comments Panel (with threaded replies) -->
+    <aside class="right-comments-panel" id="right-comments-panel" aria-label="Document Comments Panel">
+      <div class="rcp-header">
+        <div class="rcp-title-wrap">
+          <h3 class="rcp-heading">Comments</h3>
+          <span class="rcp-total-badge" id="rcp-total-badge">0</span>
+        </div>
+        <button type="button" class="rcp-close-btn" id="btn-close-right-comments" title="Hide Comments Panel">&times;</button>
+      </div>
+      <div class="rcp-body" id="rcp-body">
+        <div class="rcp-empty">No comments in this document yet. Select text or an object and add a comment to start a discussion.</div>
+      </div>
+    </aside>
+
+    <!-- Right-Edge Docked Vertical Tabs (Comments moved up + Compact Navigation trigger below) -->
+    <div class="right-edge-tabs-dock" id="right-edge-tabs-dock">
+      <button type="button" class="right-comments-toggle-btn" id="btn-toggle-comments-panel" title="Show / Hide Comments Panel" aria-expanded="false">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+        <span class="rcp-toggle-label">Comments</span>
+        <span class="rcp-toggle-count" id="rcp-toggle-count">0</span>
+      </button>
+      <button type="button" class="right-nav-toggle-btn" id="btn-toggle-nav-pad" title="Show / Hide Quick Navigation Controls" aria-expanded="false" aria-controls="quick-nav-pad">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 9 2 12 5 15"></polyline><polyline points="9 5 12 2 15 5"></polyline><polyline points="15 19 12 22 9 19"></polyline><polyline points="19 9 22 12 19 15"></polyline><line x1="2" y1="12" x2="22" y2="12"></line><line x1="12" y1="2" x2="12" y2="22"></line></svg>
+        <span class="rnt-toggle-label">Navigation</span>
+      </button>
+    </div>
+
+    <!-- Compact Floating Quick Navigation Pad (Arrows + Home/End + GoTo Page — No Full-Side Sliding Window) -->
+    <div class="quick-nav-pad" id="quick-nav-pad" role="region" aria-label="Quick Page Navigation">
+      <div class="qnp-head">
+        <span class="qnp-title">Navigate</span>
+        <span class="qnp-page-status" id="qnp-page-status">1 / 1</span>
+        <button type="button" class="qnp-close" id="btn-close-nav-pad" title="Hide Navigation Controls" aria-label="Hide Navigation Controls">&times;</button>
+      </div>
+      <div class="qnp-arrow-grid">
+        <button type="button" class="qnp-btn qnp-btn-jump" id="qnp-btn-home" title="Home — Jump to First Page">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="11 17 6 12 11 7"></polyline><polyline points="18 17 13 12 18 7"></polyline></svg>
+          <span>Home</span>
+        </button>
+        <button type="button" class="qnp-btn qnp-btn-dir" id="qnp-btn-up" title="Move Up (Scroll Up)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
+        </button>
+        <button type="button" class="qnp-btn qnp-btn-jump" id="qnp-btn-end" title="End — Jump to Last Page">
+          <span>End</span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="13 17 18 12 13 7"></polyline><polyline points="6 17 11 12 6 7"></polyline></svg>
+        </button>
+        <button type="button" class="qnp-btn qnp-btn-dir" id="qnp-btn-left" title="Previous Page">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        </button>
+        <button type="button" class="qnp-btn qnp-btn-dir" id="qnp-btn-down" title="Move Down (Scroll Down)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </button>
+        <button type="button" class="qnp-btn qnp-btn-dir" id="qnp-btn-right" title="Next Page">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        </button>
+      </div>
+      <div class="qnp-goto-row">
+        <label class="qnp-goto-lbl" for="qnp-goto-input">GoTo</label>
+        <input type="text" class="qnp-goto-input" id="qnp-goto-input" inputmode="numeric" maxlength="5" placeholder="Pg #" autocomplete="off" aria-label="Go to page number">
+        <button type="button" class="qnp-goto-btn" id="qnp-goto-btn" title="Jump to entered page">Go</button>
+      </div>
+    </div>
   </div>
 
   <!-- Floating Text Selection Quick Toolbar (Shows automatically on text highlight) -->
@@ -1262,6 +1644,22 @@
       </svg>
       Fill
     </button>
+    <button id="btn-obj-replace-image" title="Replace Image In-Place (keeps slot &amp; position)" style="display: none;">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+        <circle cx="8.5" cy="8.5" r="1.5"></circle>
+        <polyline points="21 15 16 10 5 21"></polyline>
+      </svg>
+      Replace
+    </button>
+    <button id="btn-obj-crop-image" title="Crop Selected Image" style="display: none;">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M6.13 1L6 16a2 2 0 0 0 2 2h15"></path>
+        <path d="M1 6.13L16 6a2 2 0 0 1 2 2v15"></path>
+      </svg>
+      Crop
+    </button>
+    <input type="file" id="obj-replace-image-input" accept="image/*" style="display:none;">
     <button id="btn-obj-bring-front" title="Bring Forward (On top of overlapping objects)">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
@@ -1447,7 +1845,7 @@
             </label>
           </div>
           <div id="wm-range-input-container" style="display: none; margin-top: 10px;">
-            <input type="text" id="watermark-range-input" class="form-control" placeholder="e.g. 1-3, 5, 8" style="font-size: 0.85rem;">
+            <input type="text" id="watermark-range-input" class="form-control" placeholder="e.g. All, 1-3, 5, 8" style="font-size: 0.85rem;">
             <span style="font-size: 0.75rem; color: #64748b; margin-top: 4px; display: block;">Enter comma-separated page numbers or ranges (e.g. 1, 3-5).</span>
           </div>
         </div>
@@ -1532,7 +1930,7 @@
 
         <!-- Right Side: Cancel & Apply -->
         <div style="display: flex; gap: 10px;">
-          <button class="btn" id="btn-cancel-watermark" style="padding: 8px 16px;">Cancel</button>
+          <button class="btn" id="btn-cancel-watermark" style="padding: 8px 16px;">Close</button>
           <button class="btn btn-primary" id="btn-apply-watermark" style="display: inline-flex; align-items: center; gap: 6px; padding: 8px 18px; font-weight: 600;">
             <span>Apply Watermark</span>
           </button>
@@ -1607,13 +2005,19 @@
               </div>
 
               <!-- Lever 5: Edge Sharpening -->
-              <div class="form-group" id="group-compress-sharpen" style="margin-bottom: 0;">
+              <div class="form-group" id="group-compress-sharpen" style="margin-bottom: 10px;">
                 <label style="display: flex; justify-content: space-between; align-items: center;">
                   <span>5. Edge Sharpening:</span>
                   <strong id="compress-sharpen-label" class="compress-val-badge">0.0 (Off)</strong>
                 </label>
                 <input type="range" id="compress-sharpen-slider" min="0.0" max="2.0" step="0.1" value="0.0" class="range-slider">
               </div>
+
+              <!-- Lever 6: Zero-Loss Font Subsetting -->
+              <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;font-size:12px;font-weight:600;color:#1e293b;">
+                <input type="checkbox" id="compress-subset-fonts-check" checked style="width:15px;height:15px;accent-color:#2563eb;cursor:pointer;">
+                <span>Subset Embedded Fonts (lossless savings on text-heavy PDFs)</span>
+              </label>
             </div>
 
             <!-- GROUP 2 BOX: Target Maximum File Size Limit + Extreme Compression -->
@@ -1664,6 +2068,25 @@
               <p class="zone-desc" id="compress-zone-desc">Text remains sharp, background cleaned, target easily met.</p>
             </div>
 
+            <!-- Live Component Size Breakdown (Images vs Fonts vs Streams) -->
+            <div id="compress-breakdown-card" class="os-breakdown-card" style="display:none;margin-top:10px;">
+              <div class="os-breakdown-head">
+                <span>File Size Breakdown</span>
+                <span id="compress-bd-counts" style="color:#64748b;font-weight:500;"></span>
+              </div>
+              <div class="os-bd-bar">
+                <div id="compress-bd-seg-img" class="os-bd-seg seg-img" style="width:0%;" title="Images"></div>
+                <div id="compress-bd-seg-fnt" class="os-bd-seg seg-fnt" style="width:0%;" title="Fonts"></div>
+                <div id="compress-bd-seg-str" class="os-bd-seg seg-str" style="width:0%;" title="Streams &amp; Metadata"></div>
+              </div>
+              <div class="os-bd-legend">
+                <span><i class="dot-img"></i>Images <strong id="compress-bd-img-pct">0%</strong></span>
+                <span><i class="dot-fnt"></i>Fonts <strong id="compress-bd-fnt-pct">0%</strong></span>
+                <span><i class="dot-str"></i>Streams <strong id="compress-bd-str-pct">0%</strong></span>
+              </div>
+              <div id="compress-bd-tip" class="os-bd-tip"></div>
+            </div>
+
             <!-- Actual Optimization Result (Shows after run) -->
             <div class="preview-card" id="compress-preview-card" style="display: none; margin-top: 12px;">
               <div>
@@ -1690,7 +2113,7 @@
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>
           Reject & Discard
         </button>
-        <button class="btn" id="btn-cancel-compress">Cancel</button>
+        <button class="btn" id="btn-cancel-compress">Close</button>
         <button class="btn btn-primary" id="btn-execute-compress">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>
           Run Compression & Preview
@@ -1854,7 +2277,7 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button class="btn" id="btn-cancel-table">Cancel</button>
+        <button class="btn" id="btn-cancel-table">Close</button>
         <button class="btn btn-primary" id="btn-apply-table">Insert Table</button>
       </div>
     </div>
@@ -1900,12 +2323,12 @@
         </div>
         <div class="form-group" style="display: flex; flex-direction: column; gap: 6px;">
           <label style="font-size: 0.82rem; font-weight: 600; color: #334155;">Target Page Range</label>
-          <input type="text" id="border-page-range-input" value="all" placeholder="e.g. 1, 2-5, 8 to 10, or all" style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem;">
+          <input type="text" id="border-page-range-input" value="All" placeholder="e.g. All, 1, 2-5, 8-10" style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem;">
           <span style="font-size: 0.72rem; color: #64748b;">Supports: single pages (1), lists (1, 3, 5), ranges (2-5 or 2 to 5), or 'all'</span>
         </div>
       </div>
       <div class="modal-footer" style="padding: 16px 20px; display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid #e2e8f0;">
-        <button class="btn" id="btn-cancel-borders">Cancel</button>
+        <button class="btn" id="btn-cancel-borders">Close</button>
         <button class="btn btn-primary" id="btn-apply-borders">Add Page Borders</button>
       </div>
     </div>
@@ -1931,7 +2354,7 @@
         </div>
         <div style="display: flex; align-items: center; gap: 10px;">
           <span id="page-matrix-selection-count" style="font-size: 0.8rem; color: #64748b; margin-right: 8px;"></span>
-          <button class="btn" id="btn-cancel-page-matrix" style="background: #ffffff; color: #334155; border: 1px solid #cbd5e1;">Cancel</button>
+          <button class="btn" id="btn-cancel-page-matrix" style="background: #ffffff; color: #334155; border: 1px solid #cbd5e1;">Close</button>
           <button class="btn btn-primary" id="btn-done-page-matrix" style="background: #2563eb; color: #ffffff;">Done</button>
         </div>
       </div>
@@ -2011,6 +2434,7 @@
             <tbody>
               <tr><td class="prop-key">Document Title</td><td class="prop-val" id="prop-title">—</td></tr>
               <tr><td class="prop-key">Author</td><td class="prop-val" id="prop-author">—</td></tr>
+              <tr><td class="prop-key">Last Modified By</td><td class="prop-val" id="prop-general-modified-by">—</td></tr>
               <tr><td class="prop-key">Subject</td><td class="prop-val" id="prop-subject">—</td></tr>
               <tr><td class="prop-key">Keywords / Tags</td><td class="prop-val" id="prop-keywords">—</td></tr>
             </tbody>
@@ -2098,6 +2522,7 @@
                 <tr><td class="prop-key">Certificate / Security Handler</td><td class="prop-val" id="prop-sig-handler">—</td></tr>
               </tbody>
             </table>
+            <div id="prop-sig-extra-list" style="display:none;"></div>
           </div>
 
           <div class="prop-section-title" style="margin-top: 16px;">Navigation &amp; Bookmarks</div>
@@ -2116,7 +2541,8 @@
             <tbody>
               <tr><td class="prop-key">Creation Date &amp; Time</td><td class="prop-val" id="prop-created-date">—</td></tr>
               <tr><td class="prop-key">Last Modification Date &amp; Time</td><td class="prop-val" id="prop-modified-date">—</td></tr>
-              <tr><td class="prop-key">Local Time Zone Offset</td><td class="prop-val" id="prop-timezone-offset">—</td></tr>
+              <tr><td class="prop-key">Last Modified By</td><td class="prop-val" id="prop-modified-by">—</td></tr>
+              <tr><td class="prop-key">Document Time Zone Offset</td><td class="prop-val" id="prop-timezone-offset">—</td></tr>
             </tbody>
           </table>
 
@@ -2129,9 +2555,9 @@
             </tbody>
           </table>
 
-          <div class="prop-section-title" style="margin-top: 16px;">Historical Revision Snapshots &amp; Extraction</div>
-          <div class="prop-scroll-container" id="prop-revisions-container" style="max-height: 160px;">
-            <span style="color: #64748b; font-style: italic;">No incremental revisions detected.</span>
+          <div class="prop-section-title" style="margin-top: 16px;">ISO Revision &amp; Change History (XMP xmpMM:History &amp; Snapshots)</div>
+          <div class="prop-scroll-container" id="prop-revisions-container" style="max-height: 210px;">
+            <span style="color: #64748b; font-style: italic;">Loading revision history...</span>
           </div>
 
           <div class="prop-section-title" style="margin-top: 16px;">XMP Advanced Metadata (XML History)</div>
@@ -2172,6 +2598,7 @@
       </p>
 
       <form id="form-unlock-password" onsubmit="return false;">
+        <input type="text" name="username" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" value="pdf-document" readonly />
         <div style="position: relative; margin-bottom: 8px;">
           <input type="password" id="input-unlock-password" class="form-input" placeholder="Enter document password" style="width: 100%; padding: 10px 42px 10px 14px; font-size: 0.95rem; border: 1.5px solid #cbd5e1; border-radius: 8px; outline: none;" autocomplete="current-password" autofocus />
           <button type="button" id="btn-toggle-unlock-pwd" style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: #64748b; padding: 4px;" title="Show / Hide Password">
@@ -2190,7 +2617,7 @@
         </div>
 
         <div style="display: flex; justify-content: flex-end; gap: 10px;">
-          <button type="button" class="btn" id="btn-cancel-unlock-pwd" style="font-weight: 600;">Cancel</button>
+          <button type="button" class="btn" id="btn-cancel-unlock-pwd" style="font-weight: 600;">Close</button>
           <button type="submit" class="btn btn-primary" id="btn-submit-unlock-pwd" style="background: #ea580c; border-color: #ea580c; font-weight: 600; min-width: 100px;">Unlock</button>
         </div>
       </form>
@@ -2311,13 +2738,14 @@
         <div id="security-view-set" style="display: block;">
           <div id="security-modal-alert" class="security-alert-box"></div>
           <form id="form-set-security" onsubmit="return false;">
+            <input type="text" name="username" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" value="pdf-open-password" readonly />
             <!-- Open Password -->
             <div style="margin-bottom: 14px;">
               <label id="label-new-open-pwd" style="display: block; font-size: 0.82rem; font-weight: 700; color: #1e293b; margin-bottom: 4px;">
                 Document Open Password <span id="req-star-open-pwd" style="color: #ea580c;">*</span> <span id="opt-badge-open-pwd" style="display: none; font-size: 0.72rem; color: #64748b; font-weight: 500;">(Optional)</span>
               </label>
               <div style="position: relative;">
-                <input type="password" id="input-new-open-pwd" class="form-input" placeholder="Required to view document (min 6 chars)" style="width: 100%; padding: 8px 36px 8px 12px; font-size: 0.9rem; border: 1.5px solid #cbd5e1; border-radius: 6px;" />
+                <input type="password" id="input-new-open-pwd" class="form-input" autocomplete="new-password" placeholder="Required to view document (min 6 chars)" style="width: 100%; padding: 8px 36px 8px 12px; font-size: 0.9rem; border: 1.5px solid #cbd5e1; border-radius: 6px;" />
                 <button type="button" class="btn-toggle-eye" data-target="input-new-open-pwd" style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: #64748b;">
                   👁
                 </button>
@@ -2337,15 +2765,18 @@
                 Confirm Open Password <span id="req-star-confirm-pwd" style="color: #ea580c;">*</span> <span id="opt-badge-confirm-pwd" style="display: none; font-size: 0.72rem; color: #64748b; font-weight: 500;">(Optional)</span>
               </label>
               <div style="position: relative;">
-                <input type="password" id="input-confirm-open-pwd" class="form-input" placeholder="Re-type document password" style="width: 100%; padding: 8px 36px 8px 12px; font-size: 0.9rem; border: 1.5px solid #cbd5e1; border-radius: 6px;" />
+                <input type="password" id="input-confirm-open-pwd" class="form-input" autocomplete="new-password" placeholder="Re-type document password" style="width: 100%; padding: 8px 36px 8px 12px; font-size: 0.9rem; border: 1.5px solid #cbd5e1; border-radius: 6px;" />
                 <button type="button" class="btn-toggle-eye" data-target="input-confirm-open-pwd" style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: #64748b;">
                   👁
                 </button>
               </div>
               <div id="pwd-match-indicator" style="font-size: 0.75rem; margin-top: 4px; min-height: 18px; font-weight: 500;"></div>
             </div>
+          </form>
 
-            <!-- Optional Permissions / Owner Password Accordion -->
+          <!-- Optional Permissions / Owner Password (Dedicated form element prevents DOM multi-password warning) -->
+          <form id="form-set-permissions" onsubmit="return false;">
+            <input type="text" name="username" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" value="pdf-owner-password" readonly />
             <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; margin-bottom: 20px;">
               <label style="display: flex; align-items: center; gap: 8px; font-size: 0.82rem; font-weight: 700; color: #334155; cursor: pointer; user-select: none;">
                 <input type="checkbox" id="chk-enable-permissions" style="accent-color: #ea580c;" />
@@ -2358,7 +2789,7 @@
                     Permissions (Owner) Password: <span id="req-star-owner-pwd" style="display: none; color: #ea580c;">*</span>
                   </label>
                   <div style="position: relative;">
-                    <input type="password" id="input-owner-pwd" class="form-input" placeholder="Allows master bypass of restrictions (min 6 chars)" style="width: 100%; padding: 6px 36px 6px 10px; font-size: 0.85rem; border: 1px solid #cbd5e1; border-radius: 5px;" />
+                    <input type="password" id="input-owner-pwd" class="form-input" autocomplete="new-password" placeholder="Allows master bypass of restrictions (min 6 chars)" style="width: 100%; padding: 6px 36px 6px 10px; font-size: 0.85rem; border: 1px solid #cbd5e1; border-radius: 5px;" />
                     <button type="button" class="btn-toggle-eye" data-target="input-owner-pwd" style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: #64748b; font-size: 0.8rem;">
                       👁
                     </button>
@@ -2370,7 +2801,7 @@
                     Confirm Permissions Password:
                   </label>
                   <div style="position: relative;">
-                    <input type="password" id="input-confirm-owner-pwd" class="form-input" placeholder="Re-type permissions password" style="width: 100%; padding: 6px 36px 6px 10px; font-size: 0.85rem; border: 1px solid #cbd5e1; border-radius: 5px;" />
+                    <input type="password" id="input-confirm-owner-pwd" class="form-input" autocomplete="new-password" placeholder="Re-type permissions password" style="width: 100%; padding: 6px 36px 6px 10px; font-size: 0.85rem; border: 1px solid #cbd5e1; border-radius: 5px;" />
                     <button type="button" class="btn-toggle-eye" data-target="input-confirm-owner-pwd" style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: #64748b; font-size: 0.8rem;">
                       👁
                     </button>
@@ -2395,14 +2826,14 @@
                 </div>
               </div>
             </div>
-
-            <div style="display: flex; justify-content: flex-end; gap: 10px;">
-              <button type="button" class="btn" id="btn-cancel-set-security" style="font-weight: 600;">Cancel</button>
-              <button type="submit" class="btn btn-primary" id="btn-apply-set-security" style="background: #ea580c; border-color: #ea580c; font-weight: 600; min-width: 140px;">
-                Protect Document
-              </button>
-            </div>
           </form>
+
+          <div style="display: flex; justify-content: flex-end; gap: 10px;">
+            <button type="button" class="btn" id="btn-cancel-set-security" style="font-weight: 600;">Close</button>
+            <button type="submit" form="form-set-security" class="btn btn-primary" id="btn-apply-set-security" style="background: #ea580c; border-color: #ea580c; font-weight: 600; min-width: 140px;">
+              Protect Document
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -2549,7 +2980,7 @@
     </div>
   </div>
 
-  <!-- Global Persistent Background Task Progress Card (Bottom-Right — stays visible 0% -> 100% -->
+  <!-- Global Persistent Background Task Progress Card (Bottom-Right — stays visible 0% -> 100% + FIFO Action Queue on top) -->
   <div id="bg-task-progress-card" class="bg-task-progress-card" role="status" aria-live="polite" style="display: none;">
     <div class="bg-task-queue-panel" id="bg-task-queue-panel" style="display: none;">
       <div class="bg-task-queue-header">
@@ -2565,7 +2996,8 @@
       </div>
       <div class="bg-task-right">
         <span class="bg-task-pct" id="bg-task-pct">0%</span>
-        <button type="button" class="bg-task-close" id="bg-task-close" title="Hide">&times;</button>
+        <button type="button" class="bg-task-minimize" id="bg-task-minimize" title="Minimize to Top Bar">&minus;</button>
+        <button type="button" class="bg-task-close" id="bg-task-close" title="Cancel Running Task">&times;</button>
       </div>
     </div>
     <div class="bg-task-track">
@@ -2583,7 +3015,9 @@
   <!-- Formatting Tooltip (Auto-dismissing) -->
   <div id="formatting-tooltip" class="formatting-tooltip"></div>
 
-  <!-- COMMERCIAL PDF FEATURE SUITE MODALS (10 Features — Clean Light Mode) -->
+  <!-- ═══════════════════════════════════════════════════════════════════════
+       COMMERCIAL PDF FEATURE SUITE MODALS (10 Features — Clean Light Mode)
+       ═══════════════════════════════════════════════════════════════════════ -->
 
   <!-- 1. OCR Studio Modal -->
   <div class="modal-overlay" id="modal-ocr">
@@ -2599,7 +3033,7 @@
         <div class="cf-grid-2">
           <div class="cf-field">
             <label for="ocr-page-range">Pages to Recognize</label>
-            <input type="text" id="ocr-page-range" class="cf-input" value="all" placeholder="all, current, or 1-3,5">
+            <input type="text" id="ocr-page-range" class="cf-input" value="All" placeholder="All, current, or 1-3, 5">
           </div>
           <div class="cf-field">
             <label for="ocr-language">Language</label>
@@ -2618,7 +3052,17 @@
           <input type="checkbox" id="ocr-auto-deskew" checked>
           <span>Auto-Deskew crooked scanned pages before running OCR</span>
         </label>
-        <div id="ocr-result-box" class="cf-result-box" style="display: none;">
+        <label class="cf-check-row" style="margin-top:6px;">
+          <input type="checkbox" id="ocr-multi-column" checked>
+          <span>Smart Multi-Column Reading Order (prevents 2-column scans from mixing lines)</span>
+        </label>
+        <div id="ocr-lang-hint" style="font-size:11.5px;color:var(--text-muted);margin-top:6px;display:none;"></div>
+        <div id="ocr-result-box" class="cf-result-box ocr-review-expanded" style="display: none;">
+          <div class="ocr-review-banner">
+            <span class="ocr-review-badge">Review OCR Results</span>
+            <p id="ocr-review-narrative" class="ocr-review-narrative"></p>
+            <div id="ocr-review-stats" class="ocr-review-stats"></div>
+          </div>
           <div class="cf-result-header">
             <strong id="ocr-result-summary">Recognized text preview</strong>
             <button type="button" class="btn cf-btn-sm" id="btn-ocr-copy-text">Copy Text</button>
@@ -2626,9 +3070,14 @@
           <textarea id="ocr-extracted-preview" class="cf-textarea" rows="5" readonly></textarea>
         </div>
       </div>
-      <div class="cf-modal-footer">
+      <div class="cf-modal-footer" id="ocr-modal-footer-default">
         <button type="button" class="btn" data-close-modal="modal-ocr">Close</button>
         <button type="button" class="btn btn-primary" id="btn-run-ocr">Run Offline OCR</button>
+      </div>
+      <div class="cf-modal-footer" id="ocr-modal-footer-review" style="display: none;">
+        <button type="button" class="btn" id="btn-ocr-review-close" data-close-modal="modal-ocr">Close</button>
+        <button type="button" class="btn ocr-btn-reject" id="btn-ocr-reject">Reject &amp; Retry</button>
+        <button type="button" class="btn btn-primary ocr-btn-accept" id="btn-ocr-accept">Accept &amp; Apply Changes</button>
       </div>
     </div>
   </div>
@@ -2665,7 +3114,7 @@
           <div class="cf-grid-2">
             <div class="cf-field">
               <label for="sig-type-input">Full Name or Initials</label>
-              <input type="text" id="sig-type-input" class="cf-input" placeholder="e.g. Workspace User">
+              <input type="text" id="sig-type-input" class="cf-input" placeholder="e.g. Rajesh Prasad">
             </div>
             <div class="cf-field">
               <label for="sig-type-style">Handwriting Style</label>
@@ -2691,7 +3140,7 @@
         </div>
       </div>
       <div class="cf-modal-footer">
-        <button type="button" class="btn" data-close-modal="modal-signature-vault">Cancel</button>
+        <button type="button" class="btn" data-close-modal="modal-signature-vault">Close</button>
         <button type="button" class="btn" id="btn-sig-save-only">Save Signature</button>
         <button type="button" class="btn btn-primary" id="btn-sig-save-place">Save &amp; Place on Page</button>
       </div>
@@ -2732,11 +3181,15 @@
           <div class="cf-field"><label>Bates Prefix</label><input type="text" id="hf-bates-prefix" class="cf-input" value="INV-"></div>
           <div class="cf-field"><label>Start #</label><input type="number" id="hf-bates-start" class="cf-input" value="1" min="0"></div>
           <div class="cf-field"><label>Font Size (pt)</label><input type="number" id="hf-font-size" class="cf-input" value="10" min="6" max="24"></div>
-          <div class="cf-field"><label>Color</label><input type="color" id="hf-color" class="cf-input" value="#334155" style="height:34px;padding:2px;"></div>
+          <div class="cf-field"><label>Custom Color</label><input type="color" id="hf-color" class="cf-input" value="#334155" style="height:34px;padding:2px;"></div>
+        </div>
+        <div class="cf-doc-colors-row" id="hf-doc-colors-bar" aria-label="Document Colors">
+          <span class="cf-doc-colors-lbl">Document Colors (Top 5):</span>
+          <div class="cf-doc-colors-swatches" data-swatches></div>
         </div>
 
         <div class="cf-grid-2" style="margin-top: 8px; align-items: center;">
-          <div class="cf-field"><label>Pages</label><input type="text" id="hf-page-range" class="cf-input" value="all" placeholder="all or 2-10"></div>
+          <div class="cf-field"><label>Pages</label><input type="text" id="hf-page-range" class="cf-input" value="All" placeholder="All or 2-10"></div>
           <label class="cf-check-row" style="margin-top: 14px;">
             <input type="checkbox" id="hf-skip-first">
             <span>Skip Cover Page (Page 1)</span>
@@ -2751,7 +3204,7 @@
       </div>
       <div class="cf-modal-footer">
         <button type="button" class="btn cf-btn-danger-outline" id="btn-hf-remove" style="margin-right:auto;">Remove Headers/Footers</button>
-        <button type="button" class="btn" data-close-modal="modal-headers-footers">Cancel</button>
+        <button type="button" class="btn" data-close-modal="modal-headers-footers">Close</button>
         <button type="button" class="btn btn-primary" id="btn-hf-apply">Apply Headers &amp; Footers</button>
       </div>
     </div>
@@ -3028,6 +3481,8 @@
             <option value="extract_range" selected>Extract Specific Pages to Single PDF</option>
             <option value="split_every_n">Split Every N Pages (ZIP)</option>
             <option value="split_single_pages">Burst Every Page into Separate PDFs (ZIP)</option>
+            <option value="split_bookmarks">Split by Top-Level Bookmarks / Chapters (ZIP)</option>
+            <option value="split_max_size">Split by Maximum File Size Limit (ZIP)</option>
           </select>
         </div>
         <div class="cf-field" id="split-range-group" style="margin-top:10px;">
@@ -3038,9 +3493,22 @@
           <label for="split-every-n">Pages Per File</label>
           <input type="number" id="split-every-n" class="cf-input" value="2" min="1">
         </div>
+        <div class="cf-field" id="split-bookmarks-group" style="margin-top:10px; display:none;">
+          <label for="split-bookmark-level">Bookmark Depth Level</label>
+          <select id="split-bookmark-level" class="cf-input">
+            <option value="1" selected>Level 1 (Top-Level Chapters Only)</option>
+            <option value="2">Up to Level 2 (Chapters + Sections)</option>
+          </select>
+          <small style="color:var(--text-muted);font-size:11.5px;margin-top:4px;">Each split PDF is automatically named after its bookmark title inside the ZIP.</small>
+        </div>
+        <div class="cf-field" id="split-max-size-group" style="margin-top:10px; display:none;">
+          <label for="split-max-mb">Maximum Size Per Output PDF (MB)</label>
+          <input type="number" id="split-max-mb" class="cf-input" value="5" min="0.1" max="500" step="0.5">
+          <small style="color:var(--text-muted);font-size:11.5px;margin-top:4px;">Ideal for email attachment limits (e.g., 5 MB or 10 MB per part).</small>
+        </div>
       </div>
       <div class="cf-modal-footer">
-        <button type="button" class="btn" data-close-modal="modal-split-extract">Cancel</button>
+        <button type="button" class="btn" data-close-modal="modal-split-extract">Close</button>
         <button type="button" class="btn btn-primary" id="btn-run-split-extract">Extract / Split</button>
       </div>
     </div>
@@ -3074,13 +3542,58 @@
           </div>
         </div>
         <div class="cf-field" style="margin-top:10px;">
-          <label for="exp-img-range">Pages</label>
-          <input type="text" id="exp-img-range" class="cf-input" value="all" placeholder="all or 1-3">
+          <label for="exp-img-range">Pages to Export</label>
+          <input type="text" id="exp-img-range" class="cf-input" value="All" placeholder="e.g. All, current, 3, 4, 5-7, 10">
+          <small style="color:var(--text-muted);font-size:11.5px;margin-top:4px;line-height:1.4;display:flex;align-items:center;flex-wrap:wrap;gap:2px;">Examples: <strong>all</strong> (whole PDF)<span class="cf-ex-sep" aria-hidden="true"></span><strong>current</strong> (active page)<span class="cf-ex-sep" aria-hidden="true"></span><strong>3, 4, 5-7</strong><span class="cf-ex-sep" aria-hidden="true"></span><strong>1-3, 8, 12-15</strong></small>
         </div>
       </div>
       <div class="cf-modal-footer">
-        <button type="button" class="btn" data-close-modal="modal-export-images">Cancel</button>
+        <button type="button" class="btn" data-close-modal="modal-export-images">Close</button>
         <button type="button" class="btn btn-primary" id="btn-run-export-images">Export Images</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6B2. Unified Page Scope Dialog for Word (.docx), Tables to Excel (.xlsx) & Extract Text (.txt) -->
+  <div class="modal-overlay" id="modal-export-range">
+    <div class="modal-card cf-modal-card" style="max-width: 490px;">
+      <div class="cf-modal-header">
+        <div>
+          <h3 class="cf-modal-title" id="exp-range-modal-title">Export Document</h3>
+          <p class="cf-modal-sub" id="exp-range-modal-sub">Choose whether to export the whole document or specific pages.</p>
+        </div>
+        <button type="button" class="modal-close cf-close-x" data-close-modal="modal-export-range">&times;</button>
+      </div>
+      <div class="cf-modal-body">
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <label class="cf-check-row" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;cursor:pointer;align-items:flex-start;">
+            <input type="radio" name="exp-range-scope" value="all" id="exp-scope-all" checked style="margin-top:3px;">
+            <div style="flex:1;">
+              <div><strong>Whole document</strong> <span id="exp-scope-all-count" style="color:var(--text-muted);font-size:12px;"></span></div>
+              <div id="exp-scope-all-hint" class="cf-scope-hint" style="display:none;">Searches whole document for tables and exports them to Excel.</div>
+            </div>
+          </label>
+          <label class="cf-check-row" id="exp-scope-current-row" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;cursor:pointer;align-items:flex-start;">
+            <input type="radio" name="exp-range-scope" value="current" id="exp-scope-current" style="margin-top:3px;">
+            <div style="flex:1;">
+              <div><strong>Current page only</strong> <span id="exp-scope-cur-num" style="color:var(--text-muted);font-size:12px;"></span></div>
+              <div id="exp-scope-cur-table-status" class="cf-scope-table-status" style="display:none;"></div>
+            </div>
+          </label>
+          <label class="cf-check-row" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;cursor:pointer;align-items:flex-start;">
+            <input type="radio" name="exp-range-scope" value="custom" id="exp-scope-custom" style="margin-top:3px;">
+            <div style="flex:1;">
+              <div><strong>Custom pages</strong></div>
+              <input type="text" id="exp-range-custom-input" class="cf-input" style="margin-top:6px;" placeholder="e.g. All, 1, 2, 3-7, 9">
+              <div class="cf-examples-line">Examples: <strong>1, 2, 3-7, 9</strong><span class="cf-ex-sep" aria-hidden="true"></span><strong>11</strong><span class="cf-ex-sep" aria-hidden="true"></span><strong>1-3, 8, 12-15</strong></div>
+            </div>
+          </label>
+        </div>
+        <div id="exp-range-summary-box" class="cf-export-summary" style="display:none;"></div>
+      </div>
+      <div class="cf-modal-footer">
+        <button type="button" class="btn" data-close-modal="modal-export-range">Close</button>
+        <button type="button" class="btn btn-primary" id="btn-run-export-range">Export</button>
       </div>
     </div>
   </div>
@@ -3140,7 +3653,7 @@
         </label>
       </div>
       <div class="cf-modal-footer">
-        <button type="button" class="btn" data-close-modal="modal-images-to-pdf">Cancel</button>
+        <button type="button" class="btn" data-close-modal="modal-images-to-pdf">Close</button>
         <button type="button" class="btn btn-primary" id="btn-run-img2pdf">Create &amp; Open PDF</button>
       </div>
     </div>
@@ -3214,7 +3727,7 @@
         </label>
       </div>
       <div class="cf-modal-footer">
-        <button type="button" class="btn" data-close-modal="modal-add-link">Cancel</button>
+        <button type="button" class="btn" data-close-modal="modal-add-link">Close</button>
         <button type="button" class="btn btn-primary" id="btn-confirm-add-link">Save Link to PDF</button>
       </div>
     </div>
@@ -3247,7 +3760,7 @@
         </div>
       </div>
       <div class="cf-modal-footer">
-        <button type="button" class="btn" data-close-modal="modal-flatten-sanitize">Cancel</button>
+        <button type="button" class="btn" data-close-modal="modal-flatten-sanitize">Close</button>
         <button type="button" class="btn btn-primary" id="btn-run-flatten-sanitize">Flatten &amp; Sanitize Now</button>
       </div>
     </div>
@@ -3294,7 +3807,7 @@
     </div>
   </div>
 
-  <!-- 11. Enhance Quality Suite Modal (Movable, Checkbox-Driven, Real Progress Bar & Live -->
+  <!-- 11. Enhance Quality Suite Modal (Movable, Checkbox-Driven, Real Progress Bar & Live Report) -->
   <div class="modal-overlay" id="modal-enhance-quality">
     <div class="modal-card cf-modal-card eq-modal-card" style="max-width: 680px;">
       <div class="cf-modal-header">
@@ -3434,7 +3947,7 @@
     </div>
   </div>
 
-  <!-- 12. Common Shapes Library Modal (Draw.io / MS Word–style Vector Gallery + Draw-on-Page) -->
+  <!-- 12. Common Shapes Library Modal (Vector Gallery + Draw-on-Page) -->
   <div class="modal-overlay" id="modal-shapes-library">
     <div class="modal-card cf-modal-card shapes-modal-card">
       <div class="cf-modal-header shapes-modal-header">
@@ -3559,27 +4072,83 @@
 
   <!-- 13. Page Background Color Modal -->
   <div class="modal-overlay" id="modal-page-bg">
-    <div class="modal-card cf-modal-card" style="max-width: 440px;">
+    <div class="modal-card cf-modal-card" style="max-width: 540px;">
       <div class="cf-modal-header">
         <div>
           <h3 class="cf-modal-title">Page Background Color</h3>
-          <p class="cf-modal-sub">Apply a clean background tint underneath text &amp; images.</p>
+          <p class="cf-modal-sub">Apply a clean background color underneath text &amp; graphics.</p>
         </div>
         <button type="button" class="modal-close cf-close-x" data-close-modal="modal-page-bg">&times;</button>
       </div>
-      <div class="cf-modal-body" style="display:flex;flex-direction:column;gap:12px;">
+      <div class="cf-modal-body" style="display:flex;flex-direction:column;gap:14px;">
         <div>
-          <label style="font-size:12px;font-weight:600;display:block;margin-bottom:6px;">Choose Color</label>
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <input type="color" id="page-bg-color-input" value="#fffbeb" style="width:42px;height:32px;border:1px solid #cbd5e1;border-radius:6px;cursor:pointer;">
-            <button type="button" class="pg-bg-swatch" data-bg="#ffffff" style="background:#ffffff;" title="Pure White"></button>
-            <button type="button" class="pg-bg-swatch" data-bg="#fffbeb" style="background:#fffbeb;" title="Warm Cream"></button>
-            <button type="button" class="pg-bg-swatch" data-bg="#f0f9ff" style="background:#f0f9ff;" title="Soft Sky"></button>
-            <button type="button" class="pg-bg-swatch" data-bg="#f0fdf4" style="background:#f0fdf4;" title="Mint Paper"></button>
-            <button type="button" class="pg-bg-swatch" data-bg="#fdf2f8" style="background:#fdf2f8;" title="Soft Rose"></button>
-            <button type="button" class="pg-bg-swatch" data-bg="#f8fafc" style="background:#f8fafc;" title="Cool Slate"></button>
+          <div class="pg-bg-section-label">
+            <span>Choose Color — Smart Page Tones</span>
+            <span class="pg-bg-section-hint">Auto-detected + paper presets</span>
+          </div>
+          <div id="page-bg-smart-swatches" class="pg-bg-smart-grid">
+            <button type="button" class="pg-bg-swatch" data-bg="#FFFFFF" title="Pure White (#FFFFFF)"><span class="pg-bg-swatch-fill" style="background:#FFFFFF;"></span><span class="pg-bg-swatch-name">Pure</span></button>
+            <button type="button" class="pg-bg-swatch" data-bg="#FFFBEB" title="Warm Cream (#FFFBEB)"><span class="pg-bg-swatch-fill" style="background:#FFFBEB;"></span><span class="pg-bg-swatch-name">Warm</span></button>
+            <button type="button" class="pg-bg-swatch" data-bg="#FAF5EF" title="Soft Ivory (#FAF5EF)"><span class="pg-bg-swatch-fill" style="background:#FAF5EF;"></span><span class="pg-bg-swatch-name">Ivory</span></button>
+            <button type="button" class="pg-bg-swatch" data-bg="#F0F9FF" title="Soft Sky (#F0F9FF)"><span class="pg-bg-swatch-fill" style="background:#F0F9FF;"></span><span class="pg-bg-swatch-name">Sky</span></button>
+            <button type="button" class="pg-bg-swatch" data-bg="#F0FDF4" title="Mint Paper (#F0FDF4)"><span class="pg-bg-swatch-fill" style="background:#F0FDF4;"></span><span class="pg-bg-swatch-name">Mint</span></button>
+            <button type="button" class="pg-bg-swatch" data-bg="#FDF2F8" title="Soft Rose (#FDF2F8)"><span class="pg-bg-swatch-fill" style="background:#FDF2F8;"></span><span class="pg-bg-swatch-name">Rose</span></button>
+            <button type="button" class="pg-bg-swatch" data-bg="#F5F3FF" title="Lavender Mist (#F5F3FF)"><span class="pg-bg-swatch-fill" style="background:#F5F3FF;"></span><span class="pg-bg-swatch-name">Lavender</span></button>
+            <button type="button" class="pg-bg-swatch" data-bg="#F1F5F9" title="Cool Slate (#F1F5F9)"><span class="pg-bg-swatch-fill" style="background:#F1F5F9;"></span><span class="pg-bg-swatch-name">Slate</span></button>
           </div>
         </div>
+
+        <div>
+          <div class="pg-bg-section-label">
+            <span>Signature Theme Colors</span>
+            <span class="pg-bg-section-hint">High-impact cover &amp; accent palettes</span>
+          </div>
+          <div class="pg-bg-theme-grid">
+            <button type="button" class="pg-bg-theme-card" data-bg="#0F172A" title="Shadow Obsidian (#0F172A)">
+              <span class="pg-bg-theme-chip" style="background:#0F172A;"></span>
+              <span class="pg-bg-theme-meta"><span class="pg-bg-theme-title">Shadow Obsidian</span><span class="pg-bg-theme-hex">#0F172A</span></span>
+            </button>
+            <button type="button" class="pg-bg-theme-card" data-bg="#F43F5E" title="Crimson Katana (#F43F5E)">
+              <span class="pg-bg-theme-chip" style="background:#F43F5E;"></span>
+              <span class="pg-bg-theme-meta"><span class="pg-bg-theme-title">Crimson Katana</span><span class="pg-bg-theme-hex">#F43F5E</span></span>
+            </button>
+            <button type="button" class="pg-bg-theme-card" data-bg="#0EA5E9" title="Electric Shuriken (#0EA5E9)">
+              <span class="pg-bg-theme-chip" style="background:#0EA5E9;"></span>
+              <span class="pg-bg-theme-meta"><span class="pg-bg-theme-title">Electric Shuriken</span><span class="pg-bg-theme-hex">#0EA5E9</span></span>
+            </button>
+            <button type="button" class="pg-bg-theme-card" data-bg="#10B981" title="Jade Smoke (#10B981)">
+              <span class="pg-bg-theme-chip" style="background:#10B981;"></span>
+              <span class="pg-bg-theme-meta"><span class="pg-bg-theme-title">Jade Smoke</span><span class="pg-bg-theme-hex">#10B981</span></span>
+            </button>
+            <button type="button" class="pg-bg-theme-card" data-bg="#F59E0B" title="Solar Lantern (#F59E0B)">
+              <span class="pg-bg-theme-chip" style="background:#F59E0B;"></span>
+              <span class="pg-bg-theme-meta"><span class="pg-bg-theme-title">Solar Lantern</span><span class="pg-bg-theme-hex">#F59E0B</span></span>
+            </button>
+            <button type="button" class="pg-bg-theme-card" data-bg="#8B5CF6" title="Phantom Violet (#8B5CF6)">
+              <span class="pg-bg-theme-chip" style="background:#8B5CF6;"></span>
+              <span class="pg-bg-theme-meta"><span class="pg-bg-theme-title">Phantom Violet</span><span class="pg-bg-theme-hex">#8B5CF6</span></span>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <div class="pg-bg-section-label">
+            <span>Custom Color Palette</span>
+            <span class="pg-bg-section-hint">Click spectrum, color picker, or enter HEX</span>
+          </div>
+          <div class="pg-bg-palette-box">
+            <div id="page-bg-spectrum" class="pg-bg-spectrum" title="Click or drag along spectrum to pick a custom hue"></div>
+            <div class="pg-bg-custom-row">
+              <input type="color" id="page-bg-color-input" value="#fffbeb" title="Open Full System Color Picker" style="width:42px;height:32px;border:1px solid #cbd5e1;border-radius:6px;cursor:pointer;padding:2px;background:#fff;">
+              <input type="text" id="page-bg-hex-input" class="pg-bg-hex-input" value="#FFFBEB" maxlength="7" aria-label="Hex color code" placeholder="#RRGGBB">
+              <div id="page-bg-live-preview" class="pg-bg-live-preview" style="background:#FFFBEB;color:#0F172A;">
+                <span>Aa Page Preview</span>
+                <span class="pg-bg-prev-hex">#FFFBEB</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div>
           <label style="font-size:12px;font-weight:600;display:block;margin-bottom:6px;">Apply To</label>
           <select id="page-bg-scope" class="select-input" style="width:100%;">
@@ -3587,11 +4156,11 @@
             <option value="all">All Pages</option>
             <option value="custom">Selected Pages (e.g. 1, 3-5)</option>
           </select>
-          <input type="text" id="page-bg-range" class="select-input" placeholder="e.g. 1, 3-5" style="width:100%;margin-top:8px;display:none;">
+          <input type="text" id="page-bg-range" class="select-input" placeholder="e.g. All, 1, 3-5, 8" style="width:100%;margin-top:8px;display:none;">
         </div>
       </div>
       <div class="cf-modal-footer">
-        <button type="button" class="btn" data-close-modal="modal-page-bg">Cancel</button>
+        <button type="button" class="btn" data-close-modal="modal-page-bg">Close</button>
         <button type="button" class="btn btn-primary" id="btn-apply-page-bg">Apply Background</button>
       </div>
     </div>
@@ -3612,14 +4181,1122 @@
     <button type="button" class="mbb-btn mbb-save" id="mbb-save" data-mbb="save"><span>💾</span><small>Save</small></button>
   </nav>
 
-  <!-- Application Logic Scripts -->
-  <script src="js/landing.js?v=1.0.87"></script>
-  <script src="js/mobile-compat.js?v=1.0.90"></script>
-  <script src="js/responsive-header.js?v=1.0.90"></script>
-  <script src="js/inline-text-editor.js?v=1.0.85"></script>
-  <script src="js/interactive-table-overlay.js?v=1.0.85"></script>
-  <script src="js/pdf-editor-engine.js?v=1.0.85"></script>
-  <script src="js/app.js?v=1.0.90"></script>
-  <script src="js/commercial-features.js?v=1.0.91"></script>
+  <!-- 12. Interactive Form Builder Studio Modal (Create / Modify Forms) -->
+  <div class="modal-overlay" id="modal-form-builder">
+    <div class="modal-card cf-modal-card fb-modal-card">
+      <div class="cf-modal-header fb-modal-header">
+        <div>
+          <h3 class="cf-modal-title">Create &amp; Modify Forms Studio</h3>
+          <p class="cf-modal-sub">Build interactive PDF forms, insert forms into an open document, or modify existing PDF form fields.</p>
+        </div>
+        <div class="fb-top-tabs" role="tablist">
+          <button type="button" class="fb-tab-btn active" data-fb-tab="questions">Questions</button>
+          <button type="button" class="fb-tab-btn" data-fb-tab="preview">Preview</button>
+          <button type="button" class="fb-tab-btn" data-fb-tab="settings">Settings &amp; Theme</button>
+        </div>
+        <button type="button" class="modal-close cf-close-x" data-close-modal="modal-form-builder">&times;</button>
+      </div>
+      <div class="fb-modal-body-wrap">
+        <div class="fb-studio-main" id="fb-studio-main"></div>
+        <div class="fb-floating-tools" id="fb-floating-tools" aria-label="Form Elements Toolbar">
+          <button type="button" class="fb-tool-btn" id="btn-fb-add-question" title="Add Question"><span>＋</span><small>Question</small></button>
+          <button type="button" class="fb-tool-btn" id="btn-fb-add-title" title="Add Title and Description"><span>Tt</span><small>Title</small></button>
+          <button type="button" class="fb-tool-btn" id="btn-fb-add-image" title="Add Image"><span>🖼</span><small>Image</small></button>
+          <button type="button" class="fb-tool-btn" id="btn-fb-add-section" title="Add Section (New Page)"><span>═</span><small>Section</small></button>
+          <button type="button" class="fb-tool-btn" id="btn-fb-import-existing" title="Import Existing Fields from Open PDF"><span>📥</span><small>Import</small></button>
+        </div>
+      </div>
+      <div class="cf-modal-footer">
+        <button type="button" class="btn" data-close-modal="modal-form-builder">Close</button>
+        <button type="button" class="btn btn-primary" id="btn-fb-build-pdf">Create Form PDF</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 17. Digital Certificate Signing Studio Modal (PAdES / RFC 3161 / LTV / Multi-Party) -->
+  <div class="modal-overlay" id="modal-cert-sign">
+    <div class="modal-card cf-modal-card cs-modal-card">
+      <div class="cf-modal-header">
+        <div>
+          <h3 class="cf-modal-title">Digital Certificate Signing (ISO 32000-1 / PAdES)</h3>
+          <p class="cf-modal-sub">Cryptographically sign with your X.509 DSC / AATL / EUTL certificate. Keys &amp; passphrases stay in volatile RAM only and are wiped immediately.</p>
+        </div>
+        <button type="button" class="modal-close cf-close-x" data-close-modal="modal-cert-sign">&times;</button>
+      </div>
+      <div class="cf-modal-body cs-modal-body">
+        <div id="cs-multiparty-note" class="cs-notice-bar cs-notice-info" style="display:none;"></div>
+        <div id="cs-signed-receipt" class="cs-signed-receipt" style="display:none;"></div>
+
+        <!-- Section 1: Certificate Upload (Volatile RAM Only) -->
+        <div class="cs-section-box">
+          <div class="cs-section-head">
+            <span class="cs-step-num">1</span>
+            <strong>Signing Certificate &amp; Private Key (Zero Disk Storage)</strong>
+          </div>
+          <div class="cs-format-row">
+            <label class="cf-check-row"><input type="radio" name="cs-cert-format" value="pfx" checked><span>PKCS#12 Bundle (.pfx / .p12) — Recommended</span></label>
+            <label class="cf-check-row"><input type="radio" name="cs-cert-format" value="pem"><span>PEM Certificate + Private Key (.crt/.pem + .key)</span></label>
+          </div>
+          <div id="cs-pfx-upload-wrap" class="cf-field" style="margin-top:8px;">
+            <label for="cs-pfx-file">Certificate Bundle (.pfx / .p12)</label>
+            <input type="file" id="cs-pfx-file" class="cf-input" accept=".pfx,.p12,application/x-pkcs12">
+            <div id="cs-pfx-loaded-note" class="cs-muted" style="display:none;font-size:11.5px;margin-top:4px;color:#0f766e;font-weight:600;"></div>
+          </div>
+          <div id="cs-pem-upload-wrap" style="display:none;margin-top:8px;" class="cf-grid-2">
+            <div class="cf-field">
+              <label for="cs-cert-pem-file">Certificate (.crt / .pem)</label>
+              <input type="file" id="cs-cert-pem-file" class="cf-input" accept=".pem,.crt,.cer">
+            </div>
+            <div class="cf-field">
+              <label for="cs-key-pem-file">Private Key (.key / .pem)</label>
+              <input type="file" id="cs-key-pem-file" class="cf-input" accept=".key,.pem">
+            </div>
+          </div>
+          <div class="cf-grid-2" style="margin-top:8px;">
+            <form class="cf-field cf-inline-pwd-form" onsubmit="return false;" autocomplete="off">
+              <input type="text" name="username" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" value="signing-certificate" readonly />
+              <label for="cs-passphrase">Certificate Passphrase / PIN</label>
+              <div style="display:flex;gap:6px;">
+                <input type="password" id="cs-passphrase" class="cf-input" autocomplete="new-password" placeholder="Enter certificate password">
+                <button type="button" class="btn cf-btn-sm" id="btn-cs-toggle-pwd" title="Show/Hide password">👁</button>
+              </div>
+            </form>
+            <div class="cf-field">
+              <label for="cs-chain-pem-file">Extra Intermediate / CA Chain (.pem, Optional)</label>
+              <input type="file" id="cs-chain-pem-file" class="cf-input" accept=".pem,.crt,.cer">
+            </div>
+          </div>
+          <div style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <span class="cs-muted" style="font-size:11.5px;">Never logged or written to disk; zeroed from memory immediately after signing.</span>
+            <button type="button" class="btn cf-btn-sm" id="btn-cs-inspect-cert">Inspect Certificate</button>
+          </div>
+          <div id="cs-cert-preview-card" class="cs-cert-preview-card" style="display:none;"></div>
+        </div>
+
+        <!-- Section 2: Cryptographic Trust Standards (PAdES, SHA-256+, TSA, LTV, DocMDP) -->
+        <div class="cs-section-box">
+          <div class="cs-section-head">
+            <span class="cs-step-num">2</span>
+            <strong>Cryptographic Trust, Timestamp (RFC 3161) &amp; Permissions</strong>
+          </div>
+          <div class="cf-grid-2">
+            <div class="cf-field">
+              <label for="cs-standard">Signature Standard</label>
+              <select id="cs-standard" class="cf-input">
+                <option value="pades" selected>PAdES (/ETSI.CAdES.detached) — Recommended</option>
+                <option value="pkcs7">Legacy PKCS#7 (/adbe.pkcs7.detached)</option>
+              </select>
+            </div>
+            <div class="cf-field">
+              <label for="cs-hash-algo">Hash Algorithm (SHA-1/MD5 Blocked)</label>
+              <select id="cs-hash-algo" class="cf-input">
+                <option value="sha256" selected>SHA-256 (Industry Standard)</option>
+                <option value="sha384">SHA-384 (High Security)</option>
+                <option value="sha512">SHA-512 (Maximum Security)</option>
+              </select>
+            </div>
+          </div>
+          <div class="cf-grid-2" style="margin-top:8px;">
+            <div class="cf-field">
+              <label for="cs-mdp-mode">Document Permissions (DocMDP / Multi-Signer)</label>
+              <select id="cs-mdp-mode" class="cf-input">
+                <option value="approval" selected>Approval Signature (Allows Multiple Co-Signers)</option>
+                <option value="certify_annotate">Certify — Allow Annotations, Forms &amp; Co-Signers (P=3)</option>
+                <option value="certify_fill_forms">Certify — Allow Form Filling Only (P=2)</option>
+                <option value="certify_no_changes">Certify — Lock Document / No Changes Allowed (P=1)</option>
+              </select>
+            </div>
+            <div class="cf-field">
+              <label for="cs-tsa-preset">RFC 3161 Trusted Timestamp Authority (TSA)</label>
+              <select id="cs-tsa-preset" class="cf-input">
+                <option value="digicert" selected>DigiCert Public TSA (timestamp.digicert.com)</option>
+                <option value="sectigo">Sectigo Public TSA (timestamp.sectigo.com)</option>
+                <option value="freetsa">FreeTSA (freetsa.org/tsr)</option>
+                <option value="custom">Custom TSA URL...</option>
+                <option value="none">None (Offline Signing Only)</option>
+              </select>
+            </div>
+          </div>
+          <div id="cs-tsa-custom-wrap" class="cf-field" style="display:none;margin-top:8px;">
+            <label for="cs-tsa-custom-url">Custom RFC 3161 TSA URL (https:// or http://)</label>
+            <input type="url" id="cs-tsa-custom-url" class="cf-input" placeholder="https://tsa.example.com/tsr">
+          </div>
+          <label class="cf-check-row" style="margin-top:8px;">
+            <input type="checkbox" id="cs-enable-ltv" checked>
+            <span><strong>Enable Long-Term Validation (PAdES-B-LTA / DSS)</strong> — embed live OCSP/CRL revocation proofs &amp; Document Timestamp when reachable</span>
+          </label>
+        </div>
+
+        <!-- Section 3: Signer Metadata & Visual Appearance -->
+        <div class="cs-section-box">
+          <div class="cs-section-head">
+            <span class="cs-step-num">3</span>
+            <strong>Signer Metadata &amp; Visible Signature Stamp</strong>
+          </div>
+          <div class="cf-grid-2">
+            <div class="cf-field">
+              <label for="cs-reason">Signing Reason</label>
+              <input type="text" id="cs-reason" class="cf-input" placeholder="e.g. I approve this document">
+            </div>
+            <div class="cf-field">
+              <label for="cs-location">Location</label>
+              <input type="text" id="cs-location" class="cf-input" placeholder="e.g. Bengaluru, India">
+            </div>
+          </div>
+          <div class="cf-field" style="margin-top:8px;">
+            <label for="cs-contact">Contact Info (Optional)</label>
+            <input type="text" id="cs-contact" class="cf-input" placeholder="e.g. legal@company.com">
+          </div>
+          <label class="cf-check-row" style="margin-top:10px;">
+            <input type="checkbox" id="cs-visible-chk" checked>
+            <span><strong>Show Visible Digital Signature Box on Page</strong></span>
+          </label>
+          <div id="cs-visual-options-wrap" style="margin-top:8px;">
+            <div class="cf-grid-2">
+              <div class="cf-field">
+                <label for="cs-sig-page">Target Page Number</label>
+                <input type="number" id="cs-sig-page" class="cf-input" min="1" value="1">
+              </div>
+              <div class="cf-field">
+                <label for="cs-placement">Stamp Position</label>
+                <select id="cs-placement" class="cf-input">
+                  <option value="bottom-right" selected>Bottom-Right Corner</option>
+                  <option value="bottom-left">Bottom-Left Corner</option>
+                  <option value="bottom-center">Bottom-Center</option>
+                  <option value="top-right">Top-Right Corner</option>
+                  <option value="top-left">Top-Left Corner</option>
+                  <option value="custom">Custom Placed Box on Page</option>
+                </select>
+              </div>
+            </div>
+            <div id="cs-custom-box-note" class="cs-muted" style="display:none;font-size:11.5px;margin-top:4px;"></div>
+            <div class="cf-field" style="margin-top:8px;">
+              <label for="cs-sig-img-file">Optional Handwritten Signature Graphic (PNG/JPG)</label>
+              <input type="file" id="cs-sig-img-file" class="cf-input" accept="image/png,image/jpeg">
+              <div id="cs-sig-img-preview" class="cs-sig-img-preview"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="cf-modal-footer">
+        <button type="button" class="btn" data-close-modal="modal-cert-sign">Close</button>
+        <button type="button" class="btn btn-primary" id="btn-cs-execute-sign">Sign PDF with Certificate</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 17B. Generate Self-Signed Test PKCS#12 Certificate Modal -->
+  <div class="modal-overlay" id="modal-cert-testgen">
+    <div class="modal-card cf-modal-card" style="max-width:480px;">
+      <div class="cf-modal-header">
+        <div>
+          <h3 class="cf-modal-title">Generate Test Certificate (.p12)</h3>
+          <p class="cf-modal-sub">Creates an RSA-2048 SHA-256 self-signed PKCS#12 bundle for testing PAdES signing. For legal trust, obtain a DSC from an AATL/EUTL/CCA CA (e.g. eMudhra, Sify, DigiCert).</p>
+        </div>
+        <button type="button" class="modal-close cf-close-x" data-close-modal="modal-cert-testgen">&times;</button>
+      </div>
+      <div class="cf-modal-body">
+        <div class="cf-field">
+          <label for="cs-tg-cn">Signer Full Name (Common Name) *</label>
+          <input type="text" id="cs-tg-cn" class="cf-input" placeholder="e.g. Rajesh Prasad">
+        </div>
+        <div class="cf-grid-2" style="margin-top:8px;">
+          <div class="cf-field">
+            <label for="cs-tg-org">Organization</label>
+            <input type="text" id="cs-tg-org" class="cf-input" placeholder="e.g. Acme Corp">
+          </div>
+          <div class="cf-field">
+            <label for="cs-tg-country">Country Code (2-letter)</label>
+            <input type="text" id="cs-tg-country" class="cf-input" value="IN" maxlength="2">
+          </div>
+        </div>
+        <div class="cf-field" style="margin-top:8px;">
+          <label for="cs-tg-email">Email (Optional)</label>
+          <input type="email" id="cs-tg-email" class="cf-input" placeholder="signer@company.com">
+        </div>
+        <form id="form-cert-testgen" onsubmit="return false;" autocomplete="off">
+        <input type="text" name="username" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" value="test-certificate" readonly />
+        <div class="cf-field" style="margin-top:8px;">
+          <label for="cs-tg-pass">Passphrase (min 6 chars) *</label>
+          <div style="display:flex;gap:6px;">
+            <input type="password" id="cs-tg-pass" class="cf-input" autocomplete="new-password" placeholder="Choose a passphrase to protect .p12">
+            <button type="button" class="btn cf-btn-sm" id="btn-cs-tg-toggle-pwd" title="Show/Hide passphrase">👁</button>
+          </div>
+        </div>
+        <div class="cf-field" style="margin-top:8px;">
+          <label for="cs-tg-pass-confirm">Confirm Passphrase (Optional check)</label>
+          <input type="password" id="cs-tg-pass-confirm" class="cf-input" autocomplete="new-password" placeholder="Re-enter passphrase to verify spelling">
+        </div>
+        </form>
+        <div class="cf-field" style="margin-top:8px;">
+          <label class="cf-check-row" style="font-size:12px;">
+            <input type="checkbox" id="cs-tg-autoload">
+            <span>Also open Sign Studio &amp; verify this certificate immediately after download</span>
+          </label>
+        </div>
+      </div>
+      <div class="cf-modal-footer">
+        <button type="button" class="btn" data-close-modal="modal-cert-testgen">Close</button>
+        <button type="button" class="btn btn-primary" id="btn-cs-run-testgen">Generate &amp; Download .p12</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 13. Task Cancellation Confirmation Modal (Safe Rollback + Continue Next Queued Task) -->
+  <div class="modal-overlay" id="modal-confirm-cancel-task">
+    <div class="modal-card cf-modal-card" style="max-width: 440px;">
+      <div class="cf-modal-header">
+        <div>
+          <h3 class="cf-modal-title">Cancel Running Task?</h3>
+          <p class="cf-modal-sub">Reverts any partial updates from this task and continues the remaining queue.</p>
+        </div>
+        <button type="button" class="modal-close cf-close-x" id="btn-cancel-task-dismiss">&times;</button>
+      </div>
+      <div class="cf-modal-body">
+        <p id="cancel-task-confirm-msg" style="margin:0;font-size:13.5px;line-height:1.5;color:var(--text-main);">
+          Are you sure you want to cancel the currently running task?
+        </p>
+        <div id="cancel-task-queue-note" style="margin-top:8px;font-size:12px;color:var(--text-muted);display:none;"></div>
+      </div>
+      <div class="cf-modal-footer">
+        <button type="button" class="btn" id="btn-cancel-task-no">Keep Running</button>
+        <button type="button" class="btn btn-danger" id="btn-cancel-task-yes" style="background:#dc2626;color:#fff;border-color:#dc2626;">Yes, Cancel Task</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 14. Enterprise Print Document Studio Modal -->
+  <div class="modal-overlay" id="modal-print-document">
+    <div class="modal-card cf-modal-card pr-modal-card" id="pr-modal-card">
+      <div class="cf-modal-header pr-modal-header">
+        <div style="flex:1;min-width:0;">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <h3 class="cf-modal-title" style="margin:0;">Print Document</h3>
+            <span class="pr-pages-badge" id="pr-pages-badge">Printing 0 pages</span>
+          </div>
+          <p class="cf-modal-sub" id="pr-doc-subtitle" style="margin-top:2px;">Configure printer, page range, layout, and print options.</p>
+        </div>
+        <button type="button" class="modal-close cf-close-x" data-close-modal="modal-print-document">&times;</button>
+      </div>
+      <div class="cf-modal-body pr-modal-body">
+        <div class="pr-studio-layout" id="pr-studio-layout">
+          <!-- Left Live Print Preview Pane (Appears dynamically when More Settings is expanded) -->
+          <div class="pr-preview-pane" id="pr-preview-pane" style="display:none;" aria-label="Live Print Preview">
+            <div class="pr-preview-toolbar">
+              <span class="pr-preview-title">Live Print Preview</span>
+              <div class="pr-preview-pager">
+                <button type="button" class="btn cf-btn-sm" id="pr-prev-sheet" title="Previous sheet" aria-label="Previous sheet">&#9664;</button>
+                <span class="pr-sheet-counter" id="pr-sheet-counter">Sheet 1 / 1</span>
+                <button type="button" class="btn cf-btn-sm" id="pr-next-sheet" title="Next sheet" aria-label="Next sheet">&#9654;</button>
+              </div>
+            </div>
+            <div class="pr-preview-stage" id="pr-preview-stage">
+              <canvas id="pr-preview-canvas" width="380" height="538"></canvas>
+            </div>
+            <div class="pr-preview-meta" id="pr-preview-meta">A4 Portrait &bull; 1 per sheet &bull; Fit &bull; Default margins</div>
+          </div>
+
+          <!-- Right Print Controls Pane (Single-Window Compact Layout — Zero Scrollbar) -->
+          <div class="pr-controls-pane">
+            <div class="cf-field">
+              <label for="pr-printer-select">Destination Printer</label>
+              <select id="pr-printer-select" class="cf-input">
+                <option value="__browser__">Browser / Local System Print Dialog (Default)</option>
+              </select>
+              <div id="pr-printer-hint" class="cf-scope-hint" style="margin-top:2px;">Checking installed printers...</div>
+            </div>
+
+            <div class="cf-grid-2 pr-compact-row">
+              <div class="cf-field">
+                <label for="pr-pages-mode">Pages</label>
+                <select id="pr-pages-mode" class="cf-input">
+                  <option value="all" selected>All Pages</option>
+                  <option value="current">Current Page Only</option>
+                  <option value="odd">Odd Pages Only</option>
+                  <option value="even">Even Pages Only</option>
+                  <option value="custom">Custom Pages...</option>
+                </select>
+              </div>
+              <div class="cf-field">
+                <label for="pr-layout">Layout</label>
+                <select id="pr-layout" class="cf-input">
+                  <option value="auto" selected>Auto (Match Document)</option>
+                  <option value="portrait">Portrait</option>
+                  <option value="landscape">Landscape</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="cf-field pr-compact-row" id="pr-custom-pages-wrap" style="display:none;">
+              <label for="pr-custom-pages">Custom Page Range</label>
+              <input type="text" id="pr-custom-pages" class="cf-input" maxlength="120" placeholder="e.g. All, 1, 2, 3-7, 9">
+              <div class="cf-examples-line">Examples: <strong>1, 2, 3-7, 9</strong><span class="cf-ex-sep" aria-hidden="true"></span><strong>11</strong><span class="cf-ex-sep" aria-hidden="true"></span><strong>1-3, 8, 12-15</strong></div>
+            </div>
+
+            <div class="pr-more-section pr-compact-row">
+              <button type="button" class="pr-more-toggle" id="btn-pr-toggle-more" aria-expanded="false">
+                <span>More Settings &amp; Print Preview</span>
+                <span class="pr-more-summary" id="pr-more-summary">A4, 1 per sheet, Fit</span>
+                <svg class="pr-more-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </button>
+
+              <div class="pr-more-panel" id="pr-more-panel" style="display:none;">
+                <div class="pr-grid-3">
+                  <div class="cf-field">
+                    <label for="pr-paper-size">Paper Size</label>
+                    <select id="pr-paper-size" class="cf-input">
+                      <option value="a4" selected>A4 (210&times;297 mm)</option>
+                      <option value="letter">Letter (8.5&times;11 in)</option>
+                      <option value="legal">Legal (8.5&times;14 in)</option>
+                      <option value="a3">A3 (297&times;420 mm)</option>
+                      <option value="a5">A5 (148&times;210 mm)</option>
+                      <option value="original">Original PDF Size</option>
+                    </select>
+                  </div>
+                  <div class="cf-field">
+                    <label for="pr-pages-per-sheet">Pages / Sheet</label>
+                    <select id="pr-pages-per-sheet" class="cf-input">
+                      <option value="1" selected>1</option>
+                      <option value="2">2</option>
+                      <option value="4">4</option>
+                      <option value="6">6</option>
+                      <option value="9">9</option>
+                    </select>
+                  </div>
+                  <div class="cf-field">
+                    <label for="pr-copies">Copies</label>
+                    <input type="text" inputmode="numeric" id="pr-copies" class="cf-input" value="1" maxlength="3" placeholder="1 - 50">
+                  </div>
+                </div>
+
+                <div class="cf-grid-2 pr-compact-row">
+                  <div class="cf-field">
+                    <label for="pr-margins">Margins</label>
+                    <select id="pr-margins" class="cf-input">
+                      <option value="default" selected>Default</option>
+                      <option value="none">None</option>
+                      <option value="minimum">Minimum</option>
+                      <option value="custom">Custom (mm)</option>
+                    </select>
+                    <input type="text" inputmode="decimal" id="pr-custom-margin-mm" class="cf-input" value="12" maxlength="6" style="margin-top:4px;display:none;" placeholder="Margin mm (0 - 60)">
+                  </div>
+                  <div class="cf-field">
+                    <label for="pr-scale-mode">Scale</label>
+                    <select id="pr-scale-mode" class="cf-input">
+                      <option value="fit" selected>Fit to Printable Area</option>
+                      <option value="actual">Actual Size (100%)</option>
+                      <option value="custom">Custom (%)</option>
+                    </select>
+                    <input type="text" inputmode="numeric" id="pr-custom-scale-pct" class="cf-input" value="100" maxlength="4" style="margin-top:4px;display:none;" placeholder="Scale % (25 - 200)">
+                  </div>
+                </div>
+
+                <div class="cf-field pr-compact-row">
+                  <label>Options</label>
+                  <div class="pr-options-grid">
+                    <label class="cf-check-row"><input type="checkbox" id="pr-opt-hf"><span>Headers and footers</span></label>
+                    <div class="pr-hf-config-wrap" id="pr-hf-config-wrap" style="display:none;">
+                      <div class="pr-hf-default-box" id="pr-hf-default-preview">
+                        <div><strong>Header:</strong> <span id="pr-hf-prev-h">document.pdf &nbsp;|&nbsp; Date</span></div>
+                        <div><strong>Footer:</strong> <span id="pr-hf-prev-f">Page 1 of 1</span></div>
+                      </div>
+                      <div class="pr-hf-mode-row">
+                        <label class="cf-check-row"><input type="radio" name="pr-hf-mode" value="default" checked><span>Default</span></label>
+                        <label class="cf-check-row"><input type="radio" name="pr-hf-mode" value="custom"><span>Custom</span></label>
+                      </div>
+                      <div class="pr-hf-custom-fields" id="pr-hf-custom-fields" style="display:none;">
+                        <input type="text" id="pr-custom-header" class="cf-input" maxlength="120" placeholder="Custom Header (tokens: {filename}, {date}, {page}, {total})">
+                        <input type="text" id="pr-custom-footer" class="cf-input" maxlength="120" placeholder="Custom Footer (e.g. Confidential — Page {page} of {total})">
+                      </div>
+                    </div>
+                    <label class="cf-check-row"><input type="checkbox" id="pr-opt-bg" checked><span>Background graphics</span></label>
+                    <label class="cf-check-row" id="pr-opt-sel-row"><input type="checkbox" id="pr-opt-selection"><span>Selection only <small id="pr-opt-sel-hint" style="color:var(--text-muted);">(no active selection)</small></span></label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="cf-modal-footer">
+        <button type="button" class="btn" data-close-modal="modal-print-document">Close</button>
+        <button type="button" class="btn btn-primary" id="btn-run-print-document">Print</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- High-ROI Local Suite Modals (Office->PDF, PPTX Export, Bates, Blank Pages, PII Redact, Auto-Detect Forms, Image Crop) -->
+
+  <!-- A. Create PDF from Office / HTML / Markdown / Mixed Files Modal (ISS-038) -->
+  <div class="modal-overlay" id="modal-office-to-pdf">
+    <div class="modal-card cf-modal-card" style="max-width: 680px;">
+      <div class="cf-modal-header">
+        <div>
+          <h3 class="cf-modal-title">Create PDF from Office, HTML &amp; Mixed Files</h3>
+          <p class="cf-modal-sub" id="office-to-pdf-engine-badge">100% offline conversion — supports Word, Excel, PowerPoint, HTML, Markdown, TXT, Images &amp; PDFs.</p>
+        </div>
+        <button type="button" class="modal-close cf-close-x" data-close-modal="modal-office-to-pdf">&times;</button>
+      </div>
+      <div class="cf-modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="os-dropzone" id="office-to-pdf-dropzone">
+          <input type="file" id="office-to-pdf-input" multiple accept=".docx,.xlsx,.xls,.csv,.pptx,.html,.htm,.md,.txt,.pdf,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff" style="display:none;">
+          <div id="office-dropzone-empty" style="display:flex;flex-direction:column;align-items:center;gap:6px;">
+            <div style="font-size:15px;font-weight:700;color:var(--opt2-text,#1e293b);">Click to choose files or drag &amp; drop here</div>
+            <div style="font-size:12px;color:var(--opt2-muted,#64748b);max-width:460px;">Supports Word (.docx), Excel (.xlsx / .csv), PowerPoint (.pptx), HTML, Markdown (.md), TXT, Images &amp; PDFs</div>
+            <button type="button" class="btn btn-primary cf-btn-sm" id="btn-office-browse" style="margin-top:8px;">Browse Local Files</button>
+          </div>
+          <div id="office-dropzone-preview" style="display:none;flex-direction:column;width:100%;">
+            <div class="os-preview-header">
+              <div class="os-preview-file-badge">
+                <span class="os-preview-ext-pill" id="office-preview-ext">DOC</span>
+                <span id="office-preview-name" style="overflow:hidden;text-overflow:ellipsis;">document.docx</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                <span id="office-preview-meta" style="font-size:11px;color:var(--opt2-muted,#64748b);"></span>
+                <button type="button" class="btn cf-btn-sm" id="btn-office-change-file">Add / Drop Another</button>
+              </div>
+            </div>
+            <div class="os-preview-stage" id="office-preview-stage"></div>
+            <div class="os-preview-hint">Drop another document anywhere in this box to preview &amp; queue it.</div>
+          </div>
+        </div>
+        <div id="office-file-list" class="os-file-list" style="display:none;"></div>
+        <div id="office-insert-options-wrap" class="os-insert-box" style="display:none;">
+          <div class="os-insert-title">Active PDF Detected — Where should converted pages be placed?</div>
+          <div class="os-insert-options">
+            <label><input type="radio" name="office-insert-mode" value="current" checked> <span id="office-insert-cur-label">Current Location</span></label>
+            <label><input type="radio" name="office-insert-mode" value="beginning"> At Beginning (Page 1)</label>
+            <label><input type="radio" name="office-insert-mode" value="end"> End of Document</label>
+            <label><input type="radio" name="office-insert-mode" value="custom"> Custom Page #</label>
+            <label><input type="radio" name="office-insert-mode" value="new"> Open as New Document</label>
+          </div>
+          <div id="office-insert-custom-wrap" style="display:none;align-items:center;gap:10px;flex-wrap:wrap;">
+            <input type="text" inputmode="numeric" id="office-insert-custom-page" data-single-page-only="true" class="cf-input" maxlength="5" placeholder="Single page # (e.g. 3)" style="width:170px;">
+            <span id="office-insert-custom-hint" style="font-size:11.5px;color:var(--opt2-muted,#64748b);">Single page number only</span>
+          </div>
+        </div>
+        <div class="cf-grid-2">
+          <div class="cf-field">
+            <label for="office-page-size">Page Size</label>
+            <select id="office-page-size" class="cf-input">
+              <option value="A4" selected>A4 (Standard)</option>
+              <option value="LETTER">US Letter</option>
+              <option value="LEGAL">US Legal</option>
+            </select>
+          </div>
+          <div class="cf-field">
+            <label for="office-orientation">Orientation</label>
+            <select id="office-orientation" class="cf-input">
+              <option value="auto" selected>Auto (Landscape for wide sheets)</option>
+              <option value="portrait">Portrait</option>
+              <option value="landscape">Landscape</option>
+            </select>
+          </div>
+        </div>
+        <div id="office-to-pdf-summary" class="os-summary-banner" style="display:none;"></div>
+      </div>
+      <div class="cf-modal-footer">
+        <button type="button" class="btn" data-close-modal="modal-office-to-pdf">Close</button>
+        <button type="button" class="btn" id="btn-office-download-pdf" disabled>Create &amp; Download PDF</button>
+        <button type="button" class="btn btn-primary" id="btn-office-open-pdf" disabled>Create &amp; Open in Editor</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- B. Export PDF to PowerPoint (.pptx) Modal -->
+  <div class="modal-overlay" id="modal-export-pptx">
+    <div class="modal-card cf-modal-card" style="max-width: 500px;">
+      <div class="cf-modal-header">
+        <div>
+          <h3 class="cf-modal-title">Export PDF to PowerPoint (.pptx)</h3>
+          <p class="cf-modal-sub">100% local conversion into editable PowerPoint slides with tables, backgrounds &amp; images.</p>
+        </div>
+        <button type="button" class="modal-close cf-close-x" data-close-modal="modal-export-pptx">&times;</button>
+      </div>
+      <div class="cf-modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="cf-field">
+          <label>Slide Mode</label>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
+            <label class="cf-check-row" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;cursor:pointer;">
+              <input type="radio" name="pptx-mode" value="editable" checked>
+              <div><strong>Editable Slides</strong> <small style="display:block;color:var(--text-muted);">Editable text boxes, native PowerPoint tables, backgrounds &amp; images.</small></div>
+            </label>
+            <label class="cf-check-row" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;cursor:pointer;">
+              <input type="radio" name="pptx-mode" value="visual">
+              <div><strong>Pixel-Exact Visual Slides</strong> <small style="display:block;color:var(--text-muted);">Crisp high-res slide images + extracted text in speaker notes.</small></div>
+            </label>
+          </div>
+        </div>
+        <div class="cf-field">
+          <label for="pptx-page-scope">Pages to Export</label>
+          <select id="pptx-page-scope" class="cf-input">
+            <option value="all" selected>Whole Document</option>
+            <option value="current">Current Page Only</option>
+            <option value="custom">Custom Pages (e.g. 1, 3-5, 8)</option>
+          </select>
+          <input type="text" id="pptx-custom-range" class="cf-input" placeholder="e.g. All, 1, 2, 4-6" style="margin-top:8px;display:none;">
+        </div>
+      </div>
+      <div class="cf-modal-footer">
+        <button type="button" class="btn" data-close-modal="modal-export-pptx">Close</button>
+        <button type="button" class="btn btn-primary" id="btn-run-export-pptx">Export PowerPoint (.pptx)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- C. Legal Bates Numbering Modal -->
+  <div class="modal-overlay" id="modal-bates-numbering">
+    <div class="modal-card cf-modal-card" style="max-width: 520px;">
+      <div class="cf-modal-header">
+        <div>
+          <h3 class="cf-modal-title">Legal Bates Numbering</h3>
+          <p class="cf-modal-sub">Stamp sequential zero-padded legal identifiers across document pages.</p>
+        </div>
+        <button type="button" class="modal-close cf-close-x" data-close-modal="modal-bates-numbering">&times;</button>
+      </div>
+      <div class="cf-modal-body" style="display:flex;flex-direction:column;gap:11px;">
+        <div class="os-bates-preview" id="bates-live-preview">CASE-000001</div>
+        <div class="cf-grid-2">
+          <div class="cf-field">
+            <label for="bates-prefix">Prefix</label>
+            <input type="text" id="bates-prefix" class="cf-input" value="CASE-" placeholder="e.g. CASE- or EXH-">
+          </div>
+          <div class="cf-field">
+            <label for="bates-suffix">Suffix (optional)</label>
+            <input type="text" id="bates-suffix" class="cf-input" value="" placeholder="e.g. -CONF">
+          </div>
+          <div class="cf-field">
+            <label for="bates-start-num">Start Number</label>
+            <input type="number" id="bates-start-num" class="cf-input" value="1" min="0">
+          </div>
+          <div class="cf-field">
+            <label for="bates-digits">Zero-Padding Digits</label>
+            <input type="number" id="bates-digits" class="cf-input" value="6" min="1" max="12">
+          </div>
+          <div class="cf-field">
+            <label for="bates-position">Stamp Position</label>
+            <select id="bates-position" class="cf-input">
+              <option value="bottom-right" selected>Bottom Right</option>
+              <option value="bottom-center">Bottom Center</option>
+              <option value="bottom-left">Bottom Left</option>
+              <option value="top-right">Top Right</option>
+              <option value="top-center">Top Center</option>
+              <option value="top-left">Top Left</option>
+            </select>
+          </div>
+          <div class="cf-field">
+            <label for="bates-font-size">Font Size (pt) &amp; Custom Color</label>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input type="number" id="bates-font-size" class="cf-input" value="10" min="6" max="30" style="flex:1;">
+              <input type="color" id="bates-color" value="#1e293b" style="width:40px;height:34px;border:1px solid #cbd5e1;border-radius:6px;padding:2px;cursor:pointer;">
+            </div>
+          </div>
+        </div>
+        <div class="cf-doc-colors-row" id="bates-doc-colors-bar" aria-label="Document Colors">
+          <span class="cf-doc-colors-lbl">Document Colors (Top 5):</span>
+          <div class="cf-doc-colors-swatches" data-swatches></div>
+        </div>
+        <div class="cf-field">
+          <label for="bates-page-range">Pages to Stamp</label>
+          <input type="text" id="bates-page-range" class="cf-input" value="All" placeholder="All, current, or 1-5, 8">
+        </div>
+      </div>
+      <div class="cf-modal-footer">
+        <button type="button" class="btn" data-close-modal="modal-bates-numbering">Close</button>
+        <button type="button" class="btn btn-primary" id="btn-apply-bates">Apply Bates Numbers</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- D. Detect & Remove Blank Pages Modal -->
+  <div class="modal-overlay" id="modal-blank-pages">
+    <div class="modal-card cf-modal-card" style="max-width: 600px;">
+      <div class="cf-modal-header">
+        <div>
+          <h3 class="cf-modal-title">Detect &amp; Remove Blank Pages</h3>
+          <p class="cf-modal-sub">Scans every page locally for empty content &amp; near-zero ink ratio — confirm thumbnails before removing.</p>
+        </div>
+        <button type="button" class="modal-close cf-close-x" data-close-modal="modal-blank-pages">&times;</button>
+      </div>
+      <div class="cf-modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <label for="blank-sensitivity" style="font-size:12.5px;font-weight:600;">Dust Tolerance: <strong id="blank-sens-label">0.25%</strong></label>
+          <input type="range" id="blank-sensitivity" min="0.0005" max="0.015" step="0.0005" value="0.0025" style="flex:1;min-width:160px;">
+          <button type="button" class="btn cf-btn-sm" id="btn-scan-blank-pages">Scan Document</button>
+        </div>
+        <div id="blank-pages-status" class="os-summary-banner" style="display:none;"></div>
+        <div id="blank-pages-grid" class="os-blank-grid"></div>
+      </div>
+      <div class="cf-modal-footer">
+        <button type="button" class="btn" data-close-modal="modal-blank-pages">Close</button>
+        <button type="button" class="btn btn-danger" id="btn-remove-selected-blanks" disabled>Remove Selected Blank Pages</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- E. Search & Auto-Redact (Local PII) Modal -->
+  <div class="modal-overlay" id="modal-pii-redact">
+    <div class="modal-card cf-modal-card" style="max-width: 680px;">
+      <div class="cf-modal-header">
+        <div>
+          <h3 class="cf-modal-title">Search &amp; Auto-Redact (Local PII)</h3>
+          <p class="cf-modal-sub">100% offline regex + mathematical validation (Luhn &amp; Verhoeff). Permanently deletes underlying PDF text bytes.</p>
+        </div>
+        <button type="button" class="modal-close cf-close-x" data-close-modal="modal-pii-redact">&times;</button>
+      </div>
+      <div class="cf-modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div>
+          <label style="font-size:12px;font-weight:700;display:block;margin-bottom:6px;">1-Click PII Presets</label>
+          <div class="os-pii-chips" id="pii-preset-chips">
+            <label class="os-chip"><input type="checkbox" value="email" checked><span>Emails</span></label>
+            <label class="os-chip"><input type="checkbox" value="phone" checked><span>Phone Numbers</span></label>
+            <label class="os-chip"><input type="checkbox" value="credit_card" checked><span>Credit Cards (Luhn)</span></label>
+            <label class="os-chip"><input type="checkbox" value="aadhaar" checked><span>Aadhaar (Verhoeff)</span></label>
+            <label class="os-chip"><input type="checkbox" value="pan" checked><span>Indian PAN</span></label>
+            <label class="os-chip"><input type="checkbox" value="ssn"><span>US SSN</span></label>
+            <label class="os-chip"><input type="checkbox" value="ipv4"><span>IPv4 Addresses</span></label>
+            <label class="os-chip"><input type="checkbox" value="iban"><span>IBAN</span></label>
+          </div>
+        </div>
+        <div class="cf-field">
+          <label for="pii-custom-terms">Custom Words / Phrases (comma or line separated)</label>
+          <input type="text" id="pii-custom-terms" class="cf-input" placeholder="e.g. Project Falcon, Confidential Client, ACCT-9921">
+          <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;font-size:12px;">
+            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" id="pii-opt-case"> Case sensitive</label>
+            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" id="pii-opt-word"> Whole word only</label>
+            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" id="pii-opt-regex"> Regex mode</label>
+          </div>
+        </div>
+        <div class="cf-grid-2">
+          <div class="cf-field">
+            <label for="pii-page-range">Page Scope</label>
+            <input type="text" id="pii-page-range" class="cf-input" value="All" placeholder="All, current, or 1-5">
+          </div>
+          <div class="cf-field">
+            <label for="pii-overlay-text">Redaction Label &amp; Fill Color</label>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input type="text" id="pii-overlay-text" class="cf-input" value="[REDACTED]" style="flex:1;">
+              <input type="color" id="pii-fill-color" value="#000000" style="width:40px;height:34px;border:1px solid #cbd5e1;border-radius:6px;padding:2px;cursor:pointer;">
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <button type="button" class="btn btn-primary" id="btn-pii-scan-preview">Scan &amp; Preview Matches</button>
+          <span id="pii-scan-summary" style="font-size:12.5px;font-weight:600;color:#334155;"></span>
+        </div>
+        <div id="pii-results-wrap" class="os-table-wrap" style="display:none;">
+          <table class="os-mini-table">
+            <thead>
+              <tr>
+                <th style="width:32px;"><input type="checkbox" id="pii-check-all" checked title="Toggle All"></th>
+                <th style="width:70px;">Page</th>
+                <th style="width:140px;">Category</th>
+                <th>Masked Match Preview</th>
+              </tr>
+            </thead>
+            <tbody id="pii-results-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="cf-modal-footer">
+        <button type="button" class="btn" data-close-modal="modal-pii-redact">Close</button>
+        <button type="button" class="btn btn-danger" id="btn-pii-apply-burn" disabled>Permanently Redact Selected</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- F. 1-Click Auto-Detect Form Fields Modal -->
+  <div class="modal-overlay" id="modal-auto-detect-forms">
+    <div class="modal-card cf-modal-card" style="max-width: 640px;">
+      <div class="cf-modal-header">
+        <div>
+          <h3 class="cf-modal-title">Auto-Detect Fillable Form Fields</h3>
+          <p class="cf-modal-sub">Scans underlines, checkboxes &amp; empty boxes on flat PDFs and turns them into interactive AcroForm fields.</p>
+        </div>
+        <button type="button" class="modal-close cf-close-x" data-close-modal="modal-auto-detect-forms">&times;</button>
+      </div>
+      <div class="cf-modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;gap:10px;align-items:flex-end;">
+          <div class="cf-field" style="flex:1;">
+            <label for="adf-page-range">Pages to Scan</label>
+            <input type="text" id="adf-page-range" class="cf-input" value="All" placeholder="All, current, or 1, 3-5">
+          </div>
+          <button type="button" class="btn btn-primary" id="btn-adf-scan">Scan for Fields</button>
+        </div>
+        <div id="adf-status" class="os-summary-banner" style="display:none;"></div>
+        <div id="adf-table-wrap" class="os-table-wrap" style="display:none;">
+          <table class="os-mini-table">
+            <thead>
+              <tr>
+                <th style="width:32px;"><input type="checkbox" id="adf-check-all" checked></th>
+                <th style="width:60px;">Page</th>
+                <th>Field Name (Editable)</th>
+                <th style="width:140px;">Field Type</th>
+              </tr>
+            </thead>
+            <tbody id="adf-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="cf-modal-footer">
+        <button type="button" class="btn" data-close-modal="modal-auto-detect-forms">Close</button>
+        <button type="button" class="btn btn-primary" id="btn-adf-commit" disabled>Create AcroForm Fields</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- G. Interactive Image Crop Modal -->
+  <div class="modal-overlay" id="modal-crop-image">
+    <div class="modal-card cf-modal-card" style="max-width: 620px;">
+      <div class="cf-modal-header">
+        <div>
+          <h3 class="cf-modal-title">Crop Selected Image</h3>
+          <p class="cf-modal-sub">Drag edges or corners to set exact crop region — lossless crop preserving transparency.</p>
+        </div>
+        <button type="button" class="modal-close cf-close-x" data-close-modal="modal-crop-image">&times;</button>
+      </div>
+      <div class="cf-modal-body" style="display:flex;flex-direction:column;gap:10px;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <span style="font-size:12px;font-weight:600;color:#475569;">Aspect:</span>
+          <button type="button" class="btn cf-btn-sm os-aspect-btn active" data-aspect="free">Free</button>
+          <button type="button" class="btn cf-btn-sm os-aspect-btn" data-aspect="1">1:1 Square</button>
+          <button type="button" class="btn cf-btn-sm os-aspect-btn" data-aspect="1.333">4:3</button>
+          <button type="button" class="btn cf-btn-sm os-aspect-btn" data-aspect="1.777">16:9</button>
+          <span id="crop-dims-label" style="margin-left:auto;font-size:12px;color:#475569;font-family:Consolas,monospace;">100% &times; 100%</span>
+        </div>
+        <div id="crop-stage-wrap" class="os-crop-stage">
+          <img id="crop-source-img" alt="Image to crop" draggable="false" />
+          <div id="crop-selection-box" class="os-crop-box">
+            <span class="os-crop-handle h-nw" data-dir="nw"></span>
+            <span class="os-crop-handle h-ne" data-dir="ne"></span>
+            <span class="os-crop-handle h-sw" data-dir="sw"></span>
+            <span class="os-crop-handle h-se" data-dir="se"></span>
+          </div>
+        </div>
+      </div>
+      <div class="cf-modal-footer">
+        <button type="button" class="btn" data-close-modal="modal-crop-image">Close</button>
+        <button type="button" class="btn btn-primary" id="btn-apply-image-crop">Apply Crop</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Auto-Bookmark Smart Generator & Conflict Resolution Modal (ISS-028) -->
+  <div class="modal-overlay" id="modal-auto-bookmarks">
+    <div class="modal-card cf-modal-card" style="max-width: 680px;">
+      <div class="cf-modal-header">
+        <div>
+          <h3 class="cf-modal-title">Auto Generate Table of Contents</h3>
+          <p class="cf-modal-sub" id="abm-summary-sub">Reads Tagged PDF Structure Tree (&lt;H1&gt;–&lt;H6&gt;) first, then runs disciplined heading heuristics with header/footer &amp; table filtering.</p>
+        </div>
+        <button type="button" class="modal-close cf-close-x" data-close-modal="modal-auto-bookmarks">&times;</button>
+      </div>
+      <div class="cf-modal-body" style="display:flex;flex-direction:column;gap:10px;max-height:70vh;overflow-y:auto;">
+        <div id="abm-conflicts-box" class="cf-abm-conflicts" style="display:none;"></div>
+
+        <div id="abm-existing-conflict-row" class="cf-abm-conflict-choice" style="display:none;">
+          <div class="cf-abm-choice-title">Existing Table of Contents Detected — How should conflicts be resolved?</div>
+          <div class="cf-abm-radio-row">
+            <label><input type="radio" name="abm-merge-mode" value="replace" checked> Replace Existing</label>
+            <label><input type="radio" name="abm-merge-mode" value="merge"> Smart Merge (Keep + Add New)</label>
+            <label><input type="radio" name="abm-merge-mode" value="append"> Append After Existing</label>
+          </div>
+        </div>
+
+        <div class="cf-abm-rules-bar">
+          <label class="cf-abm-chk"><input type="checkbox" id="abm-opt-margins" checked> Ignore Top/Bottom 8% Headers &amp; Footers</label>
+          <label class="cf-abm-chk" title="When checked, skips all table headers, captions, and bold table rows."><input type="checkbox" id="abm-opt-tables" checked> Exclude Table Headers &amp; Cells</label>
+          <label class="cf-abm-chk"><input type="checkbox" id="abm-opt-boxes"> Include Box/Card Titles</label>
+          <label class="cf-abm-chk"><input type="checkbox" id="abm-opt-numbered"> Numbered Headings Only</label>
+          <label class="cf-abm-depth">Max Depth:
+            <select id="abm-opt-depth" class="cf-input" style="width:62px;height:26px;padding:1px 6px;font-size:12px;">
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3" selected>3</option>
+              <option value="4">4</option>
+            </select>
+          </label>
+          <button type="button" class="btn cf-btn-sm" id="btn-abm-rescan" style="margin-left:auto;">Re-Scan</button>
+        </div>
+
+        <div class="cf-abm-toolbar">
+          <span id="abm-selected-count" class="cf-abm-count">Scanning document...</span>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn cf-btn-sm" id="btn-abm-select-all">Select All</button>
+            <button type="button" class="btn cf-btn-sm" id="btn-abm-select-high">High Confidence Only</button>
+            <button type="button" class="btn cf-btn-sm" id="btn-abm-clear-all">Clear</button>
+          </div>
+        </div>
+
+        <div id="abm-candidates-list" class="cf-abm-list">
+          <div class="cf-sidebar-empty">Click "Auto" in Table of Contents to scan headings...</div>
+        </div>
+      </div>
+      <div class="cf-modal-footer">
+        <button type="button" class="btn" data-close-modal="modal-auto-bookmarks">Close</button>
+        <button type="button" class="btn btn-primary" id="btn-abm-create">Create Table of Contents</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Insert Printable, Clickable Table of Contents Page into Main Document Modal (ISS-046) -->
+  <div class="modal-overlay" id="modal-insert-toc-page">
+    <div class="modal-card cf-modal-card" style="max-width: 520px;">
+      <div class="cf-modal-header">
+        <div>
+          <h3 class="cf-modal-title">Insert Printable Table of Contents Page</h3>
+          <p class="cf-modal-sub">Creates a cleanly formatted, printable ToC page with working clickable links to every heading and automatically updated page numbers.</p>
+        </div>
+        <button type="button" class="modal-close cf-close-x" data-close-modal="modal-insert-toc-page">&times;</button>
+      </div>
+      <div class="cf-modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="cf-field">
+          <label for="toc-insert-title">Page Heading Title</label>
+          <input type="text" id="toc-insert-title" class="cf-input" value="Table of Contents" maxlength="80" placeholder="Table of Contents">
+        </div>
+
+        <div class="cf-field">
+          <label>Where should the Table of Contents page be placed?</label>
+          <div class="os-insert-options" style="margin-top:4px;">
+            <label><input type="radio" name="toc-insert-target" value="page2" checked> Page 2 (After Cover)</label>
+            <label><input type="radio" name="toc-insert-target" value="beginning"> Page 1 (Beginning)</label>
+            <label><input type="radio" name="toc-insert-target" value="end"> End of Document</label>
+            <label><input type="radio" name="toc-insert-target" value="custom"> Custom Page #</label>
+          </div>
+          <div id="toc-insert-custom-wrap" style="display:none;align-items:center;gap:10px;margin-top:8px;">
+            <input type="text" inputmode="numeric" id="toc-insert-custom-page" data-single-page-only="true" class="cf-input" maxlength="5" placeholder="Single page # (e.g. 3)" style="width:170px;">
+            <span id="toc-insert-custom-hint" style="font-size:11.5px;color:var(--opt2-muted,#64748b);">Single page number only</span>
+          </div>
+        </div>
+
+        <div class="cf-field" style="display:flex;flex-direction:column;gap:6px;">
+          <label class="cf-check-row"><input type="checkbox" id="toc-opt-leaders" checked> <span>Show dotted leader lines (<code>. . .</code>)</span></label>
+          <label class="cf-check-row"><input type="checkbox" id="toc-opt-pagenums" checked> <span>Show updated page numbers on right</span></label>
+          <label class="cf-check-row"><input type="checkbox" id="toc-opt-style" checked> <span>Match document accent color</span></label>
+        </div>
+
+        <div class="cf-callout-hint" id="toc-insert-note">
+          All ToC links work immediately inside the editor, browser PDF viewers, and Adobe Reader, and print cleanly with the document. Personal Bookmarks remain non-printing.
+        </div>
+      </div>
+      <div class="cf-modal-footer">
+        <button type="button" class="btn" data-close-modal="modal-insert-toc-page">Close</button>
+        <button type="button" class="btn btn-primary" id="btn-toc-confirm-insert">Insert ToC Page</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Structured Appearance & Unified Workspace Layout Modal (Live On-the-Fly Preview) -->
+  <div class="modal-overlay ap-modal-overlay" id="modal-appearance" role="dialog" aria-modal="true" aria-labelledby="ap-modal-title">
+    <div class="modal-card cf-modal-card ap-modal-card">
+      <div class="cf-modal-header ap-modal-header">
+        <div class="ap-header-copy">
+          <div class="ap-header-title-row">
+            <h3 class="cf-modal-title" id="ap-modal-title">Appearance &amp; Workspace Layout</h3>
+            <span class="ap-live-detect-pill" id="ap-live-detect-pill">Auto &rarr; Classic Ribbon</span>
+          </div>
+          <p class="cf-modal-sub">Every option updates the live workspace immediately so you can see how it looks on the fly.</p>
+        </div>
+        <div class="ap-header-actions">
+          <button type="button" class="ap-peek-btn" id="btn-ap-peek" title="Hover or hold to make this dialog transparent and preview the full workspace behind it">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            <span>Peek</span>
+          </button>
+          <button type="button" class="modal-close cf-close-x" data-close-modal="modal-appearance">&times;</button>
+        </div>
+      </div>
+
+      <div class="cf-modal-body ap-modal-body">
+        <!-- Section 1: Workspace Layout (Auto Smart Fit + Classic Ribbon + Studio Workspace + Focus Mode) -->
+        <section class="ap-section" aria-labelledby="ap-sec-layout">
+          <div class="ap-sec-head">
+            <div>
+              <h4 class="ap-sec-title" id="ap-sec-layout">1. Workspace Layout</h4>
+              <p class="ap-sec-desc">Choose how toolbars and side panels adapt across laptops, wide monitors (27&quot;+ 4K/5K), tablets, and phones.</p>
+            </div>
+            <span class="ap-screen-badge" id="ap-screen-tier-badge">Desktop</span>
+          </div>
+          <div class="ap-layout-grid" id="ap-layout-grid" role="radiogroup" aria-label="Workspace Layout Mode">
+            <button type="button" class="ap-layout-card active" data-layout-pick="auto" role="radio" aria-checked="true">
+              <div class="ap-wireframe wf-auto" aria-hidden="true">
+                <div class="wf-bar"><span></span><span></span><span></span></div>
+                <div class="wf-body">
+                  <div class="wf-side"></div>
+                  <div class="wf-canvas"><div class="wf-page"></div><div class="wf-page"></div></div>
+                  <div class="wf-side right"></div>
+                </div>
+              </div>
+              <div class="ap-layout-meta">
+                <div class="ap-layout-name-row">
+                  <span class="ap-layout-name">Auto (Smart Fit)</span>
+                  <span class="ap-rec-badge">Default</span>
+                </div>
+                <span class="ap-layout-desc">Classic Ribbon on laptops, Studio 3-Pane on wide monitors (&ge;1800px), Touch Compact on phones.</span>
+              </div>
+            </button>
+
+            <button type="button" class="ap-layout-card" data-layout-pick="classic" role="radio" aria-checked="false">
+              <div class="ap-wireframe wf-classic" aria-hidden="true">
+                <div class="wf-bar centered"><span></span><span></span><span></span></div>
+                <div class="wf-body">
+                  <div class="wf-rail"></div>
+                  <div class="wf-canvas"><div class="wf-page wide"></div></div>
+                </div>
+              </div>
+              <div class="ap-layout-meta">
+                <div class="ap-layout-name-row">
+                  <span class="ap-layout-name">Classic Ribbon</span>
+                </div>
+                <span class="ap-layout-desc">Centered compact top ribbon (never stretches on 4K/5K) with an open, calm PDF canvas.</span>
+              </div>
+            </button>
+
+            <button type="button" class="ap-layout-card" data-layout-pick="studio" role="radio" aria-checked="false">
+              <div class="ap-wireframe wf-studio" aria-hidden="true">
+                <div class="wf-bar"><span></span><span></span><span></span></div>
+                <div class="wf-body">
+                  <div class="wf-rail"></div>
+                  <div class="wf-side pinned"></div>
+                  <div class="wf-canvas"><div class="wf-page"></div></div>
+                  <div class="wf-side right pinned"></div>
+                </div>
+              </div>
+              <div class="ap-layout-meta">
+                <div class="ap-layout-name-row">
+                  <span class="ap-layout-name">Studio Workspace</span>
+                </div>
+                <span class="ap-layout-desc">Docks Pages (left), PDF (center), and Comments (right) side-by-side on wide displays.</span>
+              </div>
+            </button>
+
+            <button type="button" class="ap-layout-card" data-layout-pick="focus" role="radio" aria-checked="false">
+              <div class="ap-wireframe wf-focus" aria-hidden="true">
+                <div class="wf-pill"><span></span><span></span><span></span><span></span></div>
+                <div class="wf-body">
+                  <div class="wf-canvas"><div class="wf-page wide"></div><div class="wf-page"></div></div>
+                </div>
+              </div>
+              <div class="ap-layout-meta">
+                <div class="ap-layout-name-row">
+                  <span class="ap-layout-name">Focus Mode</span>
+                </div>
+                <span class="ap-layout-desc">Minimal floating pill toolbar over an edge-to-edge canvas (moves to thumb zone on phones).</span>
+              </div>
+            </button>
+          </div>
+        </section>
+
+        <!-- Section 2: Display Mode & 10 Color Themes -->
+        <section class="ap-section" aria-labelledby="ap-sec-theme">
+          <div class="ap-sec-head ap-sec-head-wrap">
+            <div>
+              <h4 class="ap-sec-title" id="ap-sec-theme">2. Mode &amp; Color Theme</h4>
+              <p class="ap-sec-desc">Switch Light or Dark mode, or pick from 10 calibrated palettes across all toolbars, buttons, and panels.</p>
+            </div>
+            <div class="opt2-seg-group opt2-seg-2 ap-mode-seg">
+              <button type="button" class="opt2-seg-btn active" data-theme-pick="light">☀ Light</button>
+              <button type="button" class="opt2-seg-btn" data-theme-pick="dark">🌙 Dark</button>
+            </div>
+          </div>
+          <div class="ct-modal-grid" id="opt2-theme-preset-grid" role="radiogroup" aria-label="Application Color Themes">
+            <button type="button" class="opt2-theme-tile active" data-theme-preset-pick="crisp-daylight-pro" role="radio" aria-checked="true">
+              <span class="opt2-theme-dots"><i style="background:#FFFFFF"></i><i style="background:#2563EB"></i></span>
+              <span class="ct-theme-meta"><span class="opt2-theme-name">Crisp Daylight</span><span class="ct-theme-desc">Light cool gray with Cobalt Blue</span></span>
+            </button>
+            <button type="button" class="opt2-theme-tile" data-theme-preset-pick="obsidian-dragon-forge" role="radio" aria-checked="false">
+              <span class="opt2-theme-dots"><i style="background:#11151F"></i><i style="background:#E11D48"></i></span>
+              <span class="ct-theme-meta"><span class="opt2-theme-name">Obsidian Dragon</span><span class="ct-theme-desc">Forged dark steel &amp; crimson ember</span></span>
+            </button>
+            <button type="button" class="opt2-theme-tile" data-theme-preset-pick="dragon-scale-silver" role="radio" aria-checked="false">
+              <span class="opt2-theme-dots"><i style="background:#FAFBFD"></i><i style="background:#DC2626"></i></span>
+              <span class="ct-theme-meta"><span class="opt2-theme-name">Dragon Silver</span><span class="ct-theme-desc">Brushed silver light &amp; crimson crest</span></span>
+            </button>
+            <button type="button" class="opt2-theme-tile" data-theme-preset-pick="carbon-studio-dark" role="radio" aria-checked="false">
+              <span class="opt2-theme-dots"><i style="background:#2C2C2C"></i><i style="background:#0077D6"></i></span>
+              <span class="ct-theme-meta"><span class="opt2-theme-name">Carbon Studio</span><span class="ct-theme-desc">Pure charcoal with electric azure</span></span>
+            </button>
+            <button type="button" class="opt2-theme-tile" data-theme-preset-pick="neutral-studio-light" role="radio" aria-checked="false">
+              <span class="opt2-theme-dots"><i style="background:#F5F5F5"></i><i style="background:#0075EB"></i></span>
+              <span class="ct-theme-meta"><span class="opt2-theme-name">Neutral Studio</span><span class="ct-theme-desc">Color-neutral light gray &amp; azure</span></span>
+            </button>
+            <button type="button" class="opt2-theme-tile" data-theme-preset-pick="ninja-cyber-deck" role="radio" aria-checked="false">
+              <span class="opt2-theme-dots"><i style="background:#131C31"></i><i style="background:#0EA5E9"></i></span>
+              <span class="ct-theme-meta"><span class="opt2-theme-name">Ninja Cyber</span><span class="ct-theme-desc">Deep obsidian navy &amp; sky cyan</span></span>
+            </button>
+            <button type="button" class="opt2-theme-tile" data-theme-preset-pick="warm-paper-terracotta" role="radio" aria-checked="false">
+              <span class="opt2-theme-dots"><i style="background:#FAF9F6"></i><i style="background:#DC2626"></i></span>
+              <span class="ct-theme-meta"><span class="opt2-theme-name">Warm Paper</span><span class="ct-theme-desc">Warm parchment stone &amp; terracotta</span></span>
+            </button>
+            <button type="button" class="opt2-theme-tile" data-theme-preset-pick="slate-studio" role="radio" aria-checked="false">
+              <span class="opt2-theme-dots"><i style="background:#1E293B"></i><i style="background:#2563EB"></i></span>
+              <span class="ct-theme-meta"><span class="opt2-theme-name">Slate Studio</span><span class="ct-theme-desc">Cool slate dark &amp; cobalt accents</span></span>
+            </button>
+            <button type="button" class="opt2-theme-tile" data-theme-preset-pick="nordic-sage-jade" role="radio" aria-checked="false">
+              <span class="opt2-theme-dots"><i style="background:#ECF2EF"></i><i style="background:#059669"></i></span>
+              <span class="ct-theme-meta"><span class="opt2-theme-name">Nordic Sage</span><span class="ct-theme-desc">Calm sage mist &amp; emerald green</span></span>
+            </button>
+            <button type="button" class="opt2-theme-tile" data-theme-preset-pick="phantom-midnight-violet" role="radio" aria-checked="false">
+              <span class="opt2-theme-dots"><i style="background:#17132B"></i><i style="background:#7C3AED"></i></span>
+              <span class="ct-theme-meta"><span class="opt2-theme-name">Phantom Violet</span><span class="ct-theme-desc">Midnight indigo &amp; royal violet</span></span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Section 3: Toolbar Arrangement & Workspace Display -->
+        <section class="ap-section ap-section-last" aria-labelledby="ap-sec-prefs">
+          <div class="ap-sec-head">
+            <div>
+              <h4 class="ap-sec-title" id="ap-sec-prefs">3. Toolbar &amp; Display Preferences</h4>
+            </div>
+          </div>
+          <div class="ap-prefs-grid">
+            <div class="ap-pref-card">
+              <div class="ap-pref-label">Top Menu Arrangement</div>
+              <div class="ap-pref-hint">Ribbon rows on Classic &amp; Studio views</div>
+              <div class="opt2-seg-group opt2-seg-4">
+                <button type="button" class="opt2-seg-btn active" data-row-pick="auto">Auto</button>
+                <button type="button" class="opt2-seg-btn" data-row-pick="2">2 Rows</button>
+                <button type="button" class="opt2-seg-btn" data-row-pick="3">3 Rows</button>
+                <button type="button" class="opt2-seg-btn" data-row-pick="4">4 Rows</button>
+              </div>
+            </div>
+            <div class="ap-pref-card">
+              <div class="ap-pref-label">Workspace Dragon Graphic</div>
+              <div class="ap-pref-hint">Displayed on empty workspace before opening a PDF</div>
+              <div class="opt2-seg-group opt2-seg-2" id="opt2-dragon-toggle-group">
+                <button type="button" class="opt2-seg-btn active" data-dragon-pick="show">Show Dragon</button>
+                <button type="button" class="opt2-seg-btn" data-dragon-pick="hide">Hide Dragon</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="cf-modal-footer ap-modal-footer">
+        <div class="ap-footer-left">
+          <button type="button" class="btn ap-reset-btn" id="btn-ap-reset-defaults" title="Restore Auto (Smart Fit), Crisp Daylight, Auto rows, and Show Dragon">Reset Defaults</button>
+          <span class="ap-footer-summary" id="ap-footer-summary">Crisp Daylight &middot; Auto (Smart Fit)</span>
+        </div>
+        <button type="button" class="btn btn-primary" data-close-modal="modal-appearance">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Application Logic Scripts (Deferred in exact dependency order for fast First Paint) -->
+  <script defer src="js/landing.js?v=2.3.8"></script>
+  <script defer src="js/input-validator.js?v=1.3.0"></script>
+  <script defer src="js/mobile-compat.js?v=2.2.0"></script>
+  <script defer src="js/responsive-header.js?v=3.1.0"></script>
+  <script defer src="js/streaming-memory-manager.js?v=3.0.0"></script>
+  <script defer src="js/inline-text-editor.js?v=2.5.2"></script>
+  <script defer src="js/interactive-table-overlay.js?v=2.1.1"></script>
+  <script defer src="js/pdf-editor-engine.js?v=2.9.0"></script>
+  <script defer src="js/app.js?v=3.1.3"></script>
+  <script defer src="js/commercial-features.js?v=2.9.1"></script>
+  <script defer src="js/office-suite.js?v=2.8.1"></script>
+  <script defer src="js/form-builder.js?v=2.6.0"></script>
+  <script defer src="js/cert-signing.js?v=2.9.0"></script>
+  <script defer src="js/status-bar.js?v=2.3.4"></script>
+  <script defer src="js/print-studio.js?v=2.7.1"></script>
 </body>
 </html>

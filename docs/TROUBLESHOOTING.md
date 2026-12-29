@@ -1,90 +1,108 @@
-# Troubleshooting & Recovery Guide (`v0.1`)
+# Troubleshooting Guide (v0.2)
 
-Quick fixes for the most common installation, Docker, Nginx, and runtime issues on Windows and Ubuntu/Linux.
+This guide covers common installation, large-file streaming (up to 2 GB), OCR, Office conversions, certificate signing, and browser issues for **PDF Master Editor Pro v0.2**.
 
 ---
 
-## 1. OCR Issues ("OCR is not available" or 0 text extracted)
+## 1. Installation & Startup Issues
 
-### Ubuntu / Debian
-```bash
-sudo apt update
-sudo apt install -y tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin
-tesseract --version && tesseract --list-langs
+### Python version error or Windows Store stub opens instead of Python
+- `setup_windows.ps1` automatically skips Microsoft Store stub aliases (`WindowsApps\python.exe`) and searches for a real Python **3.10+** interpreter (`py -3.12`, `py -3.11`, `py -3.10`, `python`).
+- If none is found, install Python 3.10+ from [python.org/downloads](https://www.python.org/downloads/), enable **Add python.exe to PATH**, open a new PowerShell window, and re-run `.\setup_windows.ps1`.
+
+### Windows PowerShell blocks `setup_windows.ps1`
+Run with a process-scoped execution bypass (no Administrator rights needed):
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup_windows.ps1
 ```
-Restart the service after installing: `sudo systemctl restart 'pdfeditor@*'`.
 
-### Windows
-Install [UB-Mannheim Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) (tick Hindi `hin` if needed), add `C:\Program Files\Tesseract-OCR` (or `%LOCALAPPDATA%\Tesseract-OCR` without Admin) to `PATH`, and restart your terminal.
-
----
-
-## 2. Missing Fonts / Font Fallback Warnings
-
-1. Run the local open-source font bank downloader once (enter `Y` when prompted to accept third-party font licensing terms):
-   ```bash
-   python download_free_fonts.py
-   ```
-2. On Ubuntu, install metric-compatible system fonts and rebuild cache:
-   ```bash
-   sudo apt install -y fontconfig fonts-liberation fonts-crosextra-carlito \
-     fonts-crosextra-caladea fonts-dejavu-core fonts-noto-core fonts-lohit-deva
-   sudo fc-cache -fv
-   ```
-3. Confirm `fonts_cache/` is writable: `chmod 755 fonts_cache`.
-
----
-
-## 3. Port 8000 Already in Use
-
-- **Linux / macOS:** `PDFEDITOR_PORT=8085 ./venv/bin/python server.py --no-browser`
-- **Windows PowerShell:** `$env:PDFEDITOR_PORT=8085; .\.venv\Scripts\python.exe server.py`
-- **Docker:** `docker run -d -p 8085:8000 ghcr.io/rajeshprasad01/pdf-master-editor-pro:v0.1.0`
-
----
-
-## 4. `HTTP 504 Gateway Time-out` on Large PDF Compression or Word Export
-
-- Verify Nginx uses the latest `deploy/nginx_pdfeditor_locations.conf` so `compress`, `compress-probe`, `export-docx`, `export-xlsx`, `ocr-pdf`, and `enhance-pdf` all receive `proxy_read_timeout 300s;`.
-- Reload Nginx after updating:
+### Ubuntu `setup_ubuntu.sh` says `venv` module is missing or prompts for `sudo`
+- Pure user-space installation requires no `sudo`:
   ```bash
-  sudo nginx -t && sudo systemctl reload nginx
+  ./setup_ubuntu.sh --no-sudo
   ```
-- In `v0.1` (`v0.1.0`), both `export_to_docx` and `compress_pdf` include XRef caching, smart pre-filters, and a 45-second search budget so even 170+ page PDFs finish well below Nginx timeouts.
+- On minimal Ubuntu cloud images where `python3-venv` is not pre-installed, install it once (`sudo apt-get install -y python3-venv`), then re-run `./setup_ubuntu.sh --no-sudo`.
+- `sudo` is only needed for OS `apt` packages (`tesseract-ocr`, `qpdf`, metric fonts, OpenCV libs) or installing multi-worker `systemd` services + Nginx via `sudo deploy/setup_ubuntu_service.sh`.
+
+### Missing package (`python-pptx` / `python-docx` / `asn1crypto`) after upgrading from v0.1
+Re-run dependency installation inside your virtual environment:
+```bash
+# Ubuntu / macOS
+./venv/bin/python -m pip install --prefer-binary -r requirements.txt
+```
+```powershell
+# Windows PowerShell
+.\.venv\Scripts\python.exe -m pip install --prefer-binary -r requirements.txt
+```
+
+### Port `8000` is already in use
+Override `PDFEDITOR_PORT`:
+```bash
+# Ubuntu / macOS
+PDFEDITOR_PORT=8080 ./run_editor.sh --no-browser
+```
+```powershell
+# Windows PowerShell
+$env:PDFEDITOR_PORT=8080; .\.venv\Scripts\python.exe server.py --no-browser
+```
+Or update the port mapping in `docker-compose.yml` (`"8080:8000"`).
 
 ---
 
-## 5. `HTTP 429 Too Many Requests` Behind Nginx
+## 2. Large PDF Streaming (up to 2 GB) & Nginx Issues
 
-- `v0.1` batches browser telemetry logs into a single `/api/log` request with automatic backoff and silences repetitive PDF.js font warnings.
-- If you upgraded from an earlier build, hard-refresh the browser (`Ctrl+Shift+R` / clear mobile site cache) so the latest `js/app.js` loads.
+### Large PDFs open slowly or fail behind a reverse proxy
+1. Confirm `qpdf` is installed (`qpdf --version`) so large PDFs automatically linearize for Fast Web View byte-range streaming.
+2. Confirm `/api/streaming/config` returns `"streamingMode": true`, `"maxDocBytes": 2147483648`, and `"qpdfAvailable": true`.
+3. When running behind Nginx, include `deploy/nginx_pdfeditor_locations.conf` inside your `server {}` block and `deploy/nginx_pdfeditor_upstream.conf` inside `http {}`. Key requirements:
+   - Chunk upload endpoint `/pdf/api/docs/upload-chunk` uses `client_max_body_size 16M;` with `proxy_request_buffering off;` so files up to 2 GB stream in `5 MB` chunks cleanly.
+   - `proxy_read_timeout 300s;` on heavy conversion, OCR, PPTX, PDF/A, PII redaction, and compression routes.
+   - Omit `aio on;` inside `/internal_pdf_store/` on platforms where Linux kernel AIO is unsupported.
 
----
-
-## 6. `HTTP 401` / Incomplete Audit Ledger Across Multiple Workers (`8001–8004`)
-
-1. Make sure all workers share the same HMAC secret via `EnvironmentFile=-/etc/pdfeditor/session.env` (`PDFEDITOR_SESSION_SECRET=<64-hex-chars>`).
-2. Make sure all workers share the same `PDFEDITOR_TEMP_DIR` (used for the metadata-only cross-worker `_events.jsonl` audit ledger, zero PDF bytes).
-3. Verify `deploy/nginx_pdfeditor_locations.conf` forwards `Host`, `X-Real-IP`, `X-Forwarded-For`, `X-Session-Id`, `X-Session-Token`, and `X-User-Name`.
-
----
-
-## 7. Mobile Layout Looks Stale After Update
-
-Mobile Chrome/Safari aggressively caches CSS/JS. Clear site cache for your server URL (or open an incognito tab) so `?v=1.0.92` assets load cleanly.
+### Disk space grows in `streaming_sessions/`
+Idle sessions are automatically purged after `PDFEDITOR_SESSION_IDLE_TTL_SEC` (default `7200` seconds / 2 hours). Lower this value via environment variable on high-traffic multi-user servers.
 
 ---
 
-## 8. Logs & Diagnostics
+## 3. OCR, Fonts, Tables & Form Issues
 
-- **Application logs:** `logs/pdf_editor_log_DD_MM_YYYY.txt`
-- **HTTP server logs:** `logs/server_log_DD_MM_YYYY.txt`
-- **Docker logs:** `docker logs -f pdfeditor`
-- **Ubuntu systemd journal:** `sudo journalctl -u pdfeditor@8001 -n 50 --no-pager`
+### Offline OCR says Tesseract is not installed
+- **Ubuntu/Debian:** `sudo apt-get install -y tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin`
+- **Windows:** Install UB-Mannheim Tesseract, add its install folder to `PATH`, and restart your terminal.
+- **Docker:** `tesseract-ocr`, English (`eng`), Hindi (`hin`), and `qpdf` are pre-installed in the official GHCR image.
+
+### Font substitution notice appears during Edit Text
+- Run `python download_free_fonts.py` *(interactively prompts `[Y/N]` to confirm third-party open-source font licenses)* to populate `fonts_cache/` with metric-compatible fonts.
+- Bundled `Carlito` (Calibri metric equivalent) and `Lato` are included out of the box in `fonts/`.
+
+### Export Tables to Excel reports "Current page contains no tables"
+**Export Tables to Excel (`.xlsx`)** intentionally exports only detected tabular regions (including side-by-side and borderless tables, preserving colors and fonts) instead of dumping body paragraphs. Switch to **Whole Document** or **Custom Pages** to scan pages containing tables, or use **Export to Word (`.docx`)** / **Export to PowerPoint (`.pptx`)** for full-page export.
+
+### Modify Existing Forms shows 0 fields on a flat/scanned form
+Click **Auto-Scan / Rescan Fields** inside the **Modify Existing Forms** dialog to detect visual form lines, boxes, and checkboxes automatically and convert them into editable AcroForm fields.
 
 ---
 
-## 9. Installing Without Admin / `sudo` Access
+## 4. Digital Certificate Signing (`.p12` / PAdES) Issues
 
-- **Windows:** Run `powershell -ExecutionPolicy Bypass -File .\setup_windows.ps1` and `.\.venv\Scripts\python.exe download_free_fonts.py`. Windows built-in English OCR works without Admin.
-- **Ubuntu:** Run `./setup_ubuntu.sh --no-sudo`, then `./venv/bin/python download_free_fonts.py`, and launch on any unprivileged port (`8000` / `8085`).
+### "Verify" or "Sign" rejects a `.p12` bundle
+1. Confirm the exact passphrase (use the **Show/Hide** eye toggle and watch for leading/trailing spaces).
+2. If you generated a private `.p12` inside **Cert Sign**, re-generate it in v0.2 — the generator runs an automatic in-RAM round-trip verification before download and embeds `AuthorityKeyIdentifier`.
+3. Ensure your browser did not autofill a saved website password into the passphrase field.
+
+### RFC 3161 TSA Timestamp URL rejected
+For SSRF protection, `cert_signing.py` blocks private, loopback, and link-local IP ranges (`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`). Use a public HTTPS RFC 3161 timestamp authority URL.
+
+---
+
+## 5. Browser Cache, Docker & Logs
+
+### Old buttons, icons, or styles appear after upgrading from v0.1 to v0.2
+Perform a hard refresh (`Ctrl + Shift + R` on Windows/Linux, `Cmd + Shift + R` on macOS) to reload the new v0.2 assets and Dragon icon.
+
+### Docker build fails with `"/LICENSE": not found`
+Ensure `LICENSE`, `NOTICE`, and `THIRD_PARTY_LICENSES.md` are **not** listed in `.dockerignore`. The v0.2 `.dockerignore` keeps all required license files in the Docker build context while excluding internal release guides and dev tools.
+
+### Checking Logs
+- **Local / Docker:** Inspect `logs/` inside the application directory (or run `docker logs pdf-master-editor-pro`).
+- **Ubuntu Systemd Workers:** Run `journalctl -u pdfeditor@8001 -n 100 --no-pager`.

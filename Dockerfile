@@ -1,16 +1,17 @@
 FROM python:3.12-slim-bookworm
 
 LABEL org.opencontainers.image.title="pdf-master-editor-pro" \
-      org.opencontainers.image.version="0.1.0" \
+      org.opencontainers.image.version="0.2.0" \
       org.opencontainers.image.source="https://github.com/RajeshPrasad01/pdf-master-editor-pro" \
-      org.opencontainers.image.description="Self-hosted privacy-first browser PDF Editor (Python + PyMuPDF + OCR)" \
+      org.opencontainers.image.description="Self-hosted streaming browser PDF Studio (up to 2 GB) with PAdES Certificate Signing, Forms Studio, Office Suite & Offline OCR" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 
-# Install OCR (English + Hindi), metric-compatible fonts, and OpenCV runtime libraries
+# Install Tesseract OCR (English + Hindi), QPDF linearization, metric fonts, and OpenCV libs
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr \
     tesseract-ocr-eng \
     tesseract-ocr-hin \
+    qpdf \
     fontconfig \
     fonts-liberation \
     fonts-crosextra-carlito \
@@ -27,25 +28,31 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Install Python packages first for faster Docker layer caching
+# Install Python dependencies first for faster Docker layer caching
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r /app/requirements.txt
+    && pip install --no-cache-dir --prefer-binary -r /app/requirements.txt
 
-# Copy sanitized application files and required license/NOTICE files
-COPY server.py commercial_features.py compress_pdf.py download_free_fonts.py security_scanner.py /app/
+# Copy sanitized v0.2 application modules and required license/NOTICE files
+COPY server.py streaming_store.py streaming_routes.py pdf_sanitizer.py job_sandbox.py /app/
+COPY commercial_features.py office_suite_engine.py layout_container_engine.py /app/
+COPY compress_pdf.py cert_signing.py print_engine.py doc_properties.py /app/
+COPY download_free_fonts.py security_scanner.py /app/
 COPY index.html favicon.ico LICENSE NOTICE THIRD_PARTY_LICENSES.md /app/
 COPY css /app/css
 COPY js /app/js
 COPY fonts /app/fonts
 COPY images /app/images
 
-# Create non-root runtime user and writable cache directories
+# Build-time import verification ensures zero missing packages or broken modules
+RUN python -c "import pymupdf, PIL, openpyxl, docx, pptx, numpy, cv2, pyhanko, pyhanko_certvalidator, cryptography, asn1crypto, certifi, server, streaming_store, streaming_routes, pdf_sanitizer, job_sandbox, commercial_features, office_suite_engine, layout_container_engine, compress_pdf, cert_signing, print_engine, doc_properties; print('DOCKER_V02_MODULES_OK')"
+
+# Create non-root runtime user and writable streaming/cache directories
 RUN useradd -m -u 1000 pdfeditor \
-    && mkdir -p /app/fonts_cache /app/logs /app/temp_compression \
+    && mkdir -p /app/fonts_cache /app/logs /app/temp_compression /app/streaming_sessions \
     && chown -R pdfeditor:pdfeditor /app
 
-# Optional build arg to preload Google open-source fonts (set PRELOAD_FONTS=1 only if you accept third-party font licenses)
+# Optional build arg to preload open-source Google fonts (set PRELOAD_FONTS=1 only if you accept third-party font licenses)
 ARG PRELOAD_FONTS=0
 RUN if [ "$PRELOAD_FONTS" = "1" ]; then \
       su -s /bin/sh pdfeditor -c "python /app/download_free_fonts.py --source google --accept-license"; \
@@ -56,6 +63,10 @@ USER pdfeditor
 ENV PYTHONUNBUFFERED=1 \
     PDFEDITOR_HOST=0.0.0.0 \
     PDFEDITOR_PORT=8000 \
+    PDFEDITOR_STREAMING_MODE=1 \
+    PDFEDITOR_MAX_DOC_BYTES=2147483648 \
+    PDFEDITOR_SESSION_MAX_BYTES=4294967296 \
+    PDFEDITOR_SESSIONS_DIR=/app/streaming_sessions \
     PDFEDITOR_LOGS_DIR=/app/logs \
     PDFEDITOR_TEMP_DIR=/app/temp_compression \
     PDFEDITOR_FONTS_CACHE_DIR=/app/fonts_cache
