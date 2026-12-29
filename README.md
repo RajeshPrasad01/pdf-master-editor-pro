@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Version-v0.2.0-2563EB?style=for-the-badge" alt="Version v0.2.0"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Version-v0.2.1-2563EB?style=for-the-badge" alt="Version v0.2.1"></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/Streaming-Up%20to%202%20GB-059669?style=for-the-badge" alt="Streaming up to 2 GB">
   <a href="https://ghcr.io/rajeshprasad01/pdf-master-editor-pro"><img src="https://img.shields.io/badge/Docker-Multi--Arch%20(GHCR)-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker Multi-Arch (GHCR)"></a>
@@ -145,9 +145,9 @@ Captured directly from our self-hosted v0.2 engine using our original copyright-
 Pull and run the multi-architecture (`linux/amd64`, `linux/arm64`) container from GitHub Container Registry:
 
 ```bash
-docker pull ghcr.io/rajeshprasad01/pdf-master-editor-pro:v0.2.0
+docker pull ghcr.io/rajeshprasad01/pdf-master-editor-pro:v0.2.1
 docker run -d --name pdf-master-editor-pro -p 8000:8000 \
-  ghcr.io/rajeshprasad01/pdf-master-editor-pro:v0.2.0
+  ghcr.io/rajeshprasad01/pdf-master-editor-pro:v0.2.1
 ```
 
 Or launch with persistent volumes via Docker Compose:

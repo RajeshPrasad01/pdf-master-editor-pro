@@ -4,13 +4,13 @@ cd "$(dirname "$0")"
 
 NO_SUDO=0
 for arg in "$@"; do
-  if [ "$arg" = "--no-sudo" ]; then
+  if [[ "$arg" = "--no-sudo" ]]; then
     NO_SUDO=1
   fi
 done
 
 SUDO=""
-if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then
+if [[ "$(id -u)" -ne 0 ]] && command -v sudo >/dev/null 2>&1; then
   SUDO="sudo"
 fi
 
@@ -27,14 +27,14 @@ APT_PACKAGES=(
 )
 
 # Optional OS packages (Tesseract OCR, QPDF linearization, fonts, OpenCV libs)
-if [ "$NO_SUDO" -eq 1 ]; then
+if [[ "$NO_SUDO" -eq 1 ]]; then
   echo "[1/5] Skipping apt packages (--no-sudo mode). Local venv install only; no system service installed."
-elif command -v apt-get >/dev/null 2>&1 && ( [ "$(id -u)" -eq 0 ] || ( [ -n "$SUDO" ] && $SUDO -n true 2>/dev/null ) ); then
+elif command -v apt-get >/dev/null 2>&1 && ( [[ "$(id -u)" -eq 0 ]] || ( [[ -n "$SUDO" ]] && $SUDO -n true 2>/dev/null ) ); then
   echo "[1/5] Installing OS packages (Tesseract OCR, QPDF, fonts, OpenCV libs)..."
   $SUDO apt-get update -qq
   $SUDO apt-get install -y --no-install-recommends "${APT_PACKAGES[@]}"
   $SUDO fc-cache -fv >/dev/null 2>&1 || true
-elif command -v apt-get >/dev/null 2>&1 && [ -n "$SUDO" ]; then
+elif command -v apt-get >/dev/null 2>&1 && [[ -n "$SUDO" ]]; then
   echo "[1/5] Requesting sudo to install OCR/QPDF/fonts (or re-run with --no-sudo for non-admin local run)..."
   if $SUDO apt-get update -qq && $SUDO apt-get install -y --no-install-recommends "${APT_PACKAGES[@]}"; then
     $SUDO fc-cache -fv >/dev/null 2>&1 || true
@@ -59,7 +59,7 @@ if ! python3 -m venv --help >/dev/null 2>&1; then
 fi
 
 # Create venv & install Python dependencies (prefer prebuilt wheels for fast, compiler-free setup)
-if [ ! -x "venv/bin/python" ]; then
+if [[ ! -x "venv/bin/python" ]]; then
   echo "[3/5] Creating Python virtual environment (./venv)..."
   python3 -m venv venv
 else

@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 PY_BIN="./venv/bin/python"
-if [ ! -x "$PY_BIN" ]; then
+if [[ ! -x "$PY_BIN" ]]; then
   PY_BIN="python3"
 fi
 echo "=================================================="

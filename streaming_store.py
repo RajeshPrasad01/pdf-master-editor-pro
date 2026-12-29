@@ -52,8 +52,8 @@ STREAMING_MODE = os.environ.get('PDFEDITOR_STREAMING_MODE', '1').strip().lower()
 SESSIONS_DIR = os.environ.get('PDFEDITOR_SESSIONS_DIR') or os.path.join(SCRIPT_DIR, 'sessions_store')
 CHUNK_SIZE_BYTES = int(os.environ.get('PDFEDITOR_CHUNK_SIZE_BYTES', 5 * 1024 * 1024))
 MAX_UPLOAD_CHUNK_BYTES = int(os.environ.get('PDFEDITOR_MAX_UPLOAD_CHUNK_BYTES', 16 * 1024 * 1024))
-MAX_DOC_BYTES = int(os.environ.get('PDFEDITOR_MAX_DOC_BYTES', 2 * 1024 * 1024 * 1024))
-SESSION_QUOTA_BYTES = int(os.environ.get('PDFEDITOR_SESSION_MAX_BYTES', 4 * 1024 * 1024 * 1024))
+MAX_DOC_BYTES = int(os.environ.get('PDFEDITOR_MAX_DOC_BYTES', 1024 * 1024 * 1024))
+SESSION_QUOTA_BYTES = int(os.environ.get('PDFEDITOR_SESSION_MAX_BYTES', 2 * 1024 * 1024 * 1024))
 GLOBAL_QUOTA_BYTES = int(os.environ.get('PDFEDITOR_GLOBAL_STORE_MAX_BYTES', 20 * 1024 * 1024 * 1024))
 IDLE_TTL_SEC = int(os.environ.get('PDFEDITOR_SESSION_IDLE_TTL_SEC', 7200))
 ACCEL_INTERNAL_PREFIX = os.environ.get('PDFEDITOR_ACCEL_PREFIX', '/internal_pdf_stream_store').rstrip('/')
@@ -457,9 +457,9 @@ def _strip_email_from_text(value: str, target_email: str) -> str:
     out = re.sub(r'\s*<\s*' + esc + r'\s*>', '', str(value), flags=re.IGNORECASE)
     out = re.sub(r'\bemail\s*:\s*' + esc, '', out, flags=re.IGNORECASE)
     out = re.sub(esc, '', out, flags=re.IGNORECASE)
-    out = re.sub(r'\s*;\s*;\s*', '; ', out)
-    out = re.sub(r'^\s*[;,]\s*|\s*[;,]\s*$', '', out)
-    return re.sub(r'\s{2,}', ' ', out).strip()
+    out = '; '.join(part.strip() for part in out.split(';') if part.strip())
+    out = out.strip(' ;,')
+    return ' '.join(out.split())
 
 
 def _pdf_literal_escape(val: str) -> str:
@@ -704,7 +704,7 @@ def apply_iso_metadata_and_xmp(
 
     # Author merge: keep original author intact, append modifier identity without duplication
     orig_author = str(bm.get('author') or '').strip()
-    author_segments = [s.strip() for s in re.split(r'\s*;\s*', orig_author) if s.strip()]
+    author_segments = [s.strip() for s in orig_author.split(';') if s.strip()]
     if exclude_email and mod_email:
         author_segments = [_strip_email_from_text(s, mod_email) for s in author_segments]
         author_segments = [s for s in author_segments if s]
@@ -728,7 +728,7 @@ def apply_iso_metadata_and_xmp(
             author_segments.append(modifier_identity)
 
     if not exclude_email and mod_email:
-        kw_parts = [k.strip() for k in re.split(r'\s*[;,]\s*', keywords) if k.strip()]
+        kw_parts = [k.strip() for k in keywords.replace(',', ';').split(';') if k.strip()]
         if not any(mod_email.lower() in k.lower() for k in kw_parts):
             kw_parts.append(f"Email: {mod_email}")
         keywords = '; '.join(kw_parts)
@@ -1217,10 +1217,28 @@ def resolve_page_entry(manifest: dict, page_uid: str = None, page_index: int = N
     raise IndexError(f'Page not found (pageUid={page_uid}, pageIndex={page_index})')
 
 
+_SAFE_REL_PATH_RE = re.compile(r'^[A-Za-z0-9._/\-]+$')
+
+
+def _safe_doc_child_path(doc_dir: str, rel_file: str) -> str:
+    """Resolves a manifest-referenced relative path strictly inside doc_dir."""
+    clean_rel = str(rel_file or '').replace('\\', '/').lstrip('/')
+    if not clean_rel or '..' in clean_rel.split('/') or not _SAFE_REL_PATH_RE.fullmatch(clean_rel):
+        return ''
+    real_doc = os.path.realpath(doc_dir)
+    real_cand = os.path.realpath(os.path.join(real_doc, clean_rel))
+    try:
+        if os.path.commonpath([real_cand, real_doc]) != real_doc:
+            return ''
+    except ValueError:
+        return ''
+    return _ensure_within_store(real_cand)
+
+
 def _open_source_for_entry(doc_dir: str, entry: dict, password: str = None):
     if entry.get('overrideFile'):
-        ov_abs = os.path.join(doc_dir, entry['overrideFile'])
-        if os.path.isfile(ov_abs):
+        ov_abs = _safe_doc_child_path(doc_dir, entry['overrideFile'])
+        if ov_abs and os.path.isfile(ov_abs):
             d = pymupdf.open(ov_abs)
             if d.is_encrypted and password:
                 d.authenticate(password)
@@ -1229,7 +1247,9 @@ def _open_source_for_entry(doc_dir: str, entry: dict, password: str = None):
         d = pymupdf.open()
         d.new_page(width=float(entry.get('width', 595.28)), height=float(entry.get('height', 841.89)))
         return d, 0, True
-    src_abs = os.path.join(doc_dir, entry['sourceFile'])
+    src_abs = _safe_doc_child_path(doc_dir, entry['sourceFile'])
+    if not src_abs:
+        raise PermissionError('Invalid source file reference in manifest')
     d = pymupdf.open(src_abs)
     if d.is_encrypted and password is not None:
         d.authenticate(password)
@@ -1261,8 +1281,8 @@ def open_page_window_doc(doc_dir: str, manifest: dict, page_indices: list, passw
         for p_idx in page_indices:
             entry = pages[p_idx]
             if entry.get('overrideFile'):
-                ov_abs = os.path.join(doc_dir, entry['overrideFile'])
-                if os.path.isfile(ov_abs):
+                ov_abs = _safe_doc_child_path(doc_dir, entry['overrideFile'])
+                if ov_abs and os.path.isfile(ov_abs):
                     d = pymupdf.open(ov_abs)
                     try:
                         if d.is_encrypted and password:
@@ -1274,7 +1294,9 @@ def open_page_window_doc(doc_dir: str, manifest: dict, page_indices: list, passw
             if entry.get('source') == 'blank' or not entry.get('sourceFile'):
                 work.new_page(width=float(entry.get('width', 595.28)), height=float(entry.get('height', 841.89)))
                 continue
-            src_abs = os.path.join(doc_dir, entry['sourceFile'])
+            src_abs = _safe_doc_child_path(doc_dir, entry['sourceFile'])
+            if not src_abs:
+                raise PermissionError('Invalid source file reference in manifest')
             src_doc = open_cache.get(src_abs)
             if src_doc is None:
                 src_doc = pymupdf.open(src_abs)
@@ -1321,8 +1343,8 @@ def get_single_page_file_or_bytes(session_id: str, doc_id: str, page_uid: str = 
     idx, entry = resolve_page_entry(manifest, page_uid=page_uid, page_index=page_index)
     rev = int(manifest.get('rev', 1))
     if entry.get('overrideFile'):
-        ov_abs = os.path.join(doc_dir, entry['overrideFile'])
-        if os.path.isfile(ov_abs):
+        ov_abs = _safe_doc_child_path(doc_dir, entry['overrideFile'])
+        if ov_abs and os.path.isfile(ov_abs):
             return entry['overrideFile'], None, entry, rev
     one = open_single_page_doc(doc_dir, entry, password=password)
     try:
@@ -2163,13 +2185,21 @@ def serve_pdf_file_or_bytes(handler, session_id: str, doc_id: str, rel_path: str
     safe_did = _safe_id(doc_id, 'doc_id')
 
     if use_accel and rel_path and raw_bytes is None:
-        clean_rel = rel_path.replace('\\', '/').lstrip('/')
-        if '..' in clean_rel:
+        clean_rel = str(rel_path).replace('\\', '/').lstrip('/')
+        if (
+            not clean_rel
+            or '..' in clean_rel.split('/')
+            or not _SAFE_REL_PATH_RE.fullmatch(clean_rel)
+        ):
             handler.send_error(403, 'Invalid internal path')
+            return
+        accel_target = f'{ACCEL_INTERNAL_PREFIX}/{safe_sid}/{safe_did}/{clean_rel}'
+        if '\r' in accel_target or '\n' in accel_target:
+            handler.send_error(403, 'Invalid redirect path')
             return
         handler.send_response(200)
         handler.send_header('Content-Type', 'application/pdf')
-        handler.send_header('X-Accel-Redirect', f'{ACCEL_INTERNAL_PREFIX}/{safe_sid}/{safe_did}/{clean_rel}')
+        handler.send_header('X-Accel-Redirect', accel_target)
         handler.send_header('Accept-Ranges', 'bytes')
         handler._custom_cache_control = True
         handler.send_header('Cache-Control', 'private, no-cache, must-revalidate')

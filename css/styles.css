@@ -2125,10 +2125,12 @@ body:has(.modal-overlay.active) .text-selection-toolbar {
   border-bottom: none;
 }
 
+.prop-table th,
 .prop-table td {
   padding: 7px 8px;
   font-size: 0.85rem;
   vertical-align: middle;
+  text-align: left;
 }
 
 .prop-key {
@@ -7217,10 +7219,12 @@ body.select-move-mode-active .page-wrapper .textLayer {
   gap: 4px;
 }
 
-.cf-field label {
+.cf-field label,
+.cf-field .cf-field-heading {
   font-size: 0.74rem;
   font-weight: 600;
   color: #334155;
+  display: block;
 }
 
 .cf-input,
@@ -13070,8 +13074,8 @@ html[data-theme="dark"] .emoji-tile-btn:focus-visible {
   color: var(--opt2-text, #0f172a) !important;
 }
 .adobe-comment-card-popup.cmt-important-red {
-  border-top-color: #dc2626 !important;
   border-color: #fecaca !important;
+  border-top-color: #dc2626 !important;
   background: #fffafa !important;
 }
 .adobe-comment-card-popup .comment-card-header {

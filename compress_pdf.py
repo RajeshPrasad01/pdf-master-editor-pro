@@ -106,7 +106,7 @@ def _save_pdf_optimized(doc, is_orig_enc=False, password=None, orig_perms=0, sub
             pass
 
     save_kwargs = dict(
-        garbage=3 if fast_mode else 3,
+        garbage=3,
         deflate=True,
         deflate_fonts=True,
     )
@@ -686,7 +686,7 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
             image_extract_cache=shared_img_cache
         )
 
-        if c_mode == 'color' and sharpen_factor == 0.0 and bg_factor <= 1.0 and len(compressed_data) > len(input_bytes):
+        if c_mode == 'color' and abs(float(sharpen_factor)) <= 1e-6 and bg_factor <= 1.0 and len(compressed_data) > len(input_bytes):
             _log("Note: Output exceeded original size; retaining original compact PDF.")
             compressed_data = input_bytes
 

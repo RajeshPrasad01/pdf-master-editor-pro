@@ -719,7 +719,7 @@ def detect_card_containers(
             pad_l = pad_r = pad_t = pad_b = 12.0
         c["padding"] = {"left": round(pad_l, 1), "top": round(pad_t, 1), "right": round(pad_r, 1), "bottom": round(pad_b, 1)}
         # Default subtle rounded radius if ring existed without measurable curve
-        if c["corner_radius"] == 0.0 and any("c" in l["ops"] for l in c["layers"]):
+        if abs(float(c["corner_radius"])) <= 1e-6 and any("c" in l["ops"] for l in c["layers"]):
             c["corner_radius"] = 6.0
         valid_cards.append(c)
 

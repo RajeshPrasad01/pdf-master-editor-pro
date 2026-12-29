@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: ghcr.io/rajeshprasad01/pdf-master-editor-pro:v0.2.0
+    image: ghcr.io/rajeshprasad01/pdf-master-editor-pro:v0.2.1
     container_name: pdf-master-editor-pro
     restart: unless-stopped
     ports:

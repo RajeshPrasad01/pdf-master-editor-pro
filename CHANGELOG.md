@@ -2,6 +2,22 @@
 
 All notable changes to PDF Master Editor Pro are documented in this file.
 
+## [0.2.1] - 2026-12-29 (SonarQube Cloud Security & Reliability Hardening + Ubuntu Systemd Fix)
+
+### Security & Supply-Chain Hardening
+- **Reflected XSS & HTTP Header Injection Defense:** Added display-name allow-list sanitization and explicit `Content-Type: application/json; charset=utf-8` on `/api/session/history`, plus strict regex and CR/LF rejection on `X-Accel-Redirect` paths in `streaming_store.py`.
+- **Canonical Path Containment:** Hardened font download destinations (`download_free_fonts.py`), manifest child path resolution (`streaming_store.py`), and static `/fonts/` serving (`server.py`) with `os.path.realpath` + `os.path.commonpath` checks.
+- **Reproducible, Hash-Verified Docker & CI Supply Chain:** Pinned all GitHub Actions in `docker-publish.yml` and `codeql.yml` to immutable 40-character commit SHAs, generated a multi-arch SHA-256 hash-locked `requirements.docker.txt` enforced via `pip install --only-binary :all: --require-hashes`, tightened `deploy/setup_ubuntu_service.sh` permissions (`750`/`700`), upgraded preset TSA URLs to `https://`, replaced SHA-1 with SHA-256 image hashing, replaced `Math.random()` with Web Crypto API, and moved optional CIDR blocklists to `PDFEDITOR_BLOCKED_CIDRS`.
+- **Eliminated All Shared `/tmp` Paths & Ubuntu `ProtectHome=read-only` Crash:** Replaced hardcoded `/tmp/pdf_editor_...` literals with a writable-first, memoized `_get_private_runtime_dir()` resolver preferring app-private `ReadWritePaths` (`TEMP_BASE_DIR`, `PDFEDITOR_SESSIONS_DIR/_runtime`) with exclusive `0o700` `tempfile.mkdtemp()` fallback, resolving HTTP 500 errors on `/api/document-fonts` and `/api/save-text-edit` under hardened `systemd` sandboxes.
+
+### Reliability, Performance & Accessibility
+- **26 ReDoS Regex Hardening Fixes:** Linearized all potentially backtracking regular expressions across `server.py`, `streaming_store.py`, `office_suite_engine.py`, `print_engine.py`, `commercial_features.py`, `doc_properties.py`, and `js/pdf-editor-engine.js`.
+- **Logic & CSS Guards:** Guarded rate-limiter empty deque edge cases (`limit <= 0`), fixed CSS `border-color` / `border-top-color` shorthand ordering, standardized 4-tuple deskew returns, replaced exact float `== 0.0` checks with epsilon tolerances, and modernized Bash (`[[ ... ]]`) & JS (`Number.parseInt`).
+- **WCAG / Semantic HTML Accessibility (156 Fixes):** Upgraded all 11 Document Properties tables to semantic `<th scope="row">` headers and ensured 100% explicit label/ARIA association across all 274 form controls in `index.html`.
+- **SonarQube Cloud Automatic Analysis Configuration:** Added `.sonarcloud.properties` and verified 0 failures across the full Playwright v5 human-grade E2E & Lighthouse test suite.
+
+---
+
 ## [0.2.0] - 2026-12-29 (v0.2 Release — Streaming PDF Engine up to 2 GB, Appearance Studio, Office Suite, Forms Studio & PAdES Signing)
 
 ### Added

@@ -1197,7 +1197,7 @@ def _markdown_to_html(md_text: str) -> str:
             _flush_lists()
             out.append("<hr/>")
             continue
-        m_h = re.match(r"^(#{1,4})\s+(.*)$", st)
+        m_h = re.match(r"^(#{1,4})[ \t]+([^\r\n]*)$", st)
         if m_h:
             _flush_lists()
             lvl = len(m_h.group(1))
@@ -1207,7 +1207,7 @@ def _markdown_to_html(md_text: str) -> str:
             _flush_lists()
             out.append(f"<blockquote>{_inline_md(st[2:])}</blockquote>")
             continue
-        m_ul = re.match(r"^[-*+]\s+(.*)$", st)
+        m_ul = re.match(r"^[-*+][ \t]+([^\r\n]*)$", st)
         if m_ul:
             if in_ol:
                 out.append("</ol>")
@@ -1217,7 +1217,7 @@ def _markdown_to_html(md_text: str) -> str:
                 in_ul = True
             out.append(f"<li>{_inline_md(m_ul.group(1))}</li>")
             continue
-        m_ol = re.match(r"^\d+\.\s+(.*)$", st)
+        m_ol = re.match(r"^\d{1,6}\.[ \t]+([^\r\n]*)$", st)
         if m_ol:
             if in_ul:
                 out.append("</ul>")
@@ -2056,11 +2056,23 @@ def search_redact_preview(
 
         custom_compiled = []
         flags = 0 if case_sensitive else re.IGNORECASE
-        nested_quantifier_re = re.compile(r"\([^)]*[+*][^)]*\)\s*[+*{]")
+        def _has_nested_quantifier(expr: str) -> bool:
+            depth_start = -1
+            for ci, ch in enumerate(expr):
+                if ch == '(' and (ci == 0 or expr[ci - 1] != '\\'):
+                    depth_start = ci
+                elif ch == ')' and depth_start >= 0 and (ci == 0 or expr[ci - 1] != '\\'):
+                    inner = expr[depth_start + 1:ci]
+                    tail = expr[ci + 1:].lstrip()
+                    if ('+' in inner or '*' in inner) and tail and tail[0] in '+*{':
+                        return True
+                    depth_start = -1
+            return False
+
         for term in raw_terms:
             if len(term) > 120:
                 return {"success": False, "error": "Each custom term/regex must be 120 characters or fewer."}
-            if use_regex and nested_quantifier_re.search(term):
+            if use_regex and _has_nested_quantifier(term):
                 return {"success": False, "error": f"Potentially unsafe nested quantifier regex blocked: '{term[:32]}'."}
             try:
                 if use_regex:
@@ -2225,7 +2237,7 @@ def _nearest_label_for_rect(rect: fitz.Rect, text_spans: list) -> str:
             if dy < best_score:
                 best_score = dy
                 best_txt = st
-    cleaned = re.sub(r"[:*_\-\s]+$", "", best_txt).strip()
+    cleaned = best_txt.rstrip(":*_- \t\r\n").strip()
     return cleaned[:40]
 
 

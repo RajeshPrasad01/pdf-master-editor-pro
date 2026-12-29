@@ -60,7 +60,7 @@
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Inter:wght@400;500;600;700&family=Lato:wght@400;700&family=Merriweather:ital,wght@0,400;0,700;1,400&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Serif+Devanagari:wght@400;600;700&family=Open+Sans:wght@400;600;700&family=Oswald:wght@500;600&family=Playfair+Display:ital,wght@0,600;1,400&family=Raleway:wght@400;600&family=Roboto+Mono:wght@400;500&family=Roboto:ital,wght@0,400;0,500;0,700;1,400&display=swap"></noscript>
 
   <!-- Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=3.2.0">
+  <link rel="stylesheet" href="css/styles.css?v=3.2.1">
 
   <!-- Silence Fabric.js WebGL diagnostic log -->
   <script>
@@ -301,7 +301,7 @@
               <div class="pro-dropdown-panel" id="menu-panel-file" role="menu">
                 <div class="pro-dd-section pm-sec-slate">
                   <div class="pro-dd-title">Document</div>
-                  <label for="pdf-file-input" class="pro-dd-item" id="btn-menu-open-file" role="menuitem">
+                  <label for="pdf-file-input" class="pro-dd-item" id="btn-menu-open-file">
                     <span class="pro-dd-item-left">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
                       <span>Open PDF...</span>
@@ -485,7 +485,7 @@
                         <span>Insert Table</span>
                       </span>
                     </button>
-                    <input type="file" id="image-file-input" accept="image/*" style="display: none;">
+                    <input aria-label="Image File Input" type="file" id="image-file-input" accept="image/*" style="display: none;">
                     <button type="button" class="pro-dd-item tool-btn" id="tool-image" data-tooltip="Insert Picture / Signature" role="menuitem">
                       <span class="pro-dd-item-left">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
@@ -654,7 +654,7 @@
 
             <div class="pro-zoom-group opt2-zoom-box" title="Zoom">
               <button type="button" class="btn btn-icon pro-zoom-btn" id="btn-zoom-out" title="Zoom Out">&minus;</button>
-              <input type="text" id="zoom-input" class="zoom-input pro-zoom-input" value="100%" title="Enter zoom % (e.g. 112) or use +/-" />
+              <input aria-label="Enter zoom % (e.g. 112) or use +/-" type="text" id="zoom-input" class="zoom-input pro-zoom-input" value="100%" title="Enter zoom % (e.g. 112) or use +/-" />
               <button type="button" class="btn btn-icon pro-zoom-btn" id="btn-zoom-in" title="Zoom In">+</button>
             </div>
 
@@ -812,7 +812,7 @@
             <div class="opt2-vsep"></div>
 
             <div class="ww-group option-group font-option-group opt2-fmt-group" id="font-option-group" aria-label="Font">
-              <select id="tool-font-family" class="select-input ww-font-select opt2-font-sel" title="Font Family">
+              <select aria-label="Font Family" id="tool-font-family" class="select-input ww-font-select opt2-font-sel" title="Font Family">
                 <optgroup label="Document Fonts" id="optgroup-document-fonts"></optgroup>
                 <optgroup label="Standard Sans-Serif">
                   <option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Helvetica</option>
@@ -856,7 +856,7 @@
                   <option value="'Fira Code', monospace">Fira Code</option>
                 </optgroup>
               </select>
-              <input type="number" id="tool-font-size" class="select-input ww-size-input opt2-size-inp" value="18" min="4" max="200" step="1" title="Font Size (px)">
+              <input aria-label="Font Size (px)" type="number" id="tool-font-size" class="select-input ww-size-input opt2-size-inp" value="18" min="4" max="200" step="1" title="Font Size (px)">
               <button type="button" class="btn btn-icon ww-fmt-btn ww-font-step-btn opt2-tbtn" id="btn-font-size-up" data-tooltip="Increase Font Size by 1 (Ctrl+])"><span style="font-size:10px;font-weight:600;opacity:0.84;line-height:1;">a</span><span style="font-size:15px;font-weight:700;line-height:1;">a</span></button>
               <button type="button" class="btn btn-icon ww-fmt-btn ww-font-step-btn opt2-tbtn" id="btn-font-size-down" data-tooltip="Decrease Font Size by 1 (Ctrl+[)"><span style="font-size:15px;font-weight:700;line-height:1;">a</span><span style="font-size:10px;font-weight:600;opacity:0.84;line-height:1;">a</span></button>
             </div>
@@ -906,7 +906,7 @@
               <button type="button" class="btn btn-icon ww-fmt-btn opt2-tbtn" id="btn-indent-right" data-tooltip="Move / Indent Text Right (Tab)">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 8 7 12 3 16"></polyline><line x1="21" y1="6" x2="11" y2="6"></line><line x1="21" y1="12" x2="11" y2="12"></line><line x1="21" y1="18" x2="11" y2="18"></line></svg>
               </button>
-              <select id="bullet-library-select" class="select-input ww-bullet-select opt2-bullet-sel" title="Bullet Library (Apply bullets to text / table cells)">
+              <select aria-label="Bullet Library (Apply bullets to text / table cells)" id="bullet-library-select" class="select-input ww-bullet-select opt2-bullet-sel" title="Bullet Library (Apply bullets to text / table cells)">
                 <option value="">Bullets</option>
                 <option value="none">None</option>
                 <option value="•">• Dots</option>
@@ -981,7 +981,7 @@
                     </div>
                     <div class="opt2-spectrum-bar" id="opt2-spectrum-bar" title="Click anywhere on spectrum"></div>
                     <div class="opt2-color-custom-row">
-                      <input type="color" id="tool-color" class="color-picker opt2-color-native-input" value="#000000" title="Open Full Custom Color Picker">
+                      <input aria-label="Open Full Custom Color Picker" type="color" id="tool-color" class="color-picker opt2-color-native-input" value="#000000" title="Open Full Custom Color Picker">
                       <input type="text" class="opt2-color-hex-input" id="opt2-color-hex-input" value="#000000" maxlength="7" aria-label="Hex color">
                       <button type="button" class="opt2-color-apply-btn" id="btn-opt2-color-apply">Apply</button>
                     </div>
@@ -992,7 +992,7 @@
 
               <!-- Line Width + px Unit Dropdowns -->
               <div class="option-group width-option-group opt2-width-group" id="width-option-group" aria-label="Line Width">
-                <select id="tool-stroke-width" class="select-input ww-width-select opt2-width-sel" title="Line / Stroke Width">
+                <select aria-label="Line / Stroke Width" id="tool-stroke-width" class="select-input ww-width-select opt2-width-sel" title="Line / Stroke Width">
                   <option value="1">1</option>
                   <option value="2">2</option>
                   <option value="3" selected>3</option>
@@ -1002,7 +1002,7 @@
                   <option value="12">12</option>
                   <option value="20">20</option>
                 </select>
-                <select id="tool-stroke-unit" class="select-input opt2-unit-sel" title="Stroke Unit">
+                <select aria-label="Stroke Unit" id="tool-stroke-unit" class="select-input opt2-unit-sel" title="Stroke Unit">
                   <option value="px" selected>px</option>
                   <option value="pt">pt</option>
                 </select>
@@ -1117,7 +1117,7 @@
           <span class="page-mgmt-title">Page Management</span>
           <div class="sidebar-actions">
             <button class="btn btn-icon" id="btn-add-blank-page" title="Add Blank Page">+ Page</button>
-            <input type="file" id="merge-pdf-input" accept=".pdf" style="display: none;">
+            <input aria-label="Insert PDF Pages" type="file" id="merge-pdf-input" accept=".pdf" style="display: none;">
             <button type="button" class="btn btn-icon" id="btn-merge-pdf" title="Insert PDF Pages">+ PDF</button>
             <button type="button" class="opt2-drawer-close" data-close-drawer title="Collapse Panel">&times;</button>
           </div>
@@ -1145,7 +1145,7 @@
             <div class="cf-acc-body" id="bm-acc-bookmarks-body">
               <div class="cf-acc-sub">User-driven quick jumps — never printed with document.</div>
               <div class="cf-bm-add-row" style="padding:4px 0 6px;border-bottom:none;">
-                <input type="text" id="user-bookmark-title-input" class="cf-input" placeholder="Bookmark this page..." style="height:26px;font-size:0.74rem;padding:2px 6px;">
+                <input aria-label="Bookmark this page..." type="text" id="user-bookmark-title-input" class="cf-input" placeholder="Bookmark this page..." style="height:26px;font-size:0.74rem;padding:2px 6px;">
                 <button type="button" class="btn btn-primary cf-btn-sm" id="btn-user-bookmark-add" title="Bookmark Current Page">+ Add</button>
                 <button type="button" class="btn cf-btn-sm" id="btn-user-bookmark-save" title="Save User Bookmarks into PDF">Save</button>
               </div>
@@ -1179,7 +1179,7 @@
               </div>
 
               <div class="cf-bm-add-row" style="padding:4px 0 6px;border-bottom:none;">
-                <input type="text" id="bookmark-new-title-input" class="cf-input" placeholder="Add ToC chapter/section..." style="height:26px;font-size:0.74rem;padding:2px 6px;">
+                <input aria-label="Add ToC chapter/section..." type="text" id="bookmark-new-title-input" class="cf-input" placeholder="Add ToC chapter/section..." style="height:26px;font-size:0.74rem;padding:2px 6px;">
                 <button type="button" class="btn btn-primary cf-btn-sm" id="btn-bookmark-add" title="Add ToC Entry at Current Page">+ Add</button>
               </div>
 
@@ -1422,7 +1422,7 @@
       <!-- Floating Document Find & Replace Bar (Ctrl+F) -->
       <div class="find-replace-bar" id="find-replace-bar" style="display: none;" role="search" aria-label="Find and Replace">
         <div class="fr-row">
-          <input type="text" id="fr-find-input" class="fr-input" placeholder="Find in document..." autocomplete="off">
+          <input aria-label="Find in document..." type="text" id="fr-find-input" class="fr-input" placeholder="Find in document..." autocomplete="off">
           <span class="fr-counter" id="fr-counter">0 / 0</span>
           <button type="button" class="fr-btn" id="fr-prev-btn" title="Previous Match (Shift+Enter)">&#9650;</button>
           <button type="button" class="fr-btn" id="fr-next-btn" title="Next Match (Enter)">&#9660;</button>
@@ -1430,7 +1430,7 @@
           <button type="button" class="fr-btn fr-close-btn" id="fr-close-btn" title="Close (Esc)">&times;</button>
         </div>
         <div class="fr-row fr-replace-row">
-          <input type="text" id="fr-replace-input" class="fr-input" placeholder="Replace with..." autocomplete="off">
+          <input aria-label="Replace with..." type="text" id="fr-replace-input" class="fr-input" placeholder="Replace with..." autocomplete="off">
           <button type="button" class="fr-action-btn" id="fr-replace-one-btn">Replace</button>
           <button type="button" class="fr-action-btn fr-action-primary" id="fr-replace-all-btn">Replace All</button>
         </div>
@@ -1628,7 +1628,7 @@
       </svg>
       Rotate 90°
     </button>
-    <select id="obj-angle-select" class="select-input" title="Rotate to specific angle" style="height: 24px; font-size: 0.72rem; padding: 0 4px; background: rgba(255,255,255,0.9); border-radius: 4px;">
+    <select aria-label="Rotate to specific angle" id="obj-angle-select" class="select-input" title="Rotate to specific angle" style="height: 24px; font-size: 0.72rem; padding: 0 4px; background: rgba(255,255,255,0.9); border-radius: 4px;">
       <option value="0">0°</option>
       <option value="45">45°</option>
       <option value="90">90°</option>
@@ -1659,7 +1659,7 @@
       </svg>
       Crop
     </button>
-    <input type="file" id="obj-replace-image-input" accept="image/*" style="display:none;">
+    <input aria-label="Bring Forward (On top of overlapping objects)" type="file" id="obj-replace-image-input" accept="image/*" style="display:none;">
     <button id="btn-obj-bring-front" title="Bring Forward (On top of overlapping objects)">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
@@ -1820,7 +1820,7 @@
       <div class="modal-body" style="padding: 18px 24px; max-height: calc(88vh - 120px); overflow-y: auto;">
         <!-- Page Targeting Section -->
         <div class="form-group" style="margin-bottom: 16px;">
-          <label style="font-weight: 600; color: #1e293b; margin-bottom: 8px; display: block;">Page Target</label>
+          <span class="cf-field-heading" style="font-weight: 600; color: #1e293b; margin-bottom: 8px; display: block;">Page Target</span>
           <div class="watermark-page-targets" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px;">
             <label class="watermark-radio-btn" id="lbl-wm-current">
               <input type="radio" name="watermark-page-target" id="wm-target-current" value="current" checked>
@@ -1845,15 +1845,15 @@
             </label>
           </div>
           <div id="wm-range-input-container" style="display: none; margin-top: 10px;">
-            <input type="text" id="watermark-range-input" class="form-control" placeholder="e.g. All, 1-3, 5, 8" style="font-size: 0.85rem;">
+            <input aria-label="e.g. All, 1-3, 5, 8" type="text" id="watermark-range-input" class="form-control" placeholder="e.g. All, 1-3, 5, 8" style="font-size: 0.85rem;">
             <span style="font-size: 0.75rem; color: #64748b; margin-top: 4px; display: block;">Enter comma-separated page numbers or ranges (e.g. 1, 3-5).</span>
           </div>
         </div>
 
         <!-- Watermark Text & Presets -->
         <div class="form-group" style="margin-bottom: 16px;">
-          <label style="font-weight: 600; color: #1e293b; margin-bottom: 6px; display: block;">Watermark Text</label>
-          <input type="text" id="watermark-text-input" class="form-control" value="CONFIDENTIAL" style="font-weight: 600; letter-spacing: 0.5px;">
+          <label for="watermark-text-input" style="font-weight: 600; color: #1e293b; margin-bottom: 6px; display: block;">Watermark Text</label>
+          <input aria-label="Text Input" type="text" id="watermark-text-input" class="form-control" value="CONFIDENTIAL" style="font-weight: 600; letter-spacing: 0.5px;">
           <div class="watermark-presets" style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;">
             <button type="button" class="wm-preset-chip" data-preset="CONFIDENTIAL">CONFIDENTIAL</button>
             <button type="button" class="wm-preset-chip" data-preset="DRAFT">DRAFT</button>
@@ -1867,9 +1867,9 @@
         <!-- Layout & Styling Grid -->
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
           <div class="form-group">
-            <label style="font-weight: 600; color: #1e293b; margin-bottom: 6px; display: block;">Color</label>
+            <label for="watermark-color-input" style="font-weight: 600; color: #1e293b; margin-bottom: 6px; display: block;">Color</label>
             <div style="display: flex; align-items: center; gap: 8px;">
-              <input type="color" id="watermark-color-input" class="color-picker" value="#ef4444" style="width: 44px; height: 36px; padding: 2px; border-radius: 6px; border: 1px solid #cbd5e1; cursor: pointer;">
+              <input aria-label="Red" type="color" id="watermark-color-input" class="color-picker" value="#ef4444" style="width: 44px; height: 36px; padding: 2px; border-radius: 6px; border: 1px solid #cbd5e1; cursor: pointer;">
               <div class="wm-color-swatches" style="display: flex; gap: 4px;">
                 <button type="button" class="wm-color-dot" data-color="#ef4444" style="background:#ef4444;" title="Red"></button>
                 <button type="button" class="wm-color-dot" data-color="#64748b" style="background:#64748b;" title="Gray"></button>
@@ -1880,8 +1880,8 @@
             </div>
           </div>
           <div class="form-group">
-            <label style="font-weight: 600; color: #1e293b; margin-bottom: 6px; display: block;">Rotation Angle</label>
-            <select id="watermark-angle-select" class="form-control" style="font-size: 0.85rem; height: 36px;">
+            <label for="watermark-angle-select" style="font-weight: 600; color: #1e293b; margin-bottom: 6px; display: block;">Rotation Angle</label>
+            <select aria-label="Angle Select" id="watermark-angle-select" class="form-control" style="font-size: 0.85rem; height: 36px;">
               <option value="-45" selected>-45° Diagonal (Standard)</option>
               <option value="0">0° Horizontal</option>
               <option value="45">45° Diagonal Forward</option>
@@ -1892,18 +1892,18 @@
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
           <div class="form-group">
-            <label style="font-weight: 600; color: #1e293b; margin-bottom: 6px; display: flex; justify-content: space-between;">
+            <span class="cf-field-heading" style="font-weight: 600; color: #1e293b; margin-bottom: 6px; display: flex; justify-content: space-between;">
               <span>Opacity</span>
               <span id="wm-opacity-display" style="color: #64748b; font-weight: normal;">30%</span>
-            </label>
-            <input type="range" id="watermark-opacity-input" min="0.05" max="0.9" step="0.05" value="0.30" style="width: 100%;">
+            </span>
+            <input aria-label="Opacity Input" type="range" id="watermark-opacity-input" min="0.05" max="0.9" step="0.05" value="0.30" style="width: 100%;">
           </div>
           <div class="form-group">
-            <label style="font-weight: 600; color: #1e293b; margin-bottom: 6px; display: flex; justify-content: space-between;">
+            <span class="cf-field-heading" style="font-weight: 600; color: #1e293b; margin-bottom: 6px; display: flex; justify-content: space-between;">
               <span>Font Size</span>
               <span id="wm-size-display" style="color: #64748b; font-weight: normal;">48 px</span>
-            </label>
-            <input type="range" id="watermark-size-input" min="20" max="120" step="2" value="48" style="width: 100%;">
+            </span>
+            <input aria-label="Size Input" type="range" id="watermark-size-input" min="20" max="120" step="2" value="48" style="width: 100%;">
           </div>
         </div>
       </div>
@@ -1966,19 +1966,19 @@
 
               <!-- Lever 1: Quality Slider -->
               <div class="form-group" id="group-compress-quality">
-                <label style="display: flex; justify-content: space-between; align-items: center;">
+                <span class="cf-field-heading" style="display: flex; justify-content: space-between; align-items: center;">
                   <span>1. Compression Quality:</span>
                   <strong id="compress-quality-label" class="compress-val-badge">40% (Balanced)</strong>
-                </label>
-                <input type="range" id="compress-quality-slider" min="10" max="90" value="40" class="range-slider">
+                </span>
+                <input aria-label="Compress Quality Slider" type="range" id="compress-quality-slider" min="10" max="90" value="40" class="range-slider">
               </div>
 
               <!-- Lever 2: Color Mode Selector -->
               <div class="form-group" id="group-compress-colormode">
-                <label style="display: flex; justify-content: space-between; align-items: center;">
+                <span class="cf-field-heading" style="display: flex; justify-content: space-between; align-items: center;">
                   <span>2. Color Mode:</span>
                   <span id="compress-colormode-hint" style="font-size: 11.5px; color: #64748b; font-weight: 600;">Full Color</span>
-                </label>
+                </span>
                 <div class="mode-selector-group" id="compress-colormode-group">
                   <button type="button" class="mode-chip active" data-mode="color">Full Color</button>
                   <button type="button" class="mode-chip" data-mode="grayscale">Grayscale</button>
@@ -1988,29 +1988,29 @@
 
               <!-- Lever 3: Resolution Scaling (DPI) -->
               <div class="form-group" id="group-compress-scale">
-                <label style="display: flex; justify-content: space-between; align-items: center;">
+                <span class="cf-field-heading" style="display: flex; justify-content: space-between; align-items: center;">
                   <span>3. Resolution Scale (DPI):</span>
                   <strong id="compress-scale-label" class="compress-val-badge">100% (Original DPI)</strong>
-                </label>
-                <input type="range" id="compress-scale-slider" min="50" max="100" step="5" value="100" class="range-slider">
+                </span>
+                <input aria-label="Compress Scale Slider" type="range" id="compress-scale-slider" min="50" max="100" step="5" value="100" class="range-slider">
               </div>
 
               <!-- Lever 4: Scan Background Whitening -->
               <div class="form-group" id="group-compress-bg">
-                <label style="display: flex; justify-content: space-between; align-items: center;">
+                <span class="cf-field-heading" style="display: flex; justify-content: space-between; align-items: center;">
                   <span>4. Scan Background Whitening:</span>
                   <strong id="compress-bg-label" class="compress-val-badge">1.00 (Original)</strong>
-                </label>
-                <input type="range" id="compress-bg-slider" min="1.0" max="1.7" step="0.05" value="1.0" class="range-slider">
+                </span>
+                <input aria-label="Compress Bg Slider" type="range" id="compress-bg-slider" min="1.0" max="1.7" step="0.05" value="1.0" class="range-slider">
               </div>
 
               <!-- Lever 5: Edge Sharpening -->
               <div class="form-group" id="group-compress-sharpen" style="margin-bottom: 10px;">
-                <label style="display: flex; justify-content: space-between; align-items: center;">
+                <span class="cf-field-heading" style="display: flex; justify-content: space-between; align-items: center;">
                   <span>5. Edge Sharpening:</span>
                   <strong id="compress-sharpen-label" class="compress-val-badge">0.0 (Off)</strong>
-                </label>
-                <input type="range" id="compress-sharpen-slider" min="0.0" max="2.0" step="0.1" value="0.0" class="range-slider">
+                </span>
+                <input aria-label="Compress Sharpen Slider" type="range" id="compress-sharpen-slider" min="0.0" max="2.0" step="0.1" value="0.0" class="range-slider">
               </div>
 
               <!-- Lever 6: Zero-Loss Font Subsetting -->
@@ -2027,8 +2027,8 @@
                 <button type="button" class="compress-clear-target-btn" id="btn-clear-compress-target" style="display: none;" title="Clear target limit and re-enable Manual Optimization">Switch to Manual</button>
               </div>
               <div class="size-limit-group" style="margin-bottom: 10px;">
-                <input type="number" id="compress-target-val" class="form-control" min="1" placeholder="Enter max size, e.g. 200" style="flex: 1;">
-                <select id="compress-target-unit" class="select-input" style="width: 84px;">
+                <input aria-label="Enter max size, e.g. 200" type="number" id="compress-target-val" class="form-control" min="1" placeholder="Enter max size, e.g. 200" style="flex: 1;">
+                <select aria-label="Compress Target Unit" id="compress-target-unit" class="select-input" style="width: 84px;">
                   <option value="KB" selected>KB</option>
                   <option value="MB">MB</option>
                   <option value="GB">GB</option>
@@ -2197,56 +2197,56 @@
       <div class="modal-body">
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
           <div>
-            <label style="display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px;">Rows</label>
-            <input type="number" id="table-rows-input" value="2" min="1" max="10" style="width: 100%; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+            <label for="table-rows-input" style="display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px;">Rows</label>
+            <input aria-label="Table Rows Input" type="number" id="table-rows-input" value="2" min="1" max="10" style="width: 100%; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
           </div>
           <div>
-            <label style="display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px;">Columns</label>
-            <input type="number" id="table-cols-input" value="2" min="1" max="10" style="width: 100%; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+            <label for="table-cols-input" style="display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px;">Columns</label>
+            <input aria-label="Table Cols Input" type="number" id="table-cols-input" value="2" min="1" max="10" style="width: 100%; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
           </div>
         </div>
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
           <div>
-            <label style="display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px;">Border Style</label>
-            <select id="table-border-style" style="width: 100%; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+            <label for="table-border-style" style="display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px;">Border Style</label>
+            <select aria-label="Table Border Style" id="table-border-style" style="width: 100%; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
               <option value="solid">Solid</option>
               <option value="dashed">Dashed</option>
               <option value="dotted">Dotted</option>
             </select>
           </div>
           <div>
-            <label style="display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px;">Border Width (px)</label>
-            <input type="number" id="table-border-width" value="2" min="1" max="10" style="width: 100%; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+            <label for="table-border-width" style="display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px;">Border Width (px)</label>
+            <input aria-label="Table Border Width" type="number" id="table-border-width" value="2" min="1" max="10" style="width: 100%; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
           </div>
         </div>
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
           <div>
-            <label style="display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px;">Border Color</label>
-            <input type="color" id="table-border-color" value="#2563eb" style="width: 100%; height: 36px; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer;">
+            <label for="table-border-color" style="display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px;">Border Color</label>
+            <input aria-label="Table Border Color" type="color" id="table-border-color" value="#2563eb" style="width: 100%; height: 36px; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer;">
           </div>
           <div>
-            <label style="display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px;">Inner Grid Color</label>
-            <input type="color" id="table-inner-color" value="#cbd5e1" style="width: 100%; height: 36px; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer;">
+            <label for="table-inner-color" style="display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px;">Inner Grid Color</label>
+            <input aria-label="Table Inner Color" type="color" id="table-inner-color" value="#cbd5e1" style="width: 100%; height: 36px; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer;">
           </div>
         </div>
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
           <div>
-            <label style="display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px;">Header Fill</label>
-            <input type="color" id="table-header-fill" value="#eff6ff" style="width: 100%; height: 36px; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer;">
+            <label for="table-header-fill" style="display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px;">Header Fill</label>
+            <input aria-label="Table Header Fill" type="color" id="table-header-fill" value="#eff6ff" style="width: 100%; height: 36px; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer;">
           </div>
           <div>
-            <label style="display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px;">Cell Fill</label>
-            <input type="color" id="table-cell-fill" value="#ffffff" style="width: 100%; height: 36px; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer;">
+            <label for="table-cell-fill" style="display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px;">Cell Fill</label>
+            <input aria-label="Table Cell Fill" type="color" id="table-cell-fill" value="#ffffff" style="width: 100%; height: 36px; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer;">
           </div>
         </div>
 
         <div style="display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 12px;">
           <div>
-            <label style="display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px;">Inner Grid Style</label>
-            <select id="table-inner-style" style="width: 100%; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+            <label for="table-inner-style" style="display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px;">Inner Grid Style</label>
+            <select aria-label="Table Inner Style" id="table-inner-style" style="width: 100%; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
               <option value="solid">Solid</option>
               <option value="dashed">Dashed</option>
               <option value="dotted">Dotted</option>
@@ -2257,7 +2257,7 @@
 
         <!-- openpyxl File Import & Sheet Tabs Section -->
         <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid #e2e8f0;">
-          <input type="file" id="table-import-file" accept=".csv,.tsv,.xlsx,.xlsm,.xltx" style="display: none;">
+          <input aria-label="Table Import File" type="file" id="table-import-file" accept=".csv,.tsv,.xlsx,.xlsm,.xltx" style="display: none;">
           <button type="button" class="btn" id="btn-import-table-file" style="width: 100%; justify-content: center; gap: 8px; background: #f8fafc; border: 1.5px dashed #cbd5e1; color: #334155; font-weight: 600; padding: 8px 12px; border-radius: 6px; transition: all 0.15s ease;">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -2269,7 +2269,7 @@
           <div id="table-import-status" style="display: none; font-size: 0.75rem; margin-top: 6px; font-weight: 500; color: #059669;"></div>
           <div id="table-import-sheets-container" style="display: none; margin-top: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-              <label style="font-size: 0.76rem; font-weight: 700; color: #475569; text-transform: uppercase;">Workbook Sheets:</label>
+              <span class="cf-field-heading" style="font-size: 0.76rem; font-weight: 700; color: #475569; text-transform: uppercase;">Workbook Sheets:</span>
               <span id="table-import-dimensions-badge" style="font-size: 0.72rem; color: #64748b; font-weight: 600;"></span>
             </div>
             <div id="table-sheet-picker-tabs" class="table-sheet-tabs" style="display: flex; gap: 6px; flex-wrap: wrap;"></div>
@@ -2298,8 +2298,8 @@
       </div>
       <div class="modal-body" style="padding: 20px; display: flex; flex-direction: column; gap: 16px;">
         <div class="form-group" style="display: flex; flex-direction: column; gap: 6px;">
-          <label style="font-size: 0.82rem; font-weight: 600; color: #334155;">Border Style</label>
-          <select id="border-style-select" style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem; background: #ffffff;">
+          <label for="border-style-select" style="font-size: 0.82rem; font-weight: 600; color: #334155;">Border Style</label>
+          <select aria-label="Style Select" id="border-style-select" style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem; background: #ffffff;">
             <option value="solid">Solid Line (Continuous vector)</option>
             <option value="dashed">Dashed Line ([6 3] dash pattern)</option>
             <option value="dotted">Dotted Line ([2 2] precision dots)</option>
@@ -2308,22 +2308,22 @@
         </div>
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
           <div class="form-group" style="display: flex; flex-direction: column; gap: 6px;">
-            <label style="font-size: 0.82rem; font-weight: 600; color: #334155;">Line Color</label>
-            <input type="color" id="border-color-input" value="#2563eb" style="width: 100%; height: 38px; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; padding: 2px;">
+            <label for="border-color-input" style="font-size: 0.82rem; font-weight: 600; color: #334155;">Line Color</label>
+            <input aria-label="Color Input" type="color" id="border-color-input" value="#2563eb" style="width: 100%; height: 38px; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; padding: 2px;">
           </div>
           <div class="form-group" style="display: flex; flex-direction: column; gap: 6px;">
-            <label style="font-size: 0.82rem; font-weight: 600; color: #334155;">Stroke Thickness (pt)</label>
-            <input type="number" id="border-width-input" value="1.5" min="0.5" max="20" step="0.5" style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem;">
+            <label for="border-width-input" style="font-size: 0.82rem; font-weight: 600; color: #334155;">Stroke Thickness (pt)</label>
+            <input aria-label="Width Input" type="number" id="border-width-input" value="1.5" min="0.5" max="20" step="0.5" style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem;">
           </div>
         </div>
         <div class="form-group" style="display: flex; flex-direction: column; gap: 6px;">
-          <label style="font-size: 0.82rem; font-weight: 600; color: #334155;">Margin Offset Distance (pt)</label>
-          <input type="number" id="border-margin-input" value="36" min="0" max="300" step="1" style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem;">
+          <label for="border-margin-input" style="font-size: 0.82rem; font-weight: 600; color: #334155;">Margin Offset Distance (pt)</label>
+          <input aria-label="e.g. All, 1, 2-5, 8-10" type="number" id="border-margin-input" value="36" min="0" max="300" step="1" style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem;">
           <span style="font-size: 0.72rem; color: #64748b;">Distance inward from physical page edge (36 pt = 0.5 in, 72 pt = 1.0 in)</span>
         </div>
         <div class="form-group" style="display: flex; flex-direction: column; gap: 6px;">
-          <label style="font-size: 0.82rem; font-weight: 600; color: #334155;">Target Page Range</label>
-          <input type="text" id="border-page-range-input" value="All" placeholder="e.g. All, 1, 2-5, 8-10" style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem;">
+          <label for="border-page-range-input" style="font-size: 0.82rem; font-weight: 600; color: #334155;">Target Page Range</label>
+          <input aria-label="e.g. All, 1, 2-5, 8-10" type="text" id="border-page-range-input" value="All" placeholder="e.g. All, 1, 2-5, 8-10" style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem;">
           <span style="font-size: 0.72rem; color: #64748b;">Supports: single pages (1), lists (1, 3, 5), ranges (2-5 or 2 to 5), or 'all'</span>
         </div>
       </div>
@@ -2432,24 +2432,24 @@
           <div class="prop-section-title">Core Metadata &amp; Archiving</div>
           <table class="prop-table">
             <tbody>
-              <tr><td class="prop-key">Document Title</td><td class="prop-val" id="prop-title">—</td></tr>
-              <tr><td class="prop-key">Author</td><td class="prop-val" id="prop-author">—</td></tr>
-              <tr><td class="prop-key">Last Modified By</td><td class="prop-val" id="prop-general-modified-by">—</td></tr>
-              <tr><td class="prop-key">Subject</td><td class="prop-val" id="prop-subject">—</td></tr>
-              <tr><td class="prop-key">Keywords / Tags</td><td class="prop-val" id="prop-keywords">—</td></tr>
+              <tr><th scope="row" class="prop-key">Document Title</th><td class="prop-val" id="prop-title">—</td></tr>
+              <tr><th scope="row" class="prop-key">Author</th><td class="prop-val" id="prop-author">—</td></tr>
+              <tr><th scope="row" class="prop-key">Last Modified By</th><td class="prop-val" id="prop-general-modified-by">—</td></tr>
+              <tr><th scope="row" class="prop-key">Subject</th><td class="prop-val" id="prop-subject">—</td></tr>
+              <tr><th scope="row" class="prop-key">Keywords / Tags</th><td class="prop-val" id="prop-keywords">—</td></tr>
             </tbody>
           </table>
 
           <div class="prop-section-title" style="margin-top: 16px;">Software Footprint &amp; Specifications</div>
           <table class="prop-table">
             <tbody>
-              <tr><td class="prop-key">Creator Application</td><td class="prop-val" id="prop-creator">—</td></tr>
-              <tr><td class="prop-key">PDF Converter / Producer</td><td class="prop-val" id="prop-producer">—</td></tr>
-              <tr><td class="prop-key">PDF Specification Version</td><td class="prop-val" id="prop-pdf-version">—</td></tr>
-              <tr><td class="prop-key">Total File Size</td><td class="prop-val" id="prop-file-size">—</td></tr>
-              <tr><td class="prop-key">Total Page Count</td><td class="prop-val" id="prop-page-count">—</td></tr>
-              <tr><td class="prop-key">Fast Web View (Linearized)</td><td class="prop-val" id="prop-linearized"><span class="badge badge-neutral">Checking...</span></td></tr>
-              <tr><td class="prop-key">Tagged PDF (Accessibility)</td><td class="prop-val" id="prop-tagged"><span class="badge badge-neutral">Checking...</span></td></tr>
+              <tr><th scope="row" class="prop-key">Creator Application</th><td class="prop-val" id="prop-creator">—</td></tr>
+              <tr><th scope="row" class="prop-key">PDF Converter / Producer</th><td class="prop-val" id="prop-producer">—</td></tr>
+              <tr><th scope="row" class="prop-key">PDF Specification Version</th><td class="prop-val" id="prop-pdf-version">—</td></tr>
+              <tr><th scope="row" class="prop-key">Total File Size</th><td class="prop-val" id="prop-file-size">—</td></tr>
+              <tr><th scope="row" class="prop-key">Total Page Count</th><td class="prop-val" id="prop-page-count">—</td></tr>
+              <tr><th scope="row" class="prop-key">Fast Web View (Linearized)</th><td class="prop-val" id="prop-linearized"><span class="badge badge-neutral">Checking...</span></td></tr>
+              <tr><th scope="row" class="prop-key">Tagged PDF (Accessibility)</th><td class="prop-val" id="prop-tagged"><span class="badge badge-neutral">Checking...</span></td></tr>
             </tbody>
           </table>
         </div>
@@ -2459,10 +2459,10 @@
           <div class="prop-section-title">Page Geometry &amp; Canvas Boundaries</div>
           <table class="prop-table">
             <tbody>
-              <tr><td class="prop-key">Active Page MediaBox (Sheet)</td><td class="prop-val" id="prop-mediabox">—</td></tr>
-              <tr><td class="prop-key">CropBox (Visible Area)</td><td class="prop-val" id="prop-cropbox">—</td></tr>
-              <tr><td class="prop-key">BleedBox / TrimBox (Printing)</td><td class="prop-val" id="prop-bleedbox">—</td></tr>
-              <tr><td class="prop-key">Page Orientation &amp; Aspect Ratio</td><td class="prop-val" id="prop-aspect-ratio">—</td></tr>
+              <tr><th scope="row" class="prop-key">Active Page MediaBox (Sheet)</th><td class="prop-val" id="prop-mediabox">—</td></tr>
+              <tr><th scope="row" class="prop-key">CropBox (Visible Area)</th><td class="prop-val" id="prop-cropbox">—</td></tr>
+              <tr><th scope="row" class="prop-key">BleedBox / TrimBox (Printing)</th><td class="prop-val" id="prop-bleedbox">—</td></tr>
+              <tr><th scope="row" class="prop-key">Page Orientation &amp; Aspect Ratio</th><td class="prop-val" id="prop-aspect-ratio">—</td></tr>
             </tbody>
           </table>
 
@@ -2474,11 +2474,11 @@
           <div class="prop-section-title" style="margin-top: 16px;">Color Profiles &amp; Visual Assets</div>
           <table class="prop-table">
             <tbody>
-              <tr><td class="prop-key">Detected Color Spaces</td><td class="prop-val" id="prop-colorspace">—</td></tr>
-              <tr><td class="prop-key">Embedded ICC Color Profiles</td><td class="prop-val" id="prop-icc-profiles">—</td></tr>
-              <tr><td class="prop-key">Embedded Images (/XObject)</td><td class="prop-val" id="prop-image-count">—</td></tr>
-              <tr><td class="prop-key">Vector Path Elements</td><td class="prop-val" id="prop-vector-count">—</td></tr>
-              <tr><td class="prop-key">Geospatial Tracking Grids</td><td class="prop-val" id="prop-geospatial">—</td></tr>
+              <tr><th scope="row" class="prop-key">Detected Color Spaces</th><td class="prop-val" id="prop-colorspace">—</td></tr>
+              <tr><th scope="row" class="prop-key">Embedded ICC Color Profiles</th><td class="prop-val" id="prop-icc-profiles">—</td></tr>
+              <tr><th scope="row" class="prop-key">Embedded Images (/XObject)</th><td class="prop-val" id="prop-image-count">—</td></tr>
+              <tr><th scope="row" class="prop-key">Vector Path Elements</th><td class="prop-val" id="prop-vector-count">—</td></tr>
+              <tr><th scope="row" class="prop-key">Geospatial Tracking Grids</th><td class="prop-val" id="prop-geospatial">—</td></tr>
             </tbody>
           </table>
         </div>
@@ -2488,21 +2488,21 @@
           <div class="prop-section-title">Document Security &amp; Permissions</div>
           <table class="prop-table">
             <tbody>
-              <tr><td class="prop-key">Encryption Security Level</td><td class="prop-val" id="prop-encryption">—</td></tr>
-              <tr><td class="prop-key">Printing Permission</td><td class="prop-val" id="prop-perm-print">—</td></tr>
-              <tr><td class="prop-key">Content Copying / Extraction</td><td class="prop-val" id="prop-perm-copy">—</td></tr>
-              <tr><td class="prop-key">Document Modification</td><td class="prop-val" id="prop-perm-modify">—</td></tr>
-              <tr><td class="prop-key">Commenting &amp; Annotations</td><td class="prop-val" id="prop-perm-annotate">—</td></tr>
-              <tr><td class="prop-key">Form Filling &amp; Signing</td><td class="prop-val" id="prop-perm-forms">—</td></tr>
+              <tr><th scope="row" class="prop-key">Encryption Security Level</th><td class="prop-val" id="prop-encryption">—</td></tr>
+              <tr><th scope="row" class="prop-key">Printing Permission</th><td class="prop-val" id="prop-perm-print">—</td></tr>
+              <tr><th scope="row" class="prop-key">Content Copying / Extraction</th><td class="prop-val" id="prop-perm-copy">—</td></tr>
+              <tr><th scope="row" class="prop-key">Document Modification</th><td class="prop-val" id="prop-perm-modify">—</td></tr>
+              <tr><th scope="row" class="prop-key">Commenting &amp; Annotations</th><td class="prop-val" id="prop-perm-annotate">—</td></tr>
+              <tr><th scope="row" class="prop-key">Form Filling &amp; Signing</th><td class="prop-val" id="prop-perm-forms">—</td></tr>
             </tbody>
           </table>
 
           <div class="prop-section-title" style="margin-top: 16px;">Interactive Forms &amp; Signatures</div>
           <table class="prop-table">
             <tbody>
-              <tr><td class="prop-key">Fillable Interactive Forms</td><td class="prop-val" id="prop-form-fields">—</td></tr>
-              <tr><td class="prop-key">Form Field Types Found</td><td class="prop-val" id="prop-form-types">—</td></tr>
-              <tr><td class="prop-key">Digital Signatures (/Sig)</td><td class="prop-val" id="prop-signatures">—</td></tr>
+              <tr><th scope="row" class="prop-key">Fillable Interactive Forms</th><td class="prop-val" id="prop-form-fields">—</td></tr>
+              <tr><th scope="row" class="prop-key">Form Field Types Found</th><td class="prop-val" id="prop-form-types">—</td></tr>
+              <tr><th scope="row" class="prop-key">Digital Signatures (/Sig)</th><td class="prop-val" id="prop-signatures">—</td></tr>
             </tbody>
           </table>
 
@@ -2513,13 +2513,13 @@
           <div id="prop-signatures-container">
             <table class="prop-table">
               <tbody>
-                <tr><td class="prop-key">Signer Name / Who</td><td class="prop-val" id="prop-sig-signer">—</td></tr>
-                <tr><td class="prop-key">Company / Organization</td><td class="prop-val" id="prop-sig-company">—</td></tr>
-                <tr><td class="prop-key">Signature Verification Status</td><td class="prop-val" id="prop-sig-status">—</td></tr>
-                <tr><td class="prop-key">Signing Timestamp &amp; Validity</td><td class="prop-val" id="prop-sig-validity">—</td></tr>
-                <tr><td class="prop-key">Signing Reason / Purpose</td><td class="prop-val" id="prop-sig-reason">—</td></tr>
-                <tr><td class="prop-key">Signing Location</td><td class="prop-val" id="prop-sig-location">—</td></tr>
-                <tr><td class="prop-key">Certificate / Security Handler</td><td class="prop-val" id="prop-sig-handler">—</td></tr>
+                <tr><th scope="row" class="prop-key">Signer Name / Who</th><td class="prop-val" id="prop-sig-signer">—</td></tr>
+                <tr><th scope="row" class="prop-key">Company / Organization</th><td class="prop-val" id="prop-sig-company">—</td></tr>
+                <tr><th scope="row" class="prop-key">Signature Verification Status</th><td class="prop-val" id="prop-sig-status">—</td></tr>
+                <tr><th scope="row" class="prop-key">Signing Timestamp &amp; Validity</th><td class="prop-val" id="prop-sig-validity">—</td></tr>
+                <tr><th scope="row" class="prop-key">Signing Reason / Purpose</th><td class="prop-val" id="prop-sig-reason">—</td></tr>
+                <tr><th scope="row" class="prop-key">Signing Location</th><td class="prop-val" id="prop-sig-location">—</td></tr>
+                <tr><th scope="row" class="prop-key">Certificate / Security Handler</th><td class="prop-val" id="prop-sig-handler">—</td></tr>
               </tbody>
             </table>
             <div id="prop-sig-extra-list" style="display:none;"></div>
@@ -2528,8 +2528,8 @@
           <div class="prop-section-title" style="margin-top: 16px;">Navigation &amp; Bookmarks</div>
           <table class="prop-table">
             <tbody>
-              <tr><td class="prop-key">Document Bookmarks (TOC)</td><td class="prop-val" id="prop-bookmarks-count">—</td></tr>
-              <tr><td class="prop-key">Interactive Hyperlinks</td><td class="prop-val" id="prop-links-count">—</td></tr>
+              <tr><th scope="row" class="prop-key">Document Bookmarks (TOC)</th><td class="prop-val" id="prop-bookmarks-count">—</td></tr>
+              <tr><th scope="row" class="prop-key">Interactive Hyperlinks</th><td class="prop-val" id="prop-links-count">—</td></tr>
             </tbody>
           </table>
         </div>
@@ -2539,19 +2539,19 @@
           <div class="prop-section-title">Document Timestamps &amp; Lifecycle</div>
           <table class="prop-table">
             <tbody>
-              <tr><td class="prop-key">Creation Date &amp; Time</td><td class="prop-val" id="prop-created-date">—</td></tr>
-              <tr><td class="prop-key">Last Modification Date &amp; Time</td><td class="prop-val" id="prop-modified-date">—</td></tr>
-              <tr><td class="prop-key">Last Modified By</td><td class="prop-val" id="prop-modified-by">—</td></tr>
-              <tr><td class="prop-key">Document Time Zone Offset</td><td class="prop-val" id="prop-timezone-offset">—</td></tr>
+              <tr><th scope="row" class="prop-key">Creation Date &amp; Time</th><td class="prop-val" id="prop-created-date">—</td></tr>
+              <tr><th scope="row" class="prop-key">Last Modification Date &amp; Time</th><td class="prop-val" id="prop-modified-date">—</td></tr>
+              <tr><th scope="row" class="prop-key">Last Modified By</th><td class="prop-val" id="prop-modified-by">—</td></tr>
+              <tr><th scope="row" class="prop-key">Document Time Zone Offset</th><td class="prop-val" id="prop-timezone-offset">—</td></tr>
             </tbody>
           </table>
 
           <div class="prop-section-title" style="margin-top: 16px;">Forensic Versioning &amp; Revisions</div>
           <table class="prop-table">
             <tbody>
-              <tr><td class="prop-key">Incremental Revision Count</td><td class="prop-val" id="prop-eof-count"><span class="badge badge-info">Calculating...</span></td></tr>
-              <tr><td class="prop-key">Historical Lookup States (xref)</td><td class="prop-val" id="prop-xref-states">—</td></tr>
-              <tr><td class="prop-key">Incremental Saves Detected</td><td class="prop-val" id="prop-incremental-status">—</td></tr>
+              <tr><th scope="row" class="prop-key">Incremental Revision Count</th><td class="prop-val" id="prop-eof-count"><span class="badge badge-info">Calculating...</span></td></tr>
+              <tr><th scope="row" class="prop-key">Historical Lookup States (xref)</th><td class="prop-val" id="prop-xref-states">—</td></tr>
+              <tr><th scope="row" class="prop-key">Incremental Saves Detected</th><td class="prop-val" id="prop-incremental-status">—</td></tr>
             </tbody>
           </table>
 
@@ -2563,10 +2563,10 @@
           <div class="prop-section-title" style="margin-top: 16px;">XMP Advanced Metadata (XML History)</div>
           <table class="prop-table">
             <tbody>
-              <tr><td class="prop-key">Unique Document ID (xmpMM)</td><td class="prop-val prop-code" id="prop-xmp-docid">—</td></tr>
-              <tr><td class="prop-key">Instance ID (xmpMM)</td><td class="prop-val prop-code" id="prop-xmp-instid">—</td></tr>
-              <tr><td class="prop-key">XMP Metadata Date</td><td class="prop-val" id="prop-xmp-date">—</td></tr>
-              <tr><td class="prop-key">PDF/A or PDF/X Standards</td><td class="prop-val" id="prop-pdfa-standard">—</td></tr>
+              <tr><th scope="row" class="prop-key">Unique Document ID (xmpMM)</th><td class="prop-val prop-code" id="prop-xmp-docid">—</td></tr>
+              <tr><th scope="row" class="prop-key">Instance ID (xmpMM)</th><td class="prop-val prop-code" id="prop-xmp-instid">—</td></tr>
+              <tr><th scope="row" class="prop-key">XMP Metadata Date</th><td class="prop-val" id="prop-xmp-date">—</td></tr>
+              <tr><th scope="row" class="prop-key">PDF/A or PDF/X Standards</th><td class="prop-val" id="prop-pdfa-standard">—</td></tr>
             </tbody>
           </table>
         </div>
@@ -2598,9 +2598,9 @@
       </p>
 
       <form id="form-unlock-password" onsubmit="return false;">
-        <input type="text" name="username" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" value="pdf-document" readonly />
+        <input aria-label="Enter document password" type="text" name="username" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" value="pdf-document" readonly />
         <div style="position: relative; margin-bottom: 8px;">
-          <input type="password" id="input-unlock-password" class="form-input" placeholder="Enter document password" style="width: 100%; padding: 10px 42px 10px 14px; font-size: 0.95rem; border: 1.5px solid #cbd5e1; border-radius: 8px; outline: none;" autocomplete="current-password" autofocus />
+          <input aria-label="Enter document password" type="password" id="input-unlock-password" class="form-input" placeholder="Enter document password" style="width: 100%; padding: 10px 42px 10px 14px; font-size: 0.95rem; border: 1.5px solid #cbd5e1; border-radius: 8px; outline: none;" autocomplete="current-password" />
           <button type="button" id="btn-toggle-unlock-pwd" style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: #64748b; padding: 4px;" title="Show / Hide Password">
             <svg class="eye-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -2738,14 +2738,14 @@
         <div id="security-view-set" style="display: block;">
           <div id="security-modal-alert" class="security-alert-box"></div>
           <form id="form-set-security" onsubmit="return false;">
-            <input type="text" name="username" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" value="pdf-open-password" readonly />
+            <input aria-label="Required to view document (min 6 chars)" type="text" name="username" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" value="pdf-open-password" readonly />
             <!-- Open Password -->
             <div style="margin-bottom: 14px;">
-              <label id="label-new-open-pwd" style="display: block; font-size: 0.82rem; font-weight: 700; color: #1e293b; margin-bottom: 4px;">
+              <span class="cf-field-heading" id="label-new-open-pwd" style="display: block; font-size: 0.82rem; font-weight: 700; color: #1e293b; margin-bottom: 4px;">
                 Document Open Password <span id="req-star-open-pwd" style="color: #ea580c;">*</span> <span id="opt-badge-open-pwd" style="display: none; font-size: 0.72rem; color: #64748b; font-weight: 500;">(Optional)</span>
-              </label>
+              </span>
               <div style="position: relative;">
-                <input type="password" id="input-new-open-pwd" class="form-input" autocomplete="new-password" placeholder="Required to view document (min 6 chars)" style="width: 100%; padding: 8px 36px 8px 12px; font-size: 0.9rem; border: 1.5px solid #cbd5e1; border-radius: 6px;" />
+                <input aria-label="Required to view document (min 6 chars)" type="password" id="input-new-open-pwd" class="form-input" autocomplete="new-password" placeholder="Required to view document (min 6 chars)" style="width: 100%; padding: 8px 36px 8px 12px; font-size: 0.9rem; border: 1.5px solid #cbd5e1; border-radius: 6px;" />
                 <button type="button" class="btn-toggle-eye" data-target="input-new-open-pwd" style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: #64748b;">
                   👁
                 </button>
@@ -2761,11 +2761,11 @@
 
             <!-- Confirm Password -->
             <div style="margin-bottom: 16px;">
-              <label id="label-confirm-open-pwd" style="display: block; font-size: 0.82rem; font-weight: 700; color: #1e293b; margin-bottom: 4px;">
+              <span class="cf-field-heading" id="label-confirm-open-pwd" style="display: block; font-size: 0.82rem; font-weight: 700; color: #1e293b; margin-bottom: 4px;">
                 Confirm Open Password <span id="req-star-confirm-pwd" style="color: #ea580c;">*</span> <span id="opt-badge-confirm-pwd" style="display: none; font-size: 0.72rem; color: #64748b; font-weight: 500;">(Optional)</span>
-              </label>
+              </span>
               <div style="position: relative;">
-                <input type="password" id="input-confirm-open-pwd" class="form-input" autocomplete="new-password" placeholder="Re-type document password" style="width: 100%; padding: 8px 36px 8px 12px; font-size: 0.9rem; border: 1.5px solid #cbd5e1; border-radius: 6px;" />
+                <input aria-label="Re-type document password" type="password" id="input-confirm-open-pwd" class="form-input" autocomplete="new-password" placeholder="Re-type document password" style="width: 100%; padding: 8px 36px 8px 12px; font-size: 0.9rem; border: 1.5px solid #cbd5e1; border-radius: 6px;" />
                 <button type="button" class="btn-toggle-eye" data-target="input-confirm-open-pwd" style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: #64748b;">
                   👁
                 </button>
@@ -2776,7 +2776,7 @@
 
           <!-- Optional Permissions / Owner Password (Dedicated form element prevents DOM multi-password warning) -->
           <form id="form-set-permissions" onsubmit="return false;">
-            <input type="text" name="username" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" value="pdf-owner-password" readonly />
+            <input aria-label="Enable Permissions" type="text" name="username" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" value="pdf-owner-password" readonly />
             <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; margin-bottom: 20px;">
               <label style="display: flex; align-items: center; gap: 8px; font-size: 0.82rem; font-weight: 700; color: #334155; cursor: pointer; user-select: none;">
                 <input type="checkbox" id="chk-enable-permissions" style="accent-color: #ea580c;" />
@@ -2785,11 +2785,11 @@
 
               <div id="permissions-subpanel" style="display: none; margin-top: 12px; padding-top: 10px; border-top: 1px dashed #cbd5e1;">
                 <div style="margin-bottom: 12px;">
-                  <label id="label-owner-pwd" style="display: block; font-size: 0.78rem; font-weight: 600; color: #475569; margin-bottom: 4px;">
+                  <span class="cf-field-heading" id="label-owner-pwd" style="display: block; font-size: 0.78rem; font-weight: 600; color: #475569; margin-bottom: 4px;">
                     Permissions (Owner) Password: <span id="req-star-owner-pwd" style="display: none; color: #ea580c;">*</span>
-                  </label>
+                  </span>
                   <div style="position: relative;">
-                    <input type="password" id="input-owner-pwd" class="form-input" autocomplete="new-password" placeholder="Allows master bypass of restrictions (min 6 chars)" style="width: 100%; padding: 6px 36px 6px 10px; font-size: 0.85rem; border: 1px solid #cbd5e1; border-radius: 5px;" />
+                    <input aria-label="Allows master bypass of restrictions (min 6 chars)" type="password" id="input-owner-pwd" class="form-input" autocomplete="new-password" placeholder="Allows master bypass of restrictions (min 6 chars)" style="width: 100%; padding: 6px 36px 6px 10px; font-size: 0.85rem; border: 1px solid #cbd5e1; border-radius: 5px;" />
                     <button type="button" class="btn-toggle-eye" data-target="input-owner-pwd" style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: #64748b; font-size: 0.8rem;">
                       👁
                     </button>
@@ -2797,11 +2797,11 @@
                 </div>
 
                 <div id="confirm-owner-pwd-group" style="margin-bottom: 12px;">
-                  <label style="display: block; font-size: 0.78rem; font-weight: 600; color: #475569; margin-bottom: 4px;">
+                  <span class="cf-field-heading" style="display: block; font-size: 0.78rem; font-weight: 600; color: #475569; margin-bottom: 4px;">
                     Confirm Permissions Password:
-                  </label>
+                  </span>
                   <div style="position: relative;">
-                    <input type="password" id="input-confirm-owner-pwd" class="form-input" autocomplete="new-password" placeholder="Re-type permissions password" style="width: 100%; padding: 6px 36px 6px 10px; font-size: 0.85rem; border: 1px solid #cbd5e1; border-radius: 5px;" />
+                    <input aria-label="Re-type permissions password" type="password" id="input-confirm-owner-pwd" class="form-input" autocomplete="new-password" placeholder="Re-type permissions password" style="width: 100%; padding: 6px 36px 6px 10px; font-size: 0.85rem; border: 1px solid #cbd5e1; border-radius: 5px;" />
                     <button type="button" class="btn-toggle-eye" data-target="input-confirm-owner-pwd" style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: #64748b; font-size: 0.8rem;">
                       👁
                     </button>
@@ -3067,7 +3067,7 @@
             <strong id="ocr-result-summary">Recognized text preview</strong>
             <button type="button" class="btn cf-btn-sm" id="btn-ocr-copy-text">Copy Text</button>
           </div>
-          <textarea id="ocr-extracted-preview" class="cf-textarea" rows="5" readonly></textarea>
+          <textarea aria-label="Extracted Preview" id="ocr-extracted-preview" class="cf-textarea" rows="5" readonly></textarea>
         </div>
       </div>
       <div class="cf-modal-footer" id="ocr-modal-footer-default">
@@ -3129,7 +3129,7 @@
         </div>
 
         <div class="cf-sig-pane" id="sig-pane-upload">
-          <input type="file" id="sig-upload-input" accept="image/*" class="cf-input">
+          <input aria-label="e.g. Primary Signature / Initials" type="file" id="sig-upload-input" accept="image/*" class="cf-input">
           <p class="cf-hint">White/light paper pixels are stripped automatically so your ink sits transparently over PDF lines.</p>
           <div class="cf-sig-preview-box" id="sig-upload-preview">Choose a signature image...</div>
         </div>
@@ -3169,19 +3169,19 @@
         </div>
 
         <div class="cf-grid-3">
-          <div class="cf-field"><label>Top Left</label><input type="text" id="hf-top-left" class="cf-input cf-hf-slot" placeholder="e.g. CONFIDENTIAL"></div>
-          <div class="cf-field"><label>Top Center</label><input type="text" id="hf-top-center" class="cf-input cf-hf-slot" placeholder="e.g. {filename}"></div>
-          <div class="cf-field"><label>Top Right</label><input type="text" id="hf-top-right" class="cf-input cf-hf-slot" placeholder="e.g. {bates}"></div>
-          <div class="cf-field"><label>Bottom Left</label><input type="text" id="hf-bottom-left" class="cf-input cf-hf-slot" placeholder="e.g. {date}"></div>
-          <div class="cf-field"><label>Bottom Center</label><input type="text" id="hf-bottom-center" class="cf-input cf-hf-slot" value="Page {page} of {total}"></div>
-          <div class="cf-field"><label>Bottom Right</label><input type="text" id="hf-bottom-right" class="cf-input cf-hf-slot" placeholder=""></div>
+          <div class="cf-field"><label for="hf-top-left">Top Left</label><input aria-label="e.g. CONFIDENTIAL" type="text" id="hf-top-left" class="cf-input cf-hf-slot" placeholder="e.g. CONFIDENTIAL"></div>
+          <div class="cf-field"><label for="hf-top-center">Top Center</label><input aria-label="e.g. {filename}" type="text" id="hf-top-center" class="cf-input cf-hf-slot" placeholder="e.g. {filename}"></div>
+          <div class="cf-field"><label for="hf-top-right">Top Right</label><input aria-label="e.g. {bates}" type="text" id="hf-top-right" class="cf-input cf-hf-slot" placeholder="e.g. {bates}"></div>
+          <div class="cf-field"><label for="hf-bottom-left">Bottom Left</label><input aria-label="e.g. {date}" type="text" id="hf-bottom-left" class="cf-input cf-hf-slot" placeholder="e.g. {date}"></div>
+          <div class="cf-field"><label for="hf-bottom-center">Bottom Center</label><input aria-label="Bottom Center" type="text" id="hf-bottom-center" class="cf-input cf-hf-slot" value="Page {page} of {total}"></div>
+          <div class="cf-field"><label for="hf-bottom-right">Bottom Right</label><input aria-label="Bottom Right" type="text" id="hf-bottom-right" class="cf-input cf-hf-slot" placeholder=""></div>
         </div>
 
         <div class="cf-grid-4" style="margin-top: 10px;">
-          <div class="cf-field"><label>Bates Prefix</label><input type="text" id="hf-bates-prefix" class="cf-input" value="INV-"></div>
-          <div class="cf-field"><label>Start #</label><input type="number" id="hf-bates-start" class="cf-input" value="1" min="0"></div>
-          <div class="cf-field"><label>Font Size (pt)</label><input type="number" id="hf-font-size" class="cf-input" value="10" min="6" max="24"></div>
-          <div class="cf-field"><label>Custom Color</label><input type="color" id="hf-color" class="cf-input" value="#334155" style="height:34px;padding:2px;"></div>
+          <div class="cf-field"><label for="hf-bates-prefix">Bates Prefix</label><input aria-label="Bates Prefix" type="text" id="hf-bates-prefix" class="cf-input" value="INV-"></div>
+          <div class="cf-field"><label for="hf-bates-start">Start #</label><input aria-label="Bates Start" type="number" id="hf-bates-start" class="cf-input" value="1" min="0"></div>
+          <div class="cf-field"><label for="hf-font-size">Font Size (pt)</label><input aria-label="Font Size" type="number" id="hf-font-size" class="cf-input" value="10" min="6" max="24"></div>
+          <div class="cf-field"><label for="hf-color">Custom Color</label><input aria-label="Color" type="color" id="hf-color" class="cf-input" value="#334155" style="height:34px;padding:2px;"></div>
         </div>
         <div class="cf-doc-colors-row" id="hf-doc-colors-bar" aria-label="Document Colors">
           <span class="cf-doc-colors-lbl">Document Colors (Top 5):</span>
@@ -3189,7 +3189,7 @@
         </div>
 
         <div class="cf-grid-2" style="margin-top: 8px; align-items: center;">
-          <div class="cf-field"><label>Pages</label><input type="text" id="hf-page-range" class="cf-input" value="All" placeholder="All or 2-10"></div>
+          <div class="cf-field"><label for="hf-page-range">Pages</label><input aria-label="All or 2-10" type="text" id="hf-page-range" class="cf-input" value="All" placeholder="All or 2-10"></div>
           <label class="cf-check-row" style="margin-top: 14px;">
             <input type="checkbox" id="hf-skip-first">
             <span>Skip Cover Page (Page 1)</span>
@@ -3226,10 +3226,10 @@
           <button type="button" class="btn" id="btn-crop-auto-trim">One-Click Auto-Trim White Margins</button>
         </div>
         <div class="cf-grid-4" style="margin-top: 12px;">
-          <div class="cf-field"><label>Top (pt)</label><input type="number" id="crop-m-top" class="cf-input" value="24" min="0"></div>
-          <div class="cf-field"><label>Right (pt)</label><input type="number" id="crop-m-right" class="cf-input" value="24" min="0"></div>
-          <div class="cf-field"><label>Bottom (pt)</label><input type="number" id="crop-m-bottom" class="cf-input" value="24" min="0"></div>
-          <div class="cf-field"><label>Left (pt)</label><input type="number" id="crop-m-left" class="cf-input" value="24" min="0"></div>
+          <div class="cf-field"><label for="crop-m-top">Top (pt)</label><input aria-label="Crop M Top" type="number" id="crop-m-top" class="cf-input" value="24" min="0"></div>
+          <div class="cf-field"><label for="crop-m-right">Right (pt)</label><input aria-label="Crop M Right" type="number" id="crop-m-right" class="cf-input" value="24" min="0"></div>
+          <div class="cf-field"><label for="crop-m-bottom">Bottom (pt)</label><input aria-label="Crop M Bottom" type="number" id="crop-m-bottom" class="cf-input" value="24" min="0"></div>
+          <div class="cf-field"><label for="crop-m-left">Left (pt)</label><input aria-label="Crop M Left" type="number" id="crop-m-left" class="cf-input" value="24" min="0"></div>
         </div>
         <div class="cf-grid-2" style="margin-top: 10px;">
           <div class="cf-field">
@@ -3242,7 +3242,7 @@
             </select>
           </div>
           <div class="cf-field" style="justify-content: flex-end;">
-            <label>&nbsp;</label>
+            <span class="cf-field-heading">&nbsp;</span>
             <button type="button" class="btn" id="btn-run-deskew">Auto-Deskew Crooked Scans</button>
           </div>
         </div>
@@ -3295,7 +3295,7 @@
               </div>
             </div>
             <div class="cf-field" style="min-width: 112px; justify-content: flex-end;">
-              <label>&nbsp;</label>
+              <span class="cf-field-heading">&nbsp;</span>
               <label class="cf-inline-chk" title="Uncheck to show ONLY fonts without border rings/frame">
                 <input type="checkbox" id="stamp-show-border" checked>
                 <span>Show Border</span>
@@ -3327,7 +3327,7 @@
               <input type="number" id="stamp-font-size" class="cf-input" value="34" min="10" max="72" step="1">
             </div>
             <div class="cf-field" style="width: 96px;">
-              <label>Font Style</label>
+              <span class="cf-field-heading">Font Style</span>
               <div style="display:flex; gap:6px;">
                 <button type="button" class="cf-style-toggle active" id="stamp-style-bold" title="Bold"><b>B</b></button>
                 <button type="button" class="cf-style-toggle" id="stamp-style-italic" title="Italic"><i>I</i></button>
@@ -3447,7 +3447,7 @@
               <input type="number" id="callout-font-size" class="cf-input" value="12" min="8" max="48" step="1">
             </div>
             <div class="cf-field" style="width: 96px;">
-              <label>Font Style</label>
+              <span class="cf-field-heading">Font Style</span>
               <div style="display:flex; gap:6px;">
                 <button type="button" class="cf-style-toggle" id="callout-style-bold" title="Bold"><b>B</b></button>
                 <button type="button" class="cf-style-toggle" id="callout-style-italic" title="Italic"><i>I</i></button>
@@ -3609,7 +3609,7 @@
         <button type="button" class="modal-close cf-close-x" data-close-modal="modal-images-to-pdf">&times;</button>
       </div>
       <div class="cf-modal-body" style="gap: 10px;">
-        <input type="file" id="img2pdf-file-input" accept="image/*" multiple class="cf-input">
+        <input aria-label="Img2Pdf File Input" type="file" id="img2pdf-file-input" accept="image/*" multiple class="cf-input">
         <div id="img2pdf-file-list" class="cf-file-list"></div>
 
         <div class="cf-field" id="img2pdf-dest-group" style="display: none;">
@@ -3632,7 +3632,7 @@
             <input type="checkbox" id="img2pdf-run-ocr" checked>
             <span>Run Smart OCR (Text, Tables &amp; Signatures)</span>
           </label>
-          <select id="img2pdf-ocr-lang" class="cf-input" title="OCR Language">
+          <select aria-label="OCR Language" id="img2pdf-ocr-lang" class="cf-input" title="OCR Language">
             <option value="eng" selected>English (eng)</option>
             <option value="hin">Hindi — हिन्दी (hin)</option>
             <option value="eng+hin">English + Hindi (eng+hin)</option>
@@ -3668,7 +3668,7 @@
           <p class="cf-modal-sub">Red = Deleted (Old) &bull; Green = Added/Updated (New) &bull; Amber = Visual/Graphic Diff</p>
         </div>
         <div style="display:flex; align-items:center; gap:8px;">
-          <input type="file" id="compare-new-file-input" accept=".pdf" style="display:none;">
+          <input aria-label="Compare New File Input" type="file" id="compare-new-file-input" accept=".pdf" style="display:none;">
           <button type="button" class="btn btn-primary cf-btn-sm" id="btn-compare-choose-new">Choose New PDF...</button>
           <button type="button" class="btn cf-btn-sm" id="btn-compare-prev" disabled>&#9664; Prev</button>
           <span id="compare-change-counter" class="cf-counter-pill">0 changes</span>
@@ -3834,7 +3834,7 @@
               <option value="all" selected>All Pages</option>
               <option value="custom">Selected Pages (e.g. 1, 3-5)</option>
             </select>
-            <input type="text" id="eq-page-range" class="select-input" placeholder="e.g. 1, 3-5" style="height:28px;width:110px;padding:0 8px;font-size:12px;display:none;">
+            <input aria-label="e.g. 1, 3-5" type="text" id="eq-page-range" class="select-input" placeholder="e.g. 1, 3-5" style="height:28px;width:110px;padding:0 8px;font-size:12px;display:none;">
           </div>
           <span class="eq-pass-badge" id="eq-pass-badge" style="display:none;">Pass #1</span>
         </div>
@@ -3963,7 +3963,7 @@
             <circle cx="11" cy="11" r="7"></circle>
             <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
           </svg>
-          <input type="text" id="shapes-search-input" placeholder="Search shapes (arrow, star, callout...)" autocomplete="off">
+          <input aria-label="Search shapes (arrow, star, callout...)" type="text" id="shapes-search-input" placeholder="Search shapes (arrow, star, callout...)" autocomplete="off">
         </div>
         <div class="shapes-fill-toggle" role="group" aria-label="Shape fill style">
           <button type="button" class="shapes-fill-btn active" id="btn-shape-style-outline" data-fill-mode="outline" title="Draw hollow outline shape">
@@ -4139,7 +4139,7 @@
           <div class="pg-bg-palette-box">
             <div id="page-bg-spectrum" class="pg-bg-spectrum" title="Click or drag along spectrum to pick a custom hue"></div>
             <div class="pg-bg-custom-row">
-              <input type="color" id="page-bg-color-input" value="#fffbeb" title="Open Full System Color Picker" style="width:42px;height:32px;border:1px solid #cbd5e1;border-radius:6px;cursor:pointer;padding:2px;background:#fff;">
+              <input aria-label="#RRGGBB" type="color" id="page-bg-color-input" value="#fffbeb" title="Open Full System Color Picker" style="width:42px;height:32px;border:1px solid #cbd5e1;border-radius:6px;cursor:pointer;padding:2px;background:#fff;">
               <input type="text" id="page-bg-hex-input" class="pg-bg-hex-input" value="#FFFBEB" maxlength="7" aria-label="Hex color code" placeholder="#RRGGBB">
               <div id="page-bg-live-preview" class="pg-bg-live-preview" style="background:#FFFBEB;color:#0F172A;">
                 <span>Aa Page Preview</span>
@@ -4150,13 +4150,13 @@
         </div>
 
         <div>
-          <label style="font-size:12px;font-weight:600;display:block;margin-bottom:6px;">Apply To</label>
-          <select id="page-bg-scope" class="select-input" style="width:100%;">
+          <label for="page-bg-scope" style="font-size:12px;font-weight:600;display:block;margin-bottom:6px;">Apply To</label>
+          <select aria-label="e.g. All, 1, 3-5, 8" id="page-bg-scope" class="select-input" style="width:100%;">
             <option value="current">Current Page Only</option>
             <option value="all">All Pages</option>
             <option value="custom">Selected Pages (e.g. 1, 3-5)</option>
           </select>
-          <input type="text" id="page-bg-range" class="select-input" placeholder="e.g. All, 1, 3-5, 8" style="width:100%;margin-top:8px;display:none;">
+          <input aria-label="e.g. All, 1, 3-5, 8" type="text" id="page-bg-range" class="select-input" placeholder="e.g. All, 1, 3-5, 8" style="width:100%;margin-top:8px;display:none;">
         </div>
       </div>
       <div class="cf-modal-footer">
@@ -4254,7 +4254,7 @@
           </div>
           <div class="cf-grid-2" style="margin-top:8px;">
             <form class="cf-field cf-inline-pwd-form" onsubmit="return false;" autocomplete="off">
-              <input type="text" name="username" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" value="signing-certificate" readonly />
+              <input aria-label="Enter certificate password" type="text" name="username" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" value="signing-certificate" readonly />
               <label for="cs-passphrase">Certificate Passphrase / PIN</label>
               <div style="display:flex;gap:6px;">
                 <input type="password" id="cs-passphrase" class="cf-input" autocomplete="new-password" placeholder="Enter certificate password">
@@ -4415,7 +4415,7 @@
           <input type="email" id="cs-tg-email" class="cf-input" placeholder="signer@company.com">
         </div>
         <form id="form-cert-testgen" onsubmit="return false;" autocomplete="off">
-        <input type="text" name="username" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" value="test-certificate" readonly />
+        <input aria-label="Choose a passphrase to protect .p12" type="text" name="username" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" value="test-certificate" readonly />
         <div class="cf-field" style="margin-top:8px;">
           <label for="cs-tg-pass">Passphrase (min 6 chars) *</label>
           <div style="display:flex;gap:6px;">
@@ -4578,7 +4578,7 @@
                       <option value="minimum">Minimum</option>
                       <option value="custom">Custom (mm)</option>
                     </select>
-                    <input type="text" inputmode="decimal" id="pr-custom-margin-mm" class="cf-input" value="12" maxlength="6" style="margin-top:4px;display:none;" placeholder="Margin mm (0 - 60)">
+                    <input aria-label="Margin mm (0 - 60)" type="text" inputmode="decimal" id="pr-custom-margin-mm" class="cf-input" value="12" maxlength="6" style="margin-top:4px;display:none;" placeholder="Margin mm (0 - 60)">
                   </div>
                   <div class="cf-field">
                     <label for="pr-scale-mode">Scale</label>
@@ -4587,12 +4587,12 @@
                       <option value="actual">Actual Size (100%)</option>
                       <option value="custom">Custom (%)</option>
                     </select>
-                    <input type="text" inputmode="numeric" id="pr-custom-scale-pct" class="cf-input" value="100" maxlength="4" style="margin-top:4px;display:none;" placeholder="Scale % (25 - 200)">
+                    <input aria-label="Scale % (25 - 200)" type="text" inputmode="numeric" id="pr-custom-scale-pct" class="cf-input" value="100" maxlength="4" style="margin-top:4px;display:none;" placeholder="Scale % (25 - 200)">
                   </div>
                 </div>
 
                 <div class="cf-field pr-compact-row">
-                  <label>Options</label>
+                  <span class="cf-field-heading">Options</span>
                   <div class="pr-options-grid">
                     <label class="cf-check-row"><input type="checkbox" id="pr-opt-hf"><span>Headers and footers</span></label>
                     <div class="pr-hf-config-wrap" id="pr-hf-config-wrap" style="display:none;">
@@ -4605,8 +4605,8 @@
                         <label class="cf-check-row"><input type="radio" name="pr-hf-mode" value="custom"><span>Custom</span></label>
                       </div>
                       <div class="pr-hf-custom-fields" id="pr-hf-custom-fields" style="display:none;">
-                        <input type="text" id="pr-custom-header" class="cf-input" maxlength="120" placeholder="Custom Header (tokens: {filename}, {date}, {page}, {total})">
-                        <input type="text" id="pr-custom-footer" class="cf-input" maxlength="120" placeholder="Custom Footer (e.g. Confidential — Page {page} of {total})">
+                        <input aria-label="Custom Header (tokens: {filename}, {date}, {page}, {total})" type="text" id="pr-custom-header" class="cf-input" maxlength="120" placeholder="Custom Header (tokens: {filename}, {date}, {page}, {total})">
+                        <input aria-label="Custom Footer (e.g. Confidential — Page {page} of {total})" type="text" id="pr-custom-footer" class="cf-input" maxlength="120" placeholder="Custom Footer (e.g. Confidential — Page {page} of {total})">
                       </div>
                     </div>
                     <label class="cf-check-row"><input type="checkbox" id="pr-opt-bg" checked><span>Background graphics</span></label>
@@ -4639,7 +4639,7 @@
       </div>
       <div class="cf-modal-body" style="display:flex;flex-direction:column;gap:12px;">
         <div class="os-dropzone" id="office-to-pdf-dropzone">
-          <input type="file" id="office-to-pdf-input" multiple accept=".docx,.xlsx,.xls,.csv,.pptx,.html,.htm,.md,.txt,.pdf,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff" style="display:none;">
+          <input aria-label="Office To Pdf Input" type="file" id="office-to-pdf-input" multiple accept=".docx,.xlsx,.xls,.csv,.pptx,.html,.htm,.md,.txt,.pdf,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff" style="display:none;">
           <div id="office-dropzone-empty" style="display:flex;flex-direction:column;align-items:center;gap:6px;">
             <div style="font-size:15px;font-weight:700;color:var(--opt2-text,#1e293b);">Click to choose files or drag &amp; drop here</div>
             <div style="font-size:12px;color:var(--opt2-muted,#64748b);max-width:460px;">Supports Word (.docx), Excel (.xlsx / .csv), PowerPoint (.pptx), HTML, Markdown (.md), TXT, Images &amp; PDFs</div>
@@ -4671,7 +4671,7 @@
             <label><input type="radio" name="office-insert-mode" value="new"> Open as New Document</label>
           </div>
           <div id="office-insert-custom-wrap" style="display:none;align-items:center;gap:10px;flex-wrap:wrap;">
-            <input type="text" inputmode="numeric" id="office-insert-custom-page" data-single-page-only="true" class="cf-input" maxlength="5" placeholder="Single page # (e.g. 3)" style="width:170px;">
+            <input aria-label="Single page # (e.g. 3)" type="text" inputmode="numeric" id="office-insert-custom-page" data-single-page-only="true" class="cf-input" maxlength="5" placeholder="Single page # (e.g. 3)" style="width:170px;">
             <span id="office-insert-custom-hint" style="font-size:11.5px;color:var(--opt2-muted,#64748b);">Single page number only</span>
           </div>
         </div>
@@ -4715,7 +4715,7 @@
       </div>
       <div class="cf-modal-body" style="display:flex;flex-direction:column;gap:12px;">
         <div class="cf-field">
-          <label>Slide Mode</label>
+          <span class="cf-field-heading">Slide Mode</span>
           <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
             <label class="cf-check-row" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;cursor:pointer;">
               <input type="radio" name="pptx-mode" value="editable" checked>
@@ -4734,7 +4734,7 @@
             <option value="current">Current Page Only</option>
             <option value="custom">Custom Pages (e.g. 1, 3-5, 8)</option>
           </select>
-          <input type="text" id="pptx-custom-range" class="cf-input" placeholder="e.g. All, 1, 2, 4-6" style="margin-top:8px;display:none;">
+          <input aria-label="e.g. All, 1, 2, 4-6" type="text" id="pptx-custom-range" class="cf-input" placeholder="e.g. All, 1, 2, 4-6" style="margin-top:8px;display:none;">
         </div>
       </div>
       <div class="cf-modal-footer">
@@ -4788,7 +4788,7 @@
             <label for="bates-font-size">Font Size (pt) &amp; Custom Color</label>
             <div style="display:flex;gap:8px;align-items:center;">
               <input type="number" id="bates-font-size" class="cf-input" value="10" min="6" max="30" style="flex:1;">
-              <input type="color" id="bates-color" value="#1e293b" style="width:40px;height:34px;border:1px solid #cbd5e1;border-radius:6px;padding:2px;cursor:pointer;">
+              <input aria-label="Bates Color" type="color" id="bates-color" value="#1e293b" style="width:40px;height:34px;border:1px solid #cbd5e1;border-radius:6px;padding:2px;cursor:pointer;">
             </div>
           </div>
         </div>
@@ -4846,7 +4846,7 @@
       </div>
       <div class="cf-modal-body" style="display:flex;flex-direction:column;gap:12px;">
         <div>
-          <label style="font-size:12px;font-weight:700;display:block;margin-bottom:6px;">1-Click PII Presets</label>
+          <span class="cf-field-heading" style="font-size:12px;font-weight:700;display:block;margin-bottom:6px;">1-Click PII Presets</span>
           <div class="os-pii-chips" id="pii-preset-chips">
             <label class="os-chip"><input type="checkbox" value="email" checked><span>Emails</span></label>
             <label class="os-chip"><input type="checkbox" value="phone" checked><span>Phone Numbers</span></label>
@@ -4876,7 +4876,7 @@
             <label for="pii-overlay-text">Redaction Label &amp; Fill Color</label>
             <div style="display:flex;gap:8px;align-items:center;">
               <input type="text" id="pii-overlay-text" class="cf-input" value="[REDACTED]" style="flex:1;">
-              <input type="color" id="pii-fill-color" value="#000000" style="width:40px;height:34px;border:1px solid #cbd5e1;border-radius:6px;padding:2px;cursor:pointer;">
+              <input aria-label="Fill Color" type="color" id="pii-fill-color" value="#000000" style="width:40px;height:34px;border:1px solid #cbd5e1;border-radius:6px;padding:2px;cursor:pointer;">
             </div>
           </div>
         </div>
@@ -4888,7 +4888,7 @@
           <table class="os-mini-table">
             <thead>
               <tr>
-                <th style="width:32px;"><input type="checkbox" id="pii-check-all" checked title="Toggle All"></th>
+                <th style="width:32px;"><input aria-label="Toggle All" type="checkbox" id="pii-check-all" checked title="Toggle All"></th>
                 <th style="width:70px;">Page</th>
                 <th style="width:140px;">Category</th>
                 <th>Masked Match Preview</th>
@@ -4928,7 +4928,7 @@
           <table class="os-mini-table">
             <thead>
               <tr>
-                <th style="width:32px;"><input type="checkbox" id="adf-check-all" checked></th>
+                <th style="width:32px;"><input aria-label="Adf Check All" type="checkbox" id="adf-check-all" checked></th>
                 <th style="width:60px;">Page</th>
                 <th>Field Name (Editable)</th>
                 <th style="width:140px;">Field Type</th>
@@ -5056,7 +5056,7 @@
         </div>
 
         <div class="cf-field">
-          <label>Where should the Table of Contents page be placed?</label>
+          <span class="cf-field-heading">Where should the Table of Contents page be placed?</span>
           <div class="os-insert-options" style="margin-top:4px;">
             <label><input type="radio" name="toc-insert-target" value="page2" checked> Page 2 (After Cover)</label>
             <label><input type="radio" name="toc-insert-target" value="beginning"> Page 1 (Beginning)</label>
@@ -5064,7 +5064,7 @@
             <label><input type="radio" name="toc-insert-target" value="custom"> Custom Page #</label>
           </div>
           <div id="toc-insert-custom-wrap" style="display:none;align-items:center;gap:10px;margin-top:8px;">
-            <input type="text" inputmode="numeric" id="toc-insert-custom-page" data-single-page-only="true" class="cf-input" maxlength="5" placeholder="Single page # (e.g. 3)" style="width:170px;">
+            <input aria-label="Single page # (e.g. 3)" type="text" inputmode="numeric" id="toc-insert-custom-page" data-single-page-only="true" class="cf-input" maxlength="5" placeholder="Single page # (e.g. 3)" style="width:170px;">
             <span id="toc-insert-custom-hint" style="font-size:11.5px;color:var(--opt2-muted,#64748b);">Single page number only</span>
           </div>
         </div>
@@ -5290,7 +5290,7 @@
   <script defer src="js/streaming-memory-manager.js?v=3.0.0"></script>
   <script defer src="js/inline-text-editor.js?v=2.5.2"></script>
   <script defer src="js/interactive-table-overlay.js?v=2.1.1"></script>
-  <script defer src="js/pdf-editor-engine.js?v=2.9.0"></script>
+  <script defer src="js/pdf-editor-engine.js?v=2.9.1"></script>
   <script defer src="js/app.js?v=3.1.3"></script>
   <script defer src="js/commercial-features.js?v=2.9.1"></script>
   <script defer src="js/office-suite.js?v=2.8.1"></script>

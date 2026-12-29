@@ -351,7 +351,12 @@ window.PDFEditorEngine = class PDFEditorEngine {
     const sharedWorkingBuffer = initialDecryptedBuffer || rawCopy;
     this.originalFileBytes = sharedWorkingBuffer;
     this.activeDocSignature = rawCopy ? this.computeDocumentSignature(rawCopy) : `STREAMSIG_${this.serverDocId}_${serverDocMeta ? serverDocMeta.fileSize : 0}`;
-    this.activeDocId = 'doc_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+    const randHex = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 8)
+      : (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function')
+        ? Array.from(crypto.getRandomValues(new Uint8Array(4)), b => b.toString(16).padStart(2, '0')).join('')
+        : String(performance.now()).replace('.', '').slice(-8);
+    this.activeDocId = 'doc_' + Date.now() + '_' + randHex;
 
     const pageCount = this.pdfjsDoc.numPages;
     this.pages = new Array(pageCount);
@@ -1101,7 +1106,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
               if (kStr.includes('PDFEDITOR_HF_RECTS:') || kStr.includes('PDFEDITOR_HF_SLOTS:')) {
                 outputPdfDoc.setKeywords([kStr]);
               } else {
-                outputPdfDoc.setKeywords(kStr.split(/\s*[;,]\s*/).filter(Boolean));
+                outputPdfDoc.setKeywords(kStr.split(/[;,]/).map(s => s.trim()).filter(Boolean));
               }
             }
             if (c) outputPdfDoc.setCreator(c);
@@ -1198,17 +1203,18 @@ window.PDFEditorEngine = class PDFEditorEngine {
       }
 
       // Helper to parse any color format (hex 3/6, rgb, rgba, named) to PDFLib RGB (0.0 - 1.0)
-      const hexToPdfRgb = (colorStr, def = { r: 0, g: 0, b: 0 }) => {
-        if (!colorStr || typeof colorStr !== 'string') return PDFLib.rgb(def.r, def.g, def.b);
+      const hexToPdfRgb = (colorStr, def) => {
+        const fallback = def || { r: 0, g: 0, b: 0 };
+        if (!colorStr || typeof colorStr !== 'string') return PDFLib.rgb(fallback.r, fallback.g, fallback.b);
         const s = colorStr.trim().toLowerCase();
 
         // 1. Hex 6-digit: #RRGGBB
         const hex6 = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(s);
         if (hex6) {
           return PDFLib.rgb(
-            parseInt(hex6[1], 16) / 255.0,
-            parseInt(hex6[2], 16) / 255.0,
-            parseInt(hex6[3], 16) / 255.0
+            Number.parseInt(hex6[1], 16) / 255.0,
+            Number.parseInt(hex6[2], 16) / 255.0,
+            Number.parseInt(hex6[3], 16) / 255.0
           );
         }
 
@@ -1216,9 +1222,9 @@ window.PDFEditorEngine = class PDFEditorEngine {
         const hex3 = /^#?([a-f\d])([a-f\d])([a-f\d])$/i.exec(s);
         if (hex3) {
           return PDFLib.rgb(
-            parseInt(hex3[1] + hex3[1], 16) / 255.0,
-            parseInt(hex3[2] + hex3[2], 16) / 255.0,
-            parseInt(hex3[3] + hex3[3], 16) / 255.0
+            Number.parseInt(hex3[1] + hex3[1], 16) / 255.0,
+            Number.parseInt(hex3[2] + hex3[2], 16) / 255.0,
+            Number.parseInt(hex3[3] + hex3[3], 16) / 255.0
           );
         }
 
@@ -1226,9 +1232,9 @@ window.PDFEditorEngine = class PDFEditorEngine {
         const rgbMatch = /^rgba?\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(s);
         if (rgbMatch) {
           return PDFLib.rgb(
-            Math.min(255, Math.max(0, parseInt(rgbMatch[1], 10))) / 255.0,
-            Math.min(255, Math.max(0, parseInt(rgbMatch[2], 10))) / 255.0,
-            Math.min(255, Math.max(0, parseInt(rgbMatch[3], 10))) / 255.0
+            Math.min(255, Math.max(0, Number.parseInt(rgbMatch[1], 10))) / 255.0,
+            Math.min(255, Math.max(0, Number.parseInt(rgbMatch[2], 10))) / 255.0,
+            Math.min(255, Math.max(0, Number.parseInt(rgbMatch[3], 10))) / 255.0
           );
         }
 
@@ -1255,7 +1261,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
           return PDFLib.rgb(nr, ng, nb);
         }
 
-        return PDFLib.rgb(def.r, def.g, def.b);
+        return PDFLib.rgb(fallback.r, fallback.g, fallback.b);
       };
 
       // Burn Fabric.js Overlay Objects (Text, Blackout Rectangles, Highlights, Images, Drawings)
@@ -1357,9 +1363,9 @@ window.PDFEditorEngine = class PDFEditorEngine {
                 if (typeof targetObj.fill === 'string' && /^#[0-9a-f]{6}$/i.test(targetObj.fill)) {
                   const hx = targetObj.fill.slice(1);
                   fillRgb = PDFLib.rgb(
-                    parseInt(hx.slice(0, 2), 16) / 255,
-                    parseInt(hx.slice(2, 4), 16) / 255,
-                    parseInt(hx.slice(4, 6), 16) / 255
+                    Number.parseInt(hx.slice(0, 2), 16) / 255,
+                    Number.parseInt(hx.slice(2, 4), 16) / 255,
+                    Number.parseInt(hx.slice(4, 6), 16) / 255
                   );
                 }
                 page.drawRectangle({
@@ -1440,7 +1446,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
             const textContent = textObj.text || '';
             if (!textContent.trim()) continue;
 
-            const isBold = textObj.fontWeight === 'bold' || textObj.fontWeight === '700' || textObj.fontWeight === '800' || textObj.fontWeight === '900' || parseInt(textObj.fontWeight, 10) >= 600;
+            const isBold = textObj.fontWeight === 'bold' || textObj.fontWeight === '700' || textObj.fontWeight === '800' || textObj.fontWeight === '900' || Number.parseInt(textObj.fontWeight, 10) >= 600;
             const isItalic = textObj.fontStyle === 'italic' || textObj.fontStyle === 'oblique';
             const fam = (textObj.fontFamily || '').toLowerCase();
 
@@ -1598,7 +1604,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
                 if (chFontSize > lineMaxFontSize) lineMaxFontSize = chFontSize;
 
                 const chBold = cStyle.fontWeight !== undefined
-                  ? (cStyle.fontWeight === 'bold' || cStyle.fontWeight === '700' || cStyle.fontWeight === '800' || cStyle.fontWeight === '900' || parseInt(cStyle.fontWeight, 10) >= 600)
+                  ? (cStyle.fontWeight === 'bold' || cStyle.fontWeight === '700' || cStyle.fontWeight === '800' || cStyle.fontWeight === '900' || Number.parseInt(cStyle.fontWeight, 10) >= 600)
                   : isBold;
                 const chItalic = cStyle.fontStyle !== undefined
                   ? (cStyle.fontStyle === 'italic' || cStyle.fontStyle === 'oblique')
@@ -1845,7 +1851,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
           const ctxL = outputPdfDoc.context;
           let action = null;
           if (info.type === 'goto') {
-            const tIdx = Math.max(0, Math.min(outPages.length - 1, (parseInt(info.target, 10) || 1) - 1));
+            const tIdx = Math.max(0, Math.min(outPages.length - 1, (Number.parseInt(info.target, 10) || 1) - 1));
             action = ctxL.obj({ Type: 'Action', S: 'GoTo', D: [outPages[tIdx].ref, PDFLib.PDFName.of('XYZ'), 0, outPages[tIdx].getHeight(), null] });
           } else {
             action = ctxL.obj({ Type: 'Action', S: 'URI', URI: PDFLib.PDFString.of(String(info.target)) });
@@ -1985,7 +1991,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
           if (ro.fill && typeof ro.fill === 'string') {
             const hex = ro.fill.replace('#', '');
             if (hex.length === 6) {
-              fillRgb = [parseInt(hex.substr(0, 2), 16), parseInt(hex.substr(2, 2), 16), parseInt(hex.substr(4, 2), 16)];
+              fillRgb = [Number.parseInt(hex.substr(0, 2), 16), Number.parseInt(hex.substr(2, 2), 16), Number.parseInt(hex.substr(4, 2), 16)];
             }
           }
           allRedactions.push({
@@ -2611,7 +2617,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
           props.compliance.signaturesCount = sigMatches.length;
           props.compliance.signerInfo = `${sigMatches.length} Cryptographic Signature(s) Embedded`;
 
-          const sigDictRegex = /<<[^>]*\/Type\s*\/Sig[^>]*>>/gi;
+          const sigDictRegex = /<<[^<>]{0,4000}\/Type[ \t\r\n]{0,8}\/Sig[^<>]{0,4000}>>/gi;
           let match;
           while ((match = sigDictRegex.exec(textSample)) !== null) {
             const block = match[0];

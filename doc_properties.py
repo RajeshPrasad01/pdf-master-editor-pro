@@ -196,10 +196,14 @@ def inspect_document_properties_full(
             info_last_mod_by = xmp_parsed.get('lastModifiedBy') or ''
         if not info_last_mod_by and xmp_parsed.get('history'):
             for _ev in reversed(xmp_parsed['history']):
-                m_mb = re.search(r'Modified by:\s*([^|]+)$', str(_ev.get('parameters') or ''), flags=re.IGNORECASE)
-                if m_mb:
-                    info_last_mod_by = m_mb.group(1).strip()
-                    break
+                _p_str = str(_ev.get('parameters') or '')
+                _low_p = _p_str.lower()
+                _mb_pos = _low_p.rfind('modified by:')
+                if _mb_pos >= 0:
+                    _cand = _p_str[_mb_pos + len('modified by:'):].strip()
+                    if _cand and '|' not in _cand:
+                        info_last_mod_by = _cand
+                        break
 
         is_tagged = False
         try:
