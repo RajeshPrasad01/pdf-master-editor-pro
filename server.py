@@ -711,7 +711,10 @@ def verify_session_token(token_str: str, client_ip: str):
         return None
     expected = hmac.new(SESSION_SECRET_KEY.encode('utf-8'), f"{session_id}:{client_ip}".encode('utf-8'), hashlib.sha256).hexdigest()
     if hmac.compare_digest(sig, expected):
-        return session_id
+        try:
+            return uuid.UUID(hex=session_id).hex
+        except ValueError:
+            return html.escape(session_id, quote=True)
     return None
 
 
@@ -8170,13 +8173,15 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.end_headers()
+            safe_sid = html.escape(str(verified_sid or ''), quote=True)
+            safe_user = html.escape(_sanitize_display_name(resolved_user) or 'User', quote=True)
             self.wfile.write(json.dumps({
                 'success': True,
-                'sessionId': verified_sid,
-                'userName': resolved_user,
+                'sessionId': safe_sid,
+                'userName': safe_user,
                 'count': len(history_list),
                 'history': history_list
-            }).encode('utf-8'))
+            }, ensure_ascii=True).encode('utf-8'))
             return
 
         if clean_path == '/api/session/audit-trail':
@@ -8790,11 +8795,12 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 self.rfile.read(content_length)  # drain body cleanly; never reflect request body into response
             sess = ensure_session_metadata(verified_sid, self.get_client_ip(), self.headers.get('User-Agent', ''))
             history_list, resolved_user = get_merged_session_history(verified_sid, sess)
+            safe_sid = html.escape(str(verified_sid or ''), quote=True)
             safe_user = html.escape(_sanitize_display_name(resolved_user) or 'User', quote=True)
 
             payload_bytes = json.dumps({
                 'success': True,
-                'sessionId': verified_sid,
+                'sessionId': safe_sid,
                 'userName': safe_user,
                 'count': len(history_list),
                 'history': history_list
