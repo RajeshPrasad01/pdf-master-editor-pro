@@ -1072,16 +1072,16 @@ def _compute_skew_angle(gray_arr) -> float:
     return 0.0
 
 
-def _deskew_pil_image(pil_img: Image.Image, clean_lighting: bool = True, return_doc_count: bool = False):
+def _deskew_pil_image(pil_img: Image.Image, clean_lighting: bool = True, return_doc_count: bool = True):
     """
     Google-grade multi-document straightening & border removal for flatbed scans AND smartphone photos:
     1) Detects 1 or multiple (2-4) paper sheets on a desk/surface, removes brown desk borders completely,
        perspective-dewarps each sheet, fine-deskews internal text lines, and evens scan lighting in Lab space.
     2) If 2+ documents are found on one photo, packs all straightened sheets cleanly onto ONE crisp page!
-    Returns (straightened_pil_img, reported_angle_deg, did_perspective_warp[, docs_detected]).
+    Always returns a 4-tuple: (straightened_pil_img, reported_angle_deg, did_perspective_warp, docs_detected).
     """
     if np is None:
-        return (pil_img, 0.0, False, 1) if return_doc_count else (pil_img, 0.0, False)
+        return (pil_img, 0.0, False, 1)
 
     rgb = np.array(pil_img.convert("RGB"))
     did_warp = False
@@ -1122,9 +1122,7 @@ def _deskew_pil_image(pil_img: Image.Image, clean_lighting: bool = True, return_
             pil_img = pil_img.rotate(fine_angle, resample=Image.BICUBIC, expand=False, fillcolor=(255, 255, 255))
             reported_angle = fine_angle
 
-    if return_doc_count:
-        return pil_img, reported_angle, did_warp, docs_detected
-    return pil_img, reported_angle, did_warp
+    return pil_img, reported_angle, did_warp, docs_detected
 
 
 # =============================================================================
@@ -1191,7 +1189,7 @@ def detect_scanned_pages(pdf_bytes: bytes, password=None):
                     unocr_image_pages.append(idx)
                     unocr_image_count += page_unocr_hits
 
-                if len(txt) < 25 and (img_area / page_area >= 0.18 or img_area == 0.0):
+                if len(txt) < 25 and (img_area / page_area >= 0.18 or img_area <= 1e-6):
                     scanned_pages.append(idx)
 
             if is_form_doc or total_pages <= 25:
@@ -4462,7 +4460,7 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
 
         def _register_media_png(img_bytes: bytes, ext: str = "png") -> str:
             nonlocal images_embedded
-            h_key = hashlib.sha1(img_bytes).hexdigest()
+            h_key = hashlib.sha256(img_bytes).hexdigest()
             if h_key in media_digest_cache:
                 return media_digest_cache[h_key]
             images_embedded += 1
@@ -4675,7 +4673,10 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                         v_rule_xs.add(int(round(dr.x1 / 4.0)))
 
             tab_body_lines = [ln for ln in body_vis_lines if ln.get("_tab_segments")]
-            toc_like_lines = sum(1 for ln in tab_body_lines if re.search(r'(?:\.{3,}|\s)\d{1,4}\s*$', ln.get("_text", "")))
+            toc_like_lines = sum(
+                1 for ln in tab_body_lines
+                if re.search(r'(?:\.{3,}|[ \t])\d{1,4}$', (ln.get("_text") or "").rstrip())
+            )
             is_toc_page = len(tab_body_lines) >= 4 and (toc_like_lines / float(max(1, len(tab_body_lines)))) >= 0.60
             has_grid_geometry = (len(v_rule_xs) >= 3 and len(h_rule_ys) >= 2) or (len(cell_col_xs) >= 2 and body_draw_count >= 4)
             has_ruled_multi_col = (len(h_rule_ys) >= 2 and len(tab_body_lines) >= 2 and not is_toc_page)
@@ -5404,15 +5405,17 @@ def _parse_excel_typed_value(raw_str: str):
             pass
 
     # 2. Currency or Accounting Negative: e.g. $1,234.56, ₹ 45,000, ($1,200.00), (450.50), Rs. 1,200
+    s_norm = s.strip()
+    is_acct_neg = s_norm.startswith('(') and s_norm.endswith(')')
+    s_inner = s_norm[1:-1].strip() if is_acct_neg else s_norm
     m_cur = re.match(
-        r'^(\(?)\s*(?:([₹$€£])|(?:Rs\.?|INR|USD|EUR|GBP)\s+)?\s*([-+]?\d[\d,]*(?:\.\d+)?)\s*(\)?)$',
-        s,
+        r'^(?:([₹$€£])[ \t]*|(?:Rs\.?|INR|USD|EUR|GBP)[ \t]+)?([-+]?\d[\d,]*(?:\.\d+)?)$',
+        s_inner,
         flags=re.IGNORECASE,
     )
-    if m_cur and (bool(m_cur.group(1)) == bool(m_cur.group(4))):
-        sym = m_cur.group(2) or ""
-        num_str = m_cur.group(3)
-        is_acct_neg = bool(m_cur.group(1))
+    if m_cur:
+        sym = m_cur.group(1) or ""
+        num_str = m_cur.group(2)
         has_prefix_word = bool(re.search(r'(?:Rs\.?|INR|USD|EUR|GBP)', s, flags=re.I))
         # Preserve leading-zero codes like "00123" unless formatted as currency/decimal
         digits_only = num_str.lstrip('+-').replace(',', '')

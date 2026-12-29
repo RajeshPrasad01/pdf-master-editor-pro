@@ -36,8 +36,8 @@ ALLOWED_HASH_ALGOS = {'sha256', 'sha384', 'sha512'}
 FORBIDDEN_HASH_ALGOS = {'md5', 'sha1', 'sha-1', 'md4', 'md2'}
 
 PRESET_TSA_URLS = {
-    'digicert': 'http://timestamp.digicert.com',
-    'sectigo': 'http://timestamp.sectigo.com',
+    'digicert': 'https://timestamp.digicert.com',
+    'sectigo': 'https://timestamp.sectigo.com',
     'freetsa': 'https://freetsa.org/tsr',
     'none': '',
 }

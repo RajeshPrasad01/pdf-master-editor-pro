@@ -1,7 +1,7 @@
 FROM python:3.12-slim-bookworm
 
 LABEL org.opencontainers.image.title="pdf-master-editor-pro" \
-      org.opencontainers.image.version="0.2.0" \
+      org.opencontainers.image.version="0.2.1" \
       org.opencontainers.image.source="https://github.com/RajeshPrasad01/pdf-master-editor-pro" \
       org.opencontainers.image.description="Self-hosted streaming browser PDF Studio (up to 2 GB) with PAdES Certificate Signing, Forms Studio, Office Suite & Offline OCR" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
@@ -28,10 +28,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Install Python dependencies first for faster Docker layer caching
-COPY requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir --prefer-binary -r /app/requirements.txt
+# Install hash-locked, wheel-only Python dependencies first for fast, verifiable layer caching
+COPY requirements.docker.txt /app/requirements.docker.txt
+RUN pip install --no-cache-dir --only-binary :all: --require-hashes -r /app/requirements.docker.txt
 
 # Copy sanitized v0.2 application modules and required license/NOTICE files
 COPY server.py streaming_store.py streaming_routes.py pdf_sanitizer.py job_sandbox.py /app/

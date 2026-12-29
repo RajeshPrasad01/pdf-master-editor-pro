@@ -84,16 +84,18 @@ def _discover_installed_printers():
             lpstat = shutil.which('lpstat')
             if lpstat:
                 p_def = subprocess.run([lpstat, '-d'], capture_output=True, text=True, timeout=3.0, check=False)
-                m_def = re.search(r':\s*(.+)$', (p_def.stdout or '').strip())
-                if m_def:
-                    default_name = m_def.group(1).strip()
+                def_out = (p_def.stdout or '').strip()
+                if ':' in def_out:
+                    cand_def = def_out.split(':', 1)[1].strip()
+                    if cand_def:
+                        default_name = cand_def
 
                 p_all = subprocess.run([lpstat, '-p'], capture_output=True, text=True, timeout=3.0, check=False)
                 for line in (p_all.stdout or '').splitlines():
-                    m_p = re.match(r'^printer\s+(\S+)\s+(.*)$', line.strip(), re.IGNORECASE)
-                    if m_p:
-                        nm = m_p.group(1).strip()
-                        st = m_p.group(2).strip()[:48] or 'Ready'
+                    parts = line.strip().split(None, 2)
+                    if len(parts) >= 2 and parts[0].lower() == 'printer':
+                        nm = parts[1].strip()
+                        st = (parts[2].strip()[:48] if len(parts) >= 3 else '') or 'Ready'
                         printers.append({
                             'name': nm,
                             'isDefault': (nm == default_name),
@@ -114,7 +116,7 @@ def _discover_installed_printers():
     }
 
 
-_SCRIPT_TAG_RE = re.compile(r'<\s*/?\s*(?:script|iframe|object|embed|svg)\b|javascript\s*:|vbscript\s*:|\bon[a-z]{2,20}\s*=', re.I)
+_SCRIPT_TAG_RE = re.compile(r'<[ \t]{0,4}/?[ \t]{0,4}(?:script|iframe|object|embed|svg)\b|javascript[ \t]{0,4}:|vbscript[ \t]{0,4}:|\bon[a-z]{2,20}[ \t]{0,4}=', re.I)
 
 
 def _sanitize_print_text(raw, max_len: int = 120) -> str:

@@ -125,6 +125,46 @@ try:
 except Exception as e:
     sys.stderr.write(f"[WARN] Unable to pre-create TEMP_BASE_DIR ({TEMP_BASE_DIR}): {e}\n")
 
+_PRIVATE_RUNTIME_DIRS = {}
+_PRIVATE_RUNTIME_LOCK = threading.Lock()
+
+
+def _get_private_runtime_dir(subdir: str) -> str:
+    """Returns a writable, app-private runtime directory (avoids hardcoded shared /tmp paths
+    and remains resilient under systemd ProtectHome=read-only sandboxes)."""
+    safe_sub = re.sub(r'[^A-Za-z0-9_-]', '', str(subdir or 'cache')) or 'cache'
+    cached = _PRIVATE_RUNTIME_DIRS.get(safe_sub)
+    if cached and os.path.isdir(cached):
+        return cached
+    with _PRIVATE_RUNTIME_LOCK:
+        cached = _PRIVATE_RUNTIME_DIRS.get(safe_sub)
+        if cached and os.path.isdir(cached):
+            return cached
+        sessions_root = os.environ.get('PDFEDITOR_SESSIONS_DIR', '').strip()
+        candidates = [
+            os.path.join(TEMP_BASE_DIR, safe_sub) if TEMP_BASE_DIR else None,
+            os.path.join(sessions_root, '_runtime', safe_sub) if sessions_root else None,
+            os.path.join(os.path.expanduser('~'), '.cache', 'pdfeditor', safe_sub),
+            os.path.join(SCRIPT_DIR, '.cache', safe_sub),
+        ]
+        for base in candidates:
+            if not base:
+                continue
+            try:
+                os.makedirs(base, mode=0o700, exist_ok=True)
+                probe = os.path.join(base, f'.probe_{os.getpid()}')
+                with open(probe, 'wb') as pf:
+                    pf.write(b'1')
+                os.remove(probe)
+                _PRIVATE_RUNTIME_DIRS[safe_sub] = base
+                return base
+            except OSError:
+                continue
+        fallback = tempfile.mkdtemp(prefix=f'pdfeditor_{safe_sub}_')
+        _PRIVATE_RUNTIME_DIRS[safe_sub] = fallback
+        return fallback
+
+
 # Shared cross-worker audit & recovery directory (MUST NOT live in /tmp under systemd PrivateTmp=true,
 # otherwise each of the 4 workers sees a different private /tmp and Audit Ledger Refresh jumps/loses entries!)
 def _resolve_shared_audit_dir() -> str:
@@ -147,7 +187,7 @@ def _resolve_shared_audit_dir() -> str:
             return cand
         except Exception:
             continue
-    return '/tmp/pdf_editor_recovery' if os.name != 'nt' else os.path.join(tempfile.gettempdir(), 'pdf_editor_recovery')
+    return _get_private_runtime_dir('recovery')
 
 RECOVERY_BASE_DIR = _resolve_shared_audit_dir()
 
@@ -444,13 +484,15 @@ def check_rate_limit(client_ip: str, is_heavy: bool = False, is_init: bool = Fal
             _RATE_LAST_PRUNE = now
 
         def _check_bucket(store, limit):
+            if limit <= 0:
+                return False, 60
             dq = store.get(ip_key)
             if dq is None:
                 dq = collections.deque()
                 store[ip_key] = dq
             while dq and dq[0] < cutoff:
                 dq.popleft()
-            if len(dq) >= limit:
+            if len(dq) >= limit and dq:
                 retry_after = max(1, int(math.ceil(60.0 - (now - dq[0]))))
                 return False, retry_after
             dq.append(now)
@@ -469,15 +511,31 @@ def check_rate_limit(client_ip: str, is_heavy: bool = False, is_init: bool = Fal
                 return False, retry_h
         return True, 0
 
-# Known Tor exit subnets / test IP ranges (ISO/Enterprise Network Guard)
-KNOWN_TOR_EXIT_SUBNETS = [
-    ipaddress.ip_network('185.220.100.0/22'),  # 185.220.100.0 - 185.220.103.255
-    ipaddress.ip_network('176.10.99.0/24'),
-    ipaddress.ip_network('171.25.193.0/24'),
-    ipaddress.ip_network('199.249.230.0/24'),
-    ipaddress.ip_network('204.8.156.0/24'),
-    ipaddress.ip_network('192.42.116.0/24'),
-]
+def _load_blocked_subnets() -> list:
+    """Loads optional operator-configured CIDR blocklist from PDFEDITOR_BLOCKED_CIDRS env var."""
+    raw = os.environ.get('PDFEDITOR_BLOCKED_CIDRS', '').strip()
+    nets = []
+    for token in raw.split(','):
+        cidr = token.strip()
+        if not cidr:
+            continue
+        try:
+            nets.append(ipaddress.ip_network(cidr, strict=False))
+        except ValueError:
+            continue
+    return nets
+
+
+# Optional blocked CIDR subnets (configured via PDFEDITOR_BLOCKED_CIDRS env var)
+KNOWN_TOR_EXIT_SUBNETS = _load_blocked_subnets()
+
+_SAFE_DISPLAY_NAME_RE = re.compile(r'[^A-Za-z0-9 ._\-@()+]')
+
+
+def _sanitize_display_name(raw_val, max_len: int = 80) -> str:
+    """Strips HTML/control characters from user-supplied display names before echoing in JSON."""
+    cleaned = _SAFE_DISPLAY_NAME_RE.sub('', str(raw_val or '')).strip()
+    return cleaned[:max_len]
 
 
 class AntiBotShield:
@@ -653,7 +711,10 @@ def verify_session_token(token_str: str, client_ip: str):
         return None
     expected = hmac.new(SESSION_SECRET_KEY.encode('utf-8'), f"{session_id}:{client_ip}".encode('utf-8'), hashlib.sha256).hexdigest()
     if hmac.compare_digest(sig, expected):
-        return session_id
+        try:
+            return uuid.UUID(hex=session_id).hex
+        except ValueError:
+            return html.escape(session_id, quote=True)
     return None
 
 
@@ -1852,9 +1913,19 @@ def _resolve_embedded_font_identity(doc, f_xref: int, raw_basefont: str, slot_na
 
     # Clean up resolved family (strip trailing 'Regular' / 'Rg' / style suffixes without truncating 'Times New Roman')
     if res_family:
-        clean_fam = re.sub(r'[\s_-]+(?:Regular|Normal|BoldItalic|BoldOblique|Bold|Italic|Oblique|Rg|Bd|It)$', '', res_family, flags=re.IGNORECASE).strip()
-        if not re.search(r'\bNew\s+Roman$', clean_fam, flags=re.IGNORECASE):
-            clean_fam = re.sub(r'[-_]+Roman$', '', clean_fam, flags=re.IGNORECASE).strip()
+        clean_fam = res_family.strip()
+        _fam_suffixes = ('bolditalic', 'boldoblique', 'regular', 'normal', 'oblique', 'italic', 'bold', 'rg', 'bd', 'it')
+        _low_fam = clean_fam.lower()
+        for _sfx in _fam_suffixes:
+            if _low_fam.endswith(_sfx) and len(clean_fam) > len(_sfx):
+                _head = clean_fam[:-len(_sfx)]
+                if _head and _head[-1] in ' \t_-':
+                    clean_fam = _head.rstrip(' \t_-').strip()
+                    break
+        if not clean_fam.lower().endswith('new roman') and clean_fam.lower().endswith('roman'):
+            _head_r = clean_fam[:-5]
+            if _head_r and _head_r[-1] in '-_':
+                clean_fam = _head_r.rstrip('-_').strip()
         if clean_fam and not _is_synthetic_pdf_font_name(clean_fam):
             res_family = clean_fam
     if not res_family and not is_synth:
@@ -2469,8 +2540,6 @@ def get_writable_fonts_dir() -> str:
         os.path.join(SCRIPT_DIR, 'fonts_cache'),
         os.path.join(TEMP_BASE_DIR, 'fonts_cache'),
         os.path.join(SCRIPT_DIR, 'fonts'),
-        os.path.join(tempfile.gettempdir(), 'pdf_editor_fonts_cache'),
-        '/tmp/pdf_editor_fonts_cache',
     ]
     for p in candidates:
         if not p:
@@ -2484,12 +2553,7 @@ def get_writable_fonts_dir() -> str:
             return p
         except Exception:
             continue
-    fallback = os.path.join(tempfile.gettempdir(), 'pdf_editor_fonts_cache')
-    try:
-        os.makedirs(fallback, exist_ok=True)
-    except Exception:
-        pass
-    return fallback
+    return _get_private_runtime_dir('fonts_cache')
 
 
 _NEGATIVE_FONT_CACHE_TTL_NOT_FOUND = 86400   # 24 hours for unknown/custom font names
@@ -2585,7 +2649,7 @@ def _normalize_pdf_font_name(raw_font_name: str):
     fam = fam.replace('-', ' ').replace('_', ' ').replace(',', ' ')
     # Split CamelCase & letter-to-digit boundaries: OpenSans -> Open Sans, Exo2 -> Exo 2, SourceSans3 -> Source Sans 3
     fam = re.sub(r'([a-z])([A-Z])', r'\1 \2', fam)
-    fam = re.sub(r'([A-Z]+)([A-Z][a-z])', r'\1 \2', fam)
+    fam = re.sub(r'(?<=[A-Z])(?=[A-Z][a-z])', ' ', fam)
     fam = re.sub(r'([A-Za-z])(\d)', r'\1 \2', fam)
     fam = re.sub(r'[^A-Za-z0-9 ]', ' ', fam)
     fam = re.sub(r'\s+', ' ', fam).strip()
@@ -2842,10 +2906,7 @@ def _build_local_font_index():
             os.path.join(TEMP_BASE_DIR, 'fonts_cache'),
             os.path.join(SCRIPT_DIR, 'fonts'),
             os.path.join(TEMP_BASE_DIR, 'fonts'),
-            os.path.join(tempfile.gettempdir(), 'pdf_editor_fonts_cache'),
-            os.path.join(tempfile.gettempdir(), 'pdf_editor_fonts'),
-            '/tmp/pdf_editor_fonts_cache',
-            '/tmp/pdf_editor_fonts',
+            _PRIVATE_RUNTIME_DIRS.get('fonts_cache'),
             os.path.join(os.environ.get('WINDIR', 'C:\\Windows'), 'Fonts'),
             os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Microsoft', 'Windows', 'Fonts'),
             os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Microsoft', 'FontCache', '4', 'CloudFonts'),
@@ -5503,7 +5564,7 @@ def _increment_page_number_text(raw_text: str, prev_page_num=None, prev_total_pa
             return (s[:m_lbl_of.start()] + repl + s[m_lbl_of.end():], True)
 
     # 2. Standalone "X of Y" / "X / Y" (e.g. "5 / 47" or "- 5 of 47 -")
-    m_bare_of = re.match(r'^(\s*[-–—|•(\[]*\s*)(\d{1,4})(\s*(?:of|/)\s*)(\d{1,4})(\s*[-–—|•)\]]*\s*)$', s, flags=re.IGNORECASE)
+    m_bare_of = re.match(r'^([-–—|•(\[\s]{0,12})(\d{1,4})([ \t]{0,4}(?:of|/)[ \t]{0,4})(\d{1,4})([-–—|•)\]\s]{0,12})$', s, flags=re.IGNORECASE)
     if m_bare_of:
         n1, n2 = int(m_bare_of.group(2)), int(m_bare_of.group(4))
         if 1 <= n1 <= 9999 and 1 <= n2 <= 9999 and n1 <= n2 + 1 and not (1900 <= n1 <= 2100):
@@ -5512,7 +5573,7 @@ def _increment_page_number_text(raw_text: str, prev_page_num=None, prev_total_pa
             return (f"{m_bare_of.group(1)}{_fmt_same_pad(m_bare_of.group(2), new_n1)}{m_bare_of.group(3)}{_fmt_same_pad(m_bare_of.group(4), new_n2)}{m_bare_of.group(5)}", True)
 
     # 3. Explicit labeled page number: "Page 5", "Pg. 5", "p. 5" (even alongside header/footer title)
-    m_lbl = re.search(r'\b(page|pg\.?|p\.)(\s*)(\d{1,4})\b', s, flags=re.IGNORECASE)
+    m_lbl = re.search(r'\b(page|pg\.?|p\.)([ \t]{0,4})(\d{1,4})\b', s, flags=re.IGNORECASE)
     if m_lbl:
         n1 = int(m_lbl.group(3))
         if 1 <= n1 <= 9999 and (not (1900 <= n1 <= 2100) or (prev_page_num is not None and abs(n1 - prev_page_num) <= 2)):
@@ -5520,7 +5581,7 @@ def _increment_page_number_text(raw_text: str, prev_page_num=None, prev_total_pa
             return (s[:m_lbl.start()] + repl + s[m_lbl.end():], True)
 
     # 4. Standalone or decorated Arabic integer: "5", "05", "- 5 -", "| 5 |", "(5)", "[5]", "5."
-    m_solo = re.match(r'^(\s*[-–—|•(\[]*\s*)(\d{1,4})(\s*[-–—|•)\].]*\s*)$', s)
+    m_solo = re.match(r'^([-–—|•(\[\s]{0,12})(\d{1,4})([-–—|•)\].\s]{0,12})$', s)
     if m_solo:
         n1 = int(m_solo.group(2))
         if 1 <= n1 <= 9999:
@@ -5529,7 +5590,7 @@ def _increment_page_number_text(raw_text: str, prev_page_num=None, prev_total_pa
                 return (f"{m_solo.group(1)}{_fmt_same_pad(m_solo.group(2), n1 + 1)}{m_solo.group(3)}", True)
 
     # 5. Standalone Roman numeral (e.g. "ii" -> "iii", "IV" -> "V")
-    m_rom = re.match(r'^(\s*[-–—|•(\[]*\s*)([ivxlcdmIVXLCDM]{1,6})(\s*[-–—|•)\]]*\s*)$', s)
+    m_rom = re.match(r'^([-–—|•(\[\s]{0,12})([ivxlcdmIVXLCDM]{1,6})([-–—|•)\]\s]{0,12})$', s)
     if m_rom:
         tok = m_rom.group(2)
         if tok.islower() or tok.isupper():
@@ -8112,13 +8173,15 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.end_headers()
+            safe_sid = html.escape(str(verified_sid or ''), quote=True)
+            safe_user = html.escape(_sanitize_display_name(resolved_user) or 'User', quote=True)
             self.wfile.write(json.dumps({
                 'success': True,
-                'sessionId': verified_sid,
-                'userName': resolved_user,
+                'sessionId': safe_sid,
+                'userName': safe_user,
                 'count': len(history_list),
                 'history': history_list
-            }).encode('utf-8'))
+            }, ensure_ascii=True).encode('utf-8'))
             return
 
         if clean_path == '/api/session/audit-trail':
@@ -8211,27 +8274,49 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         if clean_path.startswith('/fonts/'):
             font_filename = os.path.basename(clean_path)
+            _safe_font_chars = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-')
+            _safe_font_exts = frozenset({'.ttf', '.otf', '.ttc', '.woff', '.woff2'})
+            _f_stem, _f_ext = os.path.splitext(font_filename)
+            if (
+                len(font_filename) > 128
+                or _f_ext.lower() not in _safe_font_exts
+                or not _f_stem
+                or '..' in _f_stem
+                or not set(_f_stem).issubset(_safe_font_chars)
+            ):
+                self.send_error(404, "Font not found")
+                return
             served_path = None
             # 1. Check explicitly registered system/local font map populated by /api/check-font & /api/document-fonts
             with _SERVABLE_FONT_LOCK:
                 mapped = _SERVABLE_FONT_MAP.get(font_filename.lower())
-            if mapped and os.path.exists(mapped) and os.path.isfile(mapped):
+            if mapped and os.path.isfile(mapped):
                 served_path = mapped
             else:
-                font_candidates = [
-                    os.path.join(get_writable_fonts_dir(), font_filename),
-                    os.path.join(SCRIPT_DIR, 'fonts_cache', font_filename),
-                    os.path.join(TEMP_BASE_DIR, 'fonts_cache', font_filename),
-                    os.path.join(SCRIPT_DIR, 'fonts', font_filename),
-                    os.path.join(TEMP_BASE_DIR, 'fonts', font_filename),
-                    os.path.join(tempfile.gettempdir(), 'pdf_editor_fonts_cache', font_filename),
-                    os.path.join(tempfile.gettempdir(), 'pdf_editor_fonts', font_filename),
-                    f'/tmp/pdf_editor_fonts_cache/{font_filename}',
-                    f'/tmp/pdf_editor_fonts/{font_filename}'
+                font_base_dirs = [
+                    get_writable_fonts_dir(),
+                    os.path.join(SCRIPT_DIR, 'fonts_cache'),
+                    os.path.join(TEMP_BASE_DIR, 'fonts_cache'),
+                    os.path.join(SCRIPT_DIR, 'fonts'),
+                    os.path.join(TEMP_BASE_DIR, 'fonts'),
+                    _PRIVATE_RUNTIME_DIRS.get('fonts_cache'),
                 ]
-                for fc in font_candidates:
-                    if fc and os.path.exists(fc) and os.path.isfile(fc):
-                        served_path = fc
+                for base_dir in font_base_dirs:
+                    if not base_dir or not os.path.isdir(base_dir):
+                        continue
+                    real_base = os.path.realpath(base_dir)
+                    try:
+                        dir_entries = os.listdir(real_base)
+                    except OSError:
+                        continue
+                    matched_entry = next((e for e in dir_entries if e == font_filename), None)
+                    if not matched_entry:
+                        continue
+                    real_fc = os.path.normpath(os.path.realpath(os.path.join(real_base, matched_entry)))
+                    if not real_fc.startswith(real_base + os.sep):
+                        continue
+                    if os.path.isfile(real_fc):
+                        served_path = real_fc
                         break
                 # 2. Fallback: look up exact basename in cached OS/fonts_cache index
                 if not served_path and font_filename.lower().endswith(('.ttf', '.otf', '.ttc')):
@@ -8706,29 +8791,24 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             return
 
         if self.path in ('/api/session/history', '/api/session-history'):
-            post_data = self.rfile.read(content_length) if content_length > 0 else b'{}'
-            req_user = ''
-            try:
-                _hp = json.loads(post_data.decode('utf-8')) if post_data else {}
-                req_user = str(_hp.get('userName') or '').strip()[:80]
-            except Exception:
-                req_user = ''
+            if content_length > 0:
+                self.rfile.read(content_length)  # drain body cleanly; never reflect request body into response
             sess = ensure_session_metadata(verified_sid, self.get_client_ip(), self.headers.get('User-Agent', ''))
             history_list, resolved_user = get_merged_session_history(verified_sid, sess)
-            hdr_u = str(self.headers.get('X-User-Name') or req_user or '').strip()[:80]
-            if (not resolved_user or resolved_user == 'User') and hdr_u and hdr_u != 'User':
-                resolved_user = hdr_u
+            safe_sid = html.escape(str(verified_sid or ''), quote=True)
+            safe_user = html.escape(_sanitize_display_name(resolved_user) or 'User', quote=True)
 
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/json')
-            self.end_headers()
-            self.wfile.write(json.dumps({
+            payload_bytes = json.dumps({
                 'success': True,
-                'sessionId': verified_sid,
-                'userName': resolved_user,
+                'sessionId': safe_sid,
+                'userName': safe_user,
                 'count': len(history_list),
                 'history': history_list
-            }).encode('utf-8'))
+            }, ensure_ascii=True).encode('utf-8')
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.end_headers()
+            self.wfile.write(payload_bytes)
             return
 
         if self.path in ('/api/session/record-action', '/api/session/log-action'):
@@ -9975,7 +10055,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                                 if m_n:
                                                     ap_xref = int(m_n.group(1))
                                                     ap_stream = doc.xref_stream(ap_xref).decode('latin1', errors='ignore')
-                                                    new_stream = re.sub(r'[\d\.]+\s+w\b', f'{sw} w', ap_stream)
+                                                    new_stream = re.sub(r'\b\d{1,6}(?:\.\d{1,4})?[ \t]+w\b', f'{sw} w', ap_stream)
                                                     doc.update_stream(ap_xref, new_stream.encode('latin1'))
                                     except Exception as ex_sw:
                                         log_diagnostic_exception("Setting underline properties", "save-annotations", ex_sw)
@@ -9995,7 +10075,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                                 if m_n:
                                                     ap_xref = int(m_n.group(1))
                                                     ap_stream = doc.xref_stream(ap_xref).decode('latin1', errors='ignore')
-                                                    new_stream = re.sub(r'[\d\.]+\s+w\b', f'{sw} w', ap_stream)
+                                                    new_stream = re.sub(r'\b\d{1,6}(?:\.\d{1,4})?[ \t]+w\b', f'{sw} w', ap_stream)
                                                     doc.update_stream(ap_xref, new_stream.encode('latin1'))
                                     except Exception as ex_sw:
                                         log_diagnostic_exception("Setting strikethrough properties", "save-annotations", ex_sw)
@@ -12902,7 +12982,8 @@ def run_server():
         print(f"Error: Could not bind to any port in range {port}-{port+20} on host '{host}'")
         sys.exit(1)
 
-    url = f"http://{host}:{port}"
+    scheme = 'https' if os.environ.get('PDFEDITOR_TLS', '').strip() == '1' else 'http'
+    url = f"{scheme}://{host}:{port}"
     write_to_log_file(server_logs, f"PDF Master Editor Pro server started at {url} (PID={os.getpid()}, logs={LOGS_BASE_DIR})", level="INFO", action="SERVER_START")
     print("==================================================")
     print(f" PDF Master Editor Pro (Multi-Threaded) running at: {url}")

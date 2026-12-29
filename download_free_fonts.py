@@ -282,11 +282,52 @@ def _is_valid_sfnt(data: bytes) -> bool:
     return bool(data and len(data) > 1000 and data[:4] in (b"\x00\x01\x00\x00", b"true", b"OTTO"))
 
 
-def _file_is_cached(dest_path: str) -> bool:
-    if not os.path.isfile(dest_path) or os.path.getsize(dest_path) <= 1000:
+def _resolve_safe_target_dir(raw_dir: str) -> str:
+    """Validates and normalizes target font cache directory against allowed base roots."""
+    candidate = os.path.realpath(os.path.abspath(str(raw_dir or os.path.join(SCRIPT_DIR, "fonts_cache"))))
+    allowed_roots = [
+        os.path.realpath(SCRIPT_DIR),
+        os.path.realpath(os.path.expanduser("~")),
+        os.path.realpath("/opt/pdfeditor"),
+        os.path.realpath("/app"),
+    ]
+    allowed_match = False
+    for root in allowed_roots:
+        try:
+            if os.path.commonpath([candidate, root]) == root:
+                allowed_match = True
+                break
+        except ValueError:
+            continue
+    if not allowed_match:
+        raise ValueError(f"Target directory outside allowed roots: {candidate}")
+    return candidate
+
+
+def _safe_child_path(base_dir: str, filename: str) -> str:
+    """Confines a file path strictly inside base_dir (blocks directory traversal)."""
+    real_base = os.path.realpath(base_dir)
+    safe_name = os.path.basename(str(filename or ""))
+    if not safe_name or safe_name in (".", ".."):
+        raise ValueError(f"Invalid filename: {filename}")
+    real_dest = os.path.realpath(os.path.join(real_base, safe_name))
+    if os.path.commonpath([real_dest, real_base]) != real_base:
+        raise ValueError(f"Path traversal blocked: {filename}")
+    return real_dest
+
+
+def _file_is_cached(target_dir: str, filename: str) -> bool:
+    try:
+        real_dir = _resolve_safe_target_dir(target_dir)
+        real_dest = _safe_child_path(real_dir, filename)
+    except ValueError:
+        return False
+    if not real_dest.startswith(real_dir + os.sep):
+        return False
+    if not os.path.isfile(real_dest) or os.path.getsize(real_dest) <= 1000:
         return False
     try:
-        with open(dest_path, "rb") as f:
+        with open(real_dest, "rb") as f:
             return f.read(4) in (b"\x00\x01\x00\x00", b"true", b"OTTO")
     except Exception:
         return False
@@ -328,8 +369,7 @@ def _download_google_family(family_title: str, target_dir: str, dry_run: bool = 
 
     for variant, weight, italic in STANDARD_VARIANTS:
         dest_fn = f"{compact}-{variant}.ttf"
-        dest_p = os.path.join(target_dir, dest_fn)
-        if _file_is_cached(dest_p):
+        if _file_is_cached(target_dir, dest_fn):
             stats["skipped"] += 1
             continue
         if dry_run:
@@ -378,7 +418,7 @@ def _download_google_family(family_title: str, target_dir: str, dry_run: bool = 
 def _download_microsoft_selawik(target_dir: str, dry_run: bool = False) -> dict:
     """Fetch Microsoft's official open-source Selawik (Segoe UI metric twin) from GitHub Releases."""
     stats = {"downloaded": 0, "skipped": 0, "errors": 0}
-    needed = [fn for fn in SELAWIK_FILE_MAP.values() if not _file_is_cached(os.path.join(target_dir, fn))]
+    needed = [fn for fn in SELAWIK_FILE_MAP.values() if not _file_is_cached(target_dir, fn)]
     stats["skipped"] = len(SELAWIK_FILE_MAP) - len(needed)
     if not needed:
         return stats
@@ -395,7 +435,7 @@ def _download_microsoft_selawik(target_dir: str, dry_run: bool = False) -> dict:
                 base_l = os.path.basename(info.filename.replace("\\", "/")).lower()
                 if base_l in SELAWIK_FILE_MAP:
                     out_fn = SELAWIK_FILE_MAP[base_l]
-                    if _file_is_cached(os.path.join(target_dir, out_fn)):
+                    if _file_is_cached(target_dir, out_fn):
                         continue
                     data = zf.read(info)
                     if _is_valid_sfnt(data):
@@ -420,7 +460,7 @@ def _download_microsoft_cascadia(target_dir: str, dry_run: bool = False) -> dict
         "CascadiaMono-Italic.ttf": "CascadiaMono-Italic.ttf",
         "CascadiaMono-BoldItalic.ttf": "CascadiaMono-BoldItalic.ttf",
     }
-    needed = [fn for fn in target_map.values() if not _file_is_cached(os.path.join(target_dir, fn))]
+    needed = [fn for fn in target_map.values() if not _file_is_cached(target_dir, fn)]
     stats["skipped"] = len(target_map) - len(needed)
     if not needed:
         return stats
@@ -452,7 +492,7 @@ def _download_microsoft_cascadia(target_dir: str, dry_run: bool = False) -> dict
                 base = os.path.basename(low_name)
                 if base in target_map:
                     out_fn = target_map[base]
-                    if _file_is_cached(os.path.join(target_dir, out_fn)):
+                    if _file_is_cached(target_dir, out_fn):
                         continue
                     data = zf.read(info)
                     if _is_valid_sfnt(data):
@@ -466,7 +506,8 @@ def _download_microsoft_cascadia(target_dir: str, dry_run: bool = False) -> dict
 
 def _clean_negative_cache(target_dir: str, clear_all: bool = False) -> int:
     """Remove stale entries from fonts_cache/.negative_cache.json for fonts now present locally."""
-    neg_path = os.path.join(target_dir, ".negative_cache.json")
+    safe_dir = _resolve_safe_target_dir(target_dir)
+    neg_path = _safe_child_path(safe_dir, ".negative_cache.json")
     if not os.path.isfile(neg_path):
         return 0
     try:
@@ -478,9 +519,9 @@ def _clean_negative_cache(target_dir: str, clear_all: bool = False) -> int:
             removed = len(data)
             new_data = {}
         else:
-            # Build set of available stems in target_dir + Linux system fonts
+            # Build set of available stems in safe_dir + Linux system fonts
             local_stems = set()
-            scan_dirs = [target_dir, "/usr/share/fonts", "/usr/local/share/fonts"]
+            scan_dirs = [safe_dir, "/usr/share/fonts", "/usr/local/share/fonts"]
             for d in scan_dirs:
                 if not d or not os.path.isdir(d):
                     continue
@@ -494,14 +535,13 @@ def _clean_negative_cache(target_dir: str, clear_all: bool = False) -> int:
             removed = 0
             for k, v in data.items():
                 slug = k.split("|", 1)[0].lower()
-                # Clear if a local font starts with this slug OR if it was a previously-missed alias (exo2, cmsy, etc.)
                 matched = any(st.startswith(slug) for st in local_stems if len(slug) >= 3)
                 if matched or slug in ("exo2", "cmsy10", "cmr10", "myriadpro", "minionpro", "segoeui"):
                     removed += 1
                 else:
                     new_data[k] = v
         if removed > 0:
-            tmp_p = f"{neg_path}.{uuid.uuid4().hex[:8]}.tmp"
+            tmp_p = _safe_child_path(safe_dir, f".negative_cache.json.{uuid.uuid4().hex[:8]}.tmp")
             with open(tmp_p, "w", encoding="utf-8") as f:
                 json.dump(new_data, f, indent=1)
             if os.name != "nt":
@@ -586,11 +626,11 @@ def main():
     if not args.accept_license and not _confirm_third_party_license():
         return 1
 
-    target_dir = os.path.abspath(args.dir)
+    target_dir = _resolve_safe_target_dir(args.dir)
     if not args.dry_run:
         try:
             os.makedirs(target_dir, exist_ok=True)
-            probe = os.path.join(target_dir, f".perm_check_{os.getpid()}.tmp")
+            probe = _safe_child_path(target_dir, f".perm_check_{os.getpid()}.tmp")
             with open(probe, "wb") as pf:
                 pf.write(b"ok")
             os.remove(probe)
@@ -699,7 +739,7 @@ def main():
     if neg_cleared:
         print(f"  Cleared {neg_cleared} stale entry/entries from .negative_cache.json")
     print("=" * 72)
-    return 0 if total_err == 0 else 0
+    return 0 if total_err == 0 else 1
 
 
 if __name__ == "__main__":

@@ -8,12 +8,12 @@ AUDIT_DIR="/var/lib/pdfeditor/sessions/_audit_events"
 LOGS_DIR="/var/log/pdfeditor"
 SECRET_DIR="/etc/pdfeditor"
 
-if [ "$(id -u)" -ne 0 ]; then
+if [[ "$(id -u)" -ne 0 ]]; then
   echo "Run this production service installer with sudo: sudo $0"
   exit 1
 fi
 
-if [ ! -f "$APP_DIR/server.py" ] || [ ! -f "$APP_DIR/requirements.txt" ]; then
+if [[ ! -f "$APP_DIR/server.py" ]] || [[ ! -f "$APP_DIR/requirements.txt" ]]; then
   echo "[ERROR] Expected PDF Master Editor Pro files inside $APP_DIR (missing server.py or requirements.txt)." >&2
   echo "        Set PDFEDITOR_APP_DIR=/path/to/repo or copy the repository to /opt/pdfeditor first." >&2
   exit 1
@@ -31,7 +31,7 @@ apt-get install -y -qq --no-install-recommends \
 fc-cache -fv >/dev/null 2>&1 || true
 
 # Create or sync production virtual environment & verify all v0.2 modules
-if [ ! -x "$APP_DIR/venv/bin/python" ]; then
+if [[ ! -x "$APP_DIR/venv/bin/python" ]]; then
   python3 -m venv "$APP_DIR/venv"
 fi
 "$APP_DIR/venv/bin/python" -m pip install --upgrade pip --quiet || true
@@ -40,10 +40,10 @@ fi
 
 mkdir -p "$SESSIONS_DIR" "$AUDIT_DIR" "$LOGS_DIR" "$SECRET_DIR" "$APP_DIR/temp_compression" "$APP_DIR/fonts_cache"
 chown -R pdfeditor:www-data "$SESSIONS_DIR" "$LOGS_DIR" "$APP_DIR/temp_compression" "$APP_DIR/fonts_cache"
-chmod 2750 "$SESSIONS_DIR"
-chmod 2770 "$AUDIT_DIR" "$LOGS_DIR" "$APP_DIR/temp_compression" "$APP_DIR/fonts_cache"
+chmod 750 "$SESSIONS_DIR"
+chmod 700 "$AUDIT_DIR" "$LOGS_DIR" "$APP_DIR/temp_compression" "$APP_DIR/fonts_cache"
 
-if [ ! -f "$SECRET_DIR/session.env" ]; then
+if [[ ! -f "$SECRET_DIR/session.env" ]]; then
   SECRET_HEX=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
   printf 'PDFEDITOR_SESSION_SECRET=%s\n' "$SECRET_HEX" > "$SECRET_DIR/session.env"
   chown root:www-data "$SECRET_DIR/session.env"
