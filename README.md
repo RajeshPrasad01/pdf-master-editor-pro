@@ -16,7 +16,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GNU%20AGPL--3.0-DC2626?style=for-the-badge" alt="GNU AGPL-3.0"></a>
   <a href="https://sonarcloud.io/summary/new_code?id=RajeshPrasad01_pdf-master-editor-pro"><img src="https://img.shields.io/sonar/quality_gate/RajeshPrasad01_pdf-master-editor-pro?server=https%3A%2F%2Fsonarcloud.io&style=for-the-badge&logo=sonarcloud&logoColor=white&label=SonarCloud" alt="SonarCloud Quality Gate"></a>
   <a href="https://github.com/RajeshPrasad01/pdf-master-editor-pro/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/RajeshPrasad01/pdf-master-editor-pro/codeql.yml?branch=main&style=for-the-badge&logo=github&logoColor=white&label=CodeQL" alt="CodeQL Security Analysis"></a>
-  <a href=".coderabbit.yaml"><img src="https://img.shields.io/badge/CodeRabbit-Configured-7C3AED?style=for-the-badge" alt="CodeRabbit Configured"></a>
+  <a href="https://coderabbit.ai"><img src="https://img.shields.io/coderabbit/prs/github/RajeshPrasad01/pdf-master-editor-pro?style=for-the-badge&logo=coderabbit&logoColor=white&label=CodeRabbit&color=16A34A" alt="CodeRabbit Pull Request Reviews"></a>
 </p>
 
 <p align="center">
