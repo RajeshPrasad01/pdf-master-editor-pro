@@ -18,9 +18,8 @@ Please **do not** open a public GitHub Issue for security vulnerabilities, authe
 
 Instead, report vulnerabilities privately using **GitHub Private Vulnerability Reporting**:
 
-1. Open the **[Security](../../security)** tab of this repository.
-2. Click **Advisories** -> **Report a vulnerability**.
-3. Include a clear description, reproduction steps (or sanitized sample PDF), affected version, and potential impact.
+1. Submit a confidential report directly at **[https://github.com/RajeshPrasad01/pdf-master-editor-pro/security/advisories/new](https://github.com/RajeshPrasad01/pdf-master-editor-pro/security/advisories/new)** (or open the **[Security](https://github.com/RajeshPrasad01/pdf-master-editor-pro/security)** tab -> **Advisories** -> **Report a vulnerability**).
+2. Include a clear description, reproduction steps (or sanitized sample PDF), affected version, and potential impact.
 
 ### Response Timeline
 - **Acknowledgment:** Within 48 hours of submission.

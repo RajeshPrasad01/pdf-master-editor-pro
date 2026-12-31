@@ -17,6 +17,11 @@ updates:
     labels:
       - "dependencies"
       - "docker"
+    ignore:
+      # requirements.docker.txt wheel hashes are locked to Python 3.12 (cp312);
+      # still receive 3.12-slim-bookworm digest/security updates while blocking major bumps.
+      - dependency-name: "python"
+        versions: [">= 3.13"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
