@@ -76,19 +76,40 @@ jobs:
           subject-digest: ${{ steps.build-push.outputs.digest }}
           push-to-registry: true
 
-      - name: Run Trivy container vulnerability scanner (GHCR image)
+      - name: Run Trivy container vulnerability scanner (linux/amd64)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/amd64
         with:
           image-ref: ${{ steps.repo.outputs.image }}@${{ steps.build-push.outputs.digest }}
           format: sarif
-          output: trivy-results.sarif
+          output: trivy-results-amd64.sarif
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: '0'
 
-      - name: Upload Trivy SARIF report to GitHub Security tab
+      - name: Upload Trivy SARIF report to GitHub Security tab (linux/amd64)
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        if: always() && hashFiles('trivy-results.sarif') != ''
+        if: always() && hashFiles('trivy-results-amd64.sarif') != ''
         with:
-          sarif_file: trivy-results.sarif
-          category: trivy-container
+          sarif_file: trivy-results-amd64.sarif
+          category: trivy-container-amd64
+
+      - name: Run Trivy container vulnerability scanner (linux/arm64)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/arm64
+        with:
+          image-ref: ${{ steps.repo.outputs.image }}@${{ steps.build-push.outputs.digest }}
+          format: sarif
+          output: trivy-results-arm64.sarif
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '0'
+
+      - name: Upload Trivy SARIF report to GitHub Security tab (linux/arm64)
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: always() && hashFiles('trivy-results-arm64.sarif') != ''
+        with:
+          sarif_file: trivy-results-arm64.sarif
+          category: trivy-container-arm64
