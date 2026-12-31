@@ -231,16 +231,23 @@ For private vulnerability reporting, see **[SECURITY.md](SECURITY.md)**.
 
 ## Code Quality, CI/CD &amp; Repository Security
 
+- **OpenSSF Supply-Chain &amp; Best Practices:**
+  <br/>
+  <a href="https://www.bestpractices.dev/projects/19104"><img src="https://www.bestpractices.dev/projects/19104/badge" alt="OpenSSF Best Practices" /></a>
+  <a href="https://securityscorecards.dev/viewer/?uri=github.com/RajeshPrasad01/pdf-master-editor-pro"><img src="https://api.securityscorecards.dev/projects/github.com/RajeshPrasad01/pdf-master-editor-pro/badge" alt="OpenSSF Scorecard" /></a>
 - **SonarQube Cloud:** Live Quality Gate &amp; Automatic Analysis configured via [`.sonarcloud.properties`](.sonarcloud.properties) and [`sonar-project.properties`](sonar-project.properties) (vendored libraries, fonts, and static docs excluded).
   <br/>
   <a href="https://sonarcloud.io/summary/new_code?id=RajeshPrasad01_pdf-master-editor-pro"><img src="https://sonarcloud.io/api/project_badges/measure?project=RajeshPrasad01_pdf-master-editor-pro&metric=alert_status" alt="Quality Gate Status" /></a>
   <a href="https://sonarcloud.io/summary/new_code?id=RajeshPrasad01_pdf-master-editor-pro"><img src="https://sonarcloud.io/api/project_badges/measure?project=RajeshPrasad01_pdf-master-editor-pro&metric=security_rating" alt="Security Rating" /></a>
   <a href="https://sonarcloud.io/summary/new_code?id=RajeshPrasad01_pdf-master-editor-pro"><img src="https://sonarcloud.io/api/project_badges/measure?project=RajeshPrasad01_pdf-master-editor-pro&metric=reliability_rating" alt="Reliability Rating" /></a>
   <a href="https://sonarcloud.io/summary/new_code?id=RajeshPrasad01_pdf-master-editor-pro"><img src="https://sonarcloud.io/api/project_badges/measure?project=RajeshPrasad01_pdf-master-editor-pro&metric=sqale_rating" alt="Maintainability Rating" /></a>
-- **CodeRabbit:** Configured via [`.coderabbit.yaml`](.coderabbit.yaml) for automated pull request reviews.
 - **GitHub CodeQL:** Automated Python &amp; JavaScript static security scanning via [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml) (0 open alerts).
+- **CodeRabbit:** Configured via [`.coderabbit.yaml`](.coderabbit.yaml) for automated pull request reviews.
 - **Dependabot:** Weekly dependency update checks for `pip`, `docker`, and `github-actions` via [`.github/dependabot.yml`](.github/dependabot.yml).
-- **Multi-Arch Docker Build (GHCR):** Automated GitHub Actions workflow via [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml).
+- **Multi-Arch Docker Build, Trivy CVE Scans &amp; SLSA Provenance (GHCR):** Automated GitHub Actions workflow via [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml) builds `linux/amd64` + `linux/arm64` images, scans both architectures with Trivy (uploaded to **Security &rarr; Code scanning**), and publishes Sigstore SLSA build provenance attestations. Verify any signed release image locally:
+  ```bash
+  gh attestation verify oci://ghcr.io/rajeshprasad01/pdf-master-editor-pro:latest --owner RajeshPrasad01
+  ```
 
 ---
 
