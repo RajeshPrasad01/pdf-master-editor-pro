@@ -3205,13 +3205,54 @@ def find_local_font_file(family_name: str, is_bold: bool = False, is_italic: boo
     return best_fallback
 
 
-def _fetch_google_font_ttf_from_css_path(css_path: str) -> tuple:
-    """Fetch a TTF/OTF font binary from Google Fonts using fixed-host HTTPS connections."""
+_ALLOWED_GOOGLE_FONT_FAMILIES = {
+    name.lower(): name for name in (
+        'Arimo', 'Tinos', 'Cousine', 'Carlito', 'Caladea', 'Gelasio', 'Inconsolata',
+        'Inter', 'Roboto', 'Roboto Condensed', 'Roboto Mono', 'Roboto Slab', 'Open Sans',
+        'Lato', 'Montserrat', 'Oswald', 'Source Sans 3', 'Source Serif 4', 'Source Code Pro',
+        'PT Sans', 'PT Serif', 'PT Mono', 'Merriweather', 'Playfair Display', 'Lora',
+        'Nunito', 'Nunito Sans', 'Poppins', 'Raleway', 'Ubuntu', 'Ubuntu Mono', 'Fira Sans',
+        'Fira Code', 'Fira Mono', 'IBM Plex Sans', 'IBM Plex Serif', 'IBM Plex Mono',
+        'Noto Sans', 'Noto Serif', 'Noto Sans Mono', 'Noto Sans Devanagari', 'Noto Serif Devanagari',
+        'Work Sans', 'Rubik', 'Mulish', 'Quicksand', 'Barlow', 'DM Sans', 'DM Serif Display',
+        'Plus Jakarta Sans', 'Manrope', 'Cabin', 'Karla', 'Hind', 'Mukta', 'JetBrains Mono',
+        'EB Garamond', 'Libre Baskerville', 'Libre Franklin', 'Crimson Pro', 'Crimson Text',
+        'Bitter', 'Vollkorn', 'Spectral', 'Cormorant Garamond', 'Comic Neue', 'Anton',
+        'Exo 2', 'Titillium Web', 'Josefin Sans', 'Dosis', 'Oxygen', 'Assistant', 'Heebo',
+        'Kanit', 'Prompt', 'Signika', 'Maven Pro', 'Catamaran', 'Varela Round', 'Archivo',
+        'Space Grotesk', 'Space Mono', 'Outfit', 'Sora', 'Lexend', 'Figtree', 'Geist',
+        'Albert Sans', 'Be Vietnam Pro', 'Bricolage Grotesque', 'Chakra Petch', 'Cinzel',
+        'Comfortaa', 'Cuprum', 'Dancing Script', 'Domine', 'Encode Sans', 'Epilogue',
+        'Fjalla One', 'Frank Ruhl Libre', 'Fredoka', 'Gudea', 'Hanken Grotesk',
+        'IBM Plex Sans Condensed', 'Instrument Sans', 'Jost', 'Kalam', 'Kumbh Sans',
+        'League Spartan', 'Martel', 'Monda', 'Nanum Gothic', 'Newsreader', 'Overpass',
+        'Pacifico', 'Pathway Gothic One', 'Public Sans', 'Questrial', 'Rajdhani',
+        'Red Hat Display', 'Red Hat Text', 'Rokkitt', 'Saira', 'Sarabun', 'Secular One',
+        'Sen', 'Shadows Into Light', 'Slabo 27px', 'Sofia Sans', 'Syne', 'Tajawal',
+        'Teko', 'Tiro Devanagari Hindi', 'Trispace', 'Urbanist', 'Yantramanav', 'Zilla Slab',
+        *(_GOOGLE_FONT_METRIC_TWINS.values()),
+    )
+}
+
+
+def _fetch_google_font_ttf_from_allowlist(family_title: str, italic: int, weight: int, mode: str = 'full') -> tuple:
+    """Fetch a TTF/OTF font binary from Google Fonts strictly for server-allowlisted families."""
     import http.client
     from urllib.parse import urlparse
 
-    if not css_path.startswith('/css2?'):
-        return None, '', 400
+    canonical = _ALLOWED_GOOGLE_FONT_FAMILIES.get(str(family_title or '').strip().lower())
+    if not canonical:
+        return None, '', 404
+    fam_q = canonical.replace(' ', '+')
+    it_s = '1' if italic else '0'
+    wt_s = '700' if weight == 700 else '400'
+    if mode == 'regular':
+        css_path = f'/css2?family={fam_q}&display=swap'
+    elif mode == 'bold':
+        css_path = f'/css2?family={fam_q}:wght@700&display=swap'
+    else:
+        css_path = f'/css2?family={fam_q}:ital,wght@{it_s},{wt_s}&display=swap'
+
     conn = http.client.HTTPSConnection('fonts.googleapis.com', timeout=3.5)
     try:
         conn.request('GET', css_path, headers={'User-Agent': 'Mozilla/5.0 (Linux; U; Android 2.2) AppleWebKit/533.1'})
@@ -3223,17 +3264,16 @@ def _fetch_google_font_ttf_from_css_path(css_path: str) -> tuple:
     if status != 200:
         return None, '', status
     css = css_bytes.decode('utf-8', errors='ignore')
-    matches = re.findall(r'url\((https://fonts\.gstatic\.com/[^)\s]{4,300})\)', css)
+    matches = re.findall(r'url\((https://fonts\.gstatic\.com/s/[A-Za-z0-9/_.-]{4,260}\.(?:ttf|otf|woff2?))\)', css)
     if not matches:
         return None, '', 404
     font_url = matches[0]
     parsed_f = urlparse(font_url)
-    if parsed_f.scheme != 'https' or parsed_f.netloc != 'fonts.gstatic.com' or not parsed_f.path.startswith('/'):
+    if parsed_f.scheme != 'https' or parsed_f.netloc != 'fonts.gstatic.com' or not parsed_f.path.startswith('/s/'):
         return None, '', 400
-    font_target = parsed_f.path + (f'?{parsed_f.query}' if parsed_f.query else '')
     fconn = http.client.HTTPSConnection('fonts.gstatic.com', timeout=4.5)
     try:
-        fconn.request('GET', font_target, headers={'User-Agent': 'Mozilla/5.0'})
+        fconn.request('GET', parsed_f.path, headers={'User-Agent': 'Mozilla/5.0'})
         fresp = fconn.getresponse()
         if int(fresp.status) != 200:
             return None, font_url, int(fresp.status)
@@ -3311,10 +3351,6 @@ def download_font_with_status(family_name: str, is_bold: bool = False, is_italic
     if twin_name:
         _add_cand(twin_name, True)
 
-    import urllib.request
-    import urllib.error
-    from urllib.parse import quote
-
     def _valid_sfnt(buf_bytes: bytes) -> bool:
         return bool(buf_bytes and len(buf_bytes) > 1000 and buf_bytes[:4] in (b'\x00\x01\x00\x00', b'true', b'OTTO'))
 
@@ -3363,22 +3399,19 @@ def download_font_with_status(family_name: str, is_bold: bool = False, is_italic
             except Exception as ex_sig:
                 log_diagnostic_exception("Checking cached font header", "download_font_with_status", ex_sig)
 
-        # Query Google Fonts CSS2 API via fixed-host HTTPSConnection
-        safe_fam = re.sub(r'[^A-Za-z0-9 ]', '', str(cand_title or '')).strip()[:64]
-        if len(safe_fam) < 2:
+        # Query Google Fonts CSS2 API strictly for server-allowlisted families
+        trusted_fam = _ALLOWED_GOOGLE_FONT_FAMILIES.get(str(cand_title or '').strip().lower())
+        if not trusted_fam:
             continue
-        fam_query = quote(safe_fam, safe='').replace('%20', '+')
-        css_paths = [
-            f"/css2?family={fam_query}:ital,wght@{italic},{weight}&display=swap",
-        ]
+        css_modes = ['full']
         if italic == 0 and weight == 400:
-            css_paths.append(f"/css2?family={fam_query}&display=swap")
+            css_modes.append('regular')
         elif weight == 700 and italic == 0:
-            css_paths.append(f"/css2?family={fam_query}:wght@700&display=swap")
+            css_modes.append('bold')
 
-        for css_path in css_paths:
+        for css_mode in css_modes:
             try:
-                data, font_url, http_code = _fetch_google_font_ttf_from_css_path(css_path)
+                data, font_url, http_code = _fetch_google_font_ttf_from_allowlist(trusted_fam, italic, weight, css_mode)
                 if http_code in (400, 404):
                     last_reason = f"Font '{disp_fam}' not found in Google Fonts library"
                     continue
@@ -3390,7 +3423,7 @@ def download_font_with_status(family_name: str, is_bold: bool = False, is_italic
                     _atomic_write_font(dest_path, data)
                     write_to_log_file(
                         server_logs,
-                        f"Downloaded font into fonts_cache: {cand_title} ({variant}) {'[metric twin for ' + disp_fam + ']' if is_twin else ''} <- {font_url} -> {dest_filename}",
+                        f"Downloaded font into fonts_cache: {trusted_fam} ({variant}) {'[metric twin for ' + disp_fam + ']' if is_twin else ''} <- {font_url} -> {dest_filename}",
                         level="INFO",
                         action="FONT_DOWNLOAD"
                     )
@@ -3399,7 +3432,7 @@ def download_font_with_status(family_name: str, is_bold: bool = False, is_italic
                         'status': 'downloaded_twin' if is_twin else 'downloaded',
                         'downloaded': True,
                         'isTwin': is_twin,
-                        'resolvedFamily': cand_title,
+                        'resolvedFamily': trusted_fam,
                         'reason': '',
                     }
             except Exception as ex_gf:

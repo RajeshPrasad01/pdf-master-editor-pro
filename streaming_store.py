@@ -2706,7 +2706,7 @@ def serve_pdf_file_or_bytes(handler, session_id: str, doc_id: str, rel_path: str
         handler._custom_cache_control = True
         handler.send_header('Cache-Control', 'private, no-cache, must-revalidate')
         if as_attachment and filename:
-            safe_fn = re.sub(r'["\\\r\n]', '_', filename)
+            safe_fn = re.sub(r'[^A-Za-z0-9._ -]', '_', str(filename)).replace('\r', '').replace('\n', '')[:160] or 'document.pdf'
             handler.send_header('Content-Disposition', f'attachment; filename="{safe_fn}"')
         handler.end_headers()
         return
@@ -2759,7 +2759,7 @@ def serve_pdf_file_or_bytes(handler, session_id: str, doc_id: str, rel_path: str
     handler._custom_cache_control = True
     handler.send_header('Cache-Control', 'private, no-cache, must-revalidate')
     if as_attachment and filename:
-        safe_fn = re.sub(r'["\\\r\n]', '_', filename)
+        safe_fn = re.sub(r'[^A-Za-z0-9._ -]', '_', str(filename)).replace('\r', '').replace('\n', '')[:160] or 'document.pdf'
         handler.send_header('Content-Disposition', f'attachment; filename="{safe_fn}"')
     handler.end_headers()
 

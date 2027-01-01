@@ -11164,16 +11164,15 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  const _HTML_ENTITY_MAP = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
   function _decodeHtmlEntitiesSafe(s) {
-    return String(s || '')
-      .replace(/&nbsp;/gi, ' ')
-      .replace(/&amp;/gi, '&')
-      .replace(/&lt;/gi, '<')
-      .replace(/&gt;/gi, '>')
-      .replace(/&quot;/gi, '"')
-      .replace(/&#39;|&apos;/gi, "'")
-      .replace(/&#x([0-9a-f]{1,6});/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-      .replace(/&#(\d{1,7});/g, (_, d) => String.fromCodePoint(parseInt(d, 10)));
+    return String(s || '').replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|([a-z]+));/gi, (m, hx, dec, named) => {
+      if (hx) return String.fromCodePoint(parseInt(hx, 16));
+      if (dec) return String.fromCodePoint(parseInt(dec, 10));
+      const hit = _HTML_ENTITY_MAP[String(named || '').toLowerCase()];
+      return hit !== undefined ? hit : m;
+    });
   }
 
   function _findSingleTagStart(low, tag, pos) {
