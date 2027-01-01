@@ -257,7 +257,7 @@
       </div>
     `;
 
-    // If Modify Existing mode has loaded AcroForm fields from the open PDF, render editable existing-fields section
+    // If Modify Existing mode has loaded AcroForm fields from the open
     if (formState.mode === 'modify_existing') {
       const liveExisting = formState.existingFields.filter(f => !f.deleted);
       const scanBtnLabel = formState.autoScanRunning
@@ -521,7 +521,7 @@
       renderStudioModal();
     });
 
-    // ISS-061: Direct Auto-Scan / Rescan inside Modify Existing Form Fields
+    // Direct Auto-Scan / Rescan inside Modify Existing Form Fields
     container.querySelector('#btn-fb-auto-scan')?.addEventListener('click', async () => {
       if (!hasOpenDoc() || formState.autoScanRunning) return;
       formState.autoScanRunning = true;
@@ -1212,7 +1212,7 @@
       if (modal) modal.classList.remove('active');
 
       if (formState.mode === 'new' || !hasOpenDoc()) {
-        // Load standalone created interactive form directly into the PDF Editor workspace!
+        // Load standalone created interactive form directly into the PDF
         const fileName = data.filename || `${(formState.title || 'form').replace(/[^a-z0-9_-]+/gi, '_')}.pdf`;
         const fileObj = new File([u8], fileName, { type: 'application/pdf' });
         if (typeof global.loadPDFFile === 'function') {
@@ -1224,7 +1224,7 @@
         }
         toast(`Created interactive form "${fileName}" (${data.widgetsCreated || 0} fillable fields)!`, 'success', 4200);
       } else {
-        // Apply seamlessly into open document (and keep streaming server store synchronized!)
+        // Apply seamlessly into open document
         if (global.CommercialFeatures && typeof global.CommercialFeatures.applyMutatedPdfExternal === 'function') {
           await global.CommercialFeatures.applyMutatedPdfExternal(
             data.updatedPdfBase64,

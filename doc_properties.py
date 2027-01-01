@@ -135,7 +135,7 @@ def inspect_document_properties_full(
         total_pages = len(doc)
         active_idx = max(0, min(max(0, total_pages - 1), int(page_index or 0)))
 
-        # 1. Raw binary forensic checks (Header version, Linearized, %%EOF revisions, startxref)
+        # 1. Raw binary forensic checks
         head_2k = pdf_bytes[:2048].decode('latin1', errors='ignore')
         m_ver = re.search(r'%PDF-(\d+\.\d+)', head_2k[:64])
         pdf_version = f"PDF {m_ver.group(1)}" if m_ver else str((doc.metadata or {}).get('format') or 'PDF 1.7')
@@ -164,7 +164,7 @@ def inspect_document_properties_full(
         eof_count = len(revisions) if revisions else 1
         startxref_count = len(re.findall(rb'startxref', pdf_bytes))
 
-        # 2. PDF Info Dictionary + Custom /LastModifiedBy + ISO 16684-1 XMP Metadata
+        # 2. PDF Info Dictionary + Custom /LastModifiedBy + ISO 16684-1 XMP
         meta = dict(doc.metadata or {})
         raw_xmp = ''
         try:
@@ -480,7 +480,7 @@ def inspect_document_properties_full(
             except Exception:
                 pass
 
-        # 5. Tab 4: Changes & History (Timestamps, Timezones, ISO XMP xmpMM:History + Active Session)
+        # 5. Tab 4: Changes & History
         raw_cdate = str(meta.get('creationDate') or xmp_parsed.get('createDate') or '').strip()
         raw_mdate = str(meta.get('modDate') or xmp_parsed.get('modifyDate') or '').strip()
         created_fmt, created_tz = _format_pdf_date_display(raw_cdate)

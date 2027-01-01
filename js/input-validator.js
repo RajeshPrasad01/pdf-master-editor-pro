@@ -192,7 +192,7 @@
       return { ok: false, error: 'Script payload blocked.' };
     }
 
-    // ISS-038 #6e: Strict single page number only (no 'All', no ranges, no commas)
+    // #6e: Strict single page number only (no 'All', no ranges, no commas)
     if (singlePageOnly) {
       if (!/^\d+$/.test(raw)) {
         markError(el, `Enter a single page number only (1–${maxPg}). Ranges and "All" are not allowed here.`);
@@ -206,7 +206,7 @@
       return { ok: true, pages: [pg], page: pg };
     }
 
-    // ISS-037 #5: Allow 'All' (normalized to Title Case 'All') and 'Current' in all custom page-range inputs
+    // #5: Allow 'All' (normalized to Title Case 'All') and 'Current' in
     const lower = raw.toLowerCase();
     if (allowAll && lower === 'all') {
       if (raw !== 'All') el.value = 'All';
@@ -398,7 +398,7 @@
     return Boolean(el.offsetParent !== null || el.getClientRects().length > 0);
   }
 
-  // Centralized capture-phase validator for primary modal action buttons across the app
+  // Centralized capture-phase validator for primary modal action
   const ACTION_VALIDATORS = {
     'btn-apply-watermark': () => {
       const errs = [];

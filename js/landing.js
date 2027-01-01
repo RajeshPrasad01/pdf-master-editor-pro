@@ -96,7 +96,7 @@
 
       if (!fullName && !email) return;
 
-      // 1. Update /Author (always append Full Name; include <email> only when excludeEmail is false)
+      // 1. Update /Author (always append Full Name
       let existingAuthor = '';
       try {
         existingAuthor = String(pdfDoc.getAuthor() || '').trim();
@@ -139,7 +139,7 @@
         }
       }
 
-      // Preserve original CreationDate if present; only initialize for brand-new documents
+      // Preserve original CreationDate if present
       let existingCreationDate = null;
       try {
         existingCreationDate = (typeof pdfDoc.getCreationDate === 'function') ? pdfDoc.getCreationDate() : null;
@@ -252,8 +252,7 @@
         }
       } catch (_) {}
 
-      // 3. Embed standards-compliant ISO 16684-1 XMP Metadata stream (/Type /Metadata /Subtype /XML)
-      //    including xmpMM:DocumentID, xmpMM:InstanceID, CreateDate, ModifyDate, LastModifiedBy & xmpMM:History!
+      // 3. Embed standards-compliant ISO 16684-1 XMP Metadata stream
       try {
         if (typeof PDFLib !== 'undefined' && pdfDoc.context && pdfDoc.catalog && typeof pdfDoc.context.stream === 'function') {
           const escXml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
@@ -268,7 +267,7 @@
             const r = (Math.random() * 16) | 0;
             return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
           });
-          // Read existing XMP if present to preserve DocumentID & prior xmpMM:History entries
+          // Read existing XMP if present to preserve DocumentID & prior
           let existingXmp = '';
           try {
             const metaRef = pdfDoc.catalog.get(PDFLib.PDFName.of('Metadata'));
@@ -406,7 +405,7 @@
     const btnContinue = document.getElementById('btn-landing-continue');
     const btnClear = document.getElementById('btn-landing-clear');
 
-    // Keep landing-active locked on both <html> and <body> while the screen is shown
+    // Keep landing-active locked on both <html> and <body> while the
     document.documentElement.classList.add('landing-active');
     document.body.classList.add('landing-active');
 
@@ -518,7 +517,7 @@
         submittedAt: new Date().toISOString()
       };
 
-      // Propagate profile into the main editor immediately (or queue if app.js is still initializing)
+      // Propagate profile into the main editor immediately
       if (typeof window.applyLandingUserProfile === 'function') {
         window.applyLandingUserProfile(getLandingUserProfile());
       } else {
@@ -558,7 +557,7 @@
       btnClear.addEventListener('click', handleClear);
     }
 
-    // Gentle focus on Full Name for desktop keyboard users (avoid auto-popping mobile soft keyboard)
+    // Gentle focus on Full Name for desktop keyboard users
     if (nameInput && window.innerWidth >= 960) {
       setTimeout(() => {
         try { nameInput.focus({ preventScroll: true }); } catch (_) {}

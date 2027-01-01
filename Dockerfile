@@ -1,7 +1,7 @@
 FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
 
 LABEL org.opencontainers.image.title="pdf-master-editor-pro" \
-      org.opencontainers.image.version="0.2.1" \
+      org.opencontainers.image.version="0.2.2" \
       org.opencontainers.image.source="https://github.com/RajeshPrasad01/pdf-master-editor-pro" \
       org.opencontainers.image.description="Self-hosted streaming browser PDF Studio (up to 2 GB) with PAdES Certificate Signing, Forms Studio, Office Suite & Offline OCR" \
       org.opencontainers.image.licenses="AGPL-3.0-only"

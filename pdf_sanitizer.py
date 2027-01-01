@@ -8,9 +8,24 @@ Runs automatically on Open (/api/docs/finalize) and + PDF Append (/api/docs/merg
 
 import os
 import re
+import tempfile
 import uuid
 
 import pymupdf
+
+
+def _validate_pdf_disk_path(pdf_path: str) -> str:
+    """Resolve and verify pdf_path sits inside an authorized store or temp directory."""
+    norm_p = os.path.normpath(os.path.realpath(str(pdf_path or '')))
+    allowed_roots = [
+        os.path.realpath(tempfile.gettempdir()),
+        os.path.realpath(os.environ.get('PDFEDITOR_SESSIONS_DIR', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'streaming_sessions'))),
+        os.path.realpath(os.path.dirname(os.path.abspath(__file__))),
+    ]
+    for root in allowed_roots:
+        if norm_p.startswith(root + os.sep):
+            return norm_p
+    raise PermissionError('PDF sanitizer path escapes allowed directories')
 
 
 MAX_XREF_OBJECTS = int(os.environ.get('PDFEDITOR_MAX_XREF_OBJECTS', 150000))
@@ -23,7 +38,7 @@ DANGEROUS_EMBEDDED_EXTS = (
     '.bash', '.dll', '.sys', '.apk', '.elf', '.dylib', '.reg', '.lnk',
 )
 
-# Active PDF dictionary keys that can execute scripts or launch external programs
+# Active PDF dictionary keys that can execute scripts or launch
 ACTIVE_KEYS_TO_STRIP = (
     'JavaScript',
     'JS',
@@ -40,7 +55,8 @@ def inspect_pdf_bomb_bounds(pdf_path: str, password: str = None) -> tuple:
     Fast pre-flight structural bomb check directly from disk.
     Returns (is_safe: bool, reason: str, stats: dict).
     """
-    doc = pymupdf.open(pdf_path)
+    safe_path = _validate_pdf_disk_path(pdf_path)
+    doc = pymupdf.open(safe_path)
     try:
         if doc.is_encrypted:
             if password is not None:
@@ -51,8 +67,8 @@ def inspect_pdf_bomb_bounds(pdf_path: str, password: str = None) -> tuple:
         if xref_len > MAX_XREF_OBJECTS:
             return False, f'PDF rejected: object count ({xref_len:,}) exceeds safe bound ({MAX_XREF_OBJECTS:,}).', {'xrefCount': xref_len}
 
-        # Fast decompression-bomb check: skip JPEG/image streams and only inflate suspicious Flate streams (max 25 samples)
-        file_size = max(1, os.path.getsize(pdf_path))
+        # Fast decompression-bomb check: skip JPEG/image streams and only
+        file_size = max(1, os.path.getsize(safe_path))
         checked_streams = 0
         max_ratio = 0.0
         max_stream_bytes = 0
@@ -127,11 +143,12 @@ def scan_and_sanitize_pdf_file(pdf_path: str, password: str = None) -> dict:
     Scans a PDF on disk for active scripts & executable triggers, strips all threats in-place
     atomically if found, and returns a structured security report.
     """
-    is_safe, bomb_reason, bomb_stats = inspect_pdf_bomb_bounds(pdf_path, password=password)
+    safe_path = _validate_pdf_disk_path(pdf_path)
+    is_safe, bomb_reason, bomb_stats = inspect_pdf_bomb_bounds(safe_path, password=password)
     if not is_safe:
         raise ValueError(bomb_reason)
 
-    doc = pymupdf.open(pdf_path)
+    doc = pymupdf.open(safe_path)
     categories = set()
     details = []
     threats_stripped = 0
@@ -186,7 +203,7 @@ def scan_and_sanitize_pdf_file(pdf_path: str, password: str = None) -> dict:
                 threats_stripped += 1
                 modified = True
 
-        # 2. Scan non-image/non-font dictionary xrefs for /JavaScript, /JS, /AA, /Launch, /SubmitForm, /ImportData, /RichMedia
+        # 2. Scan non-image/non-font dictionary xrefs for /JavaScript, /JS
         for xref in range(1, xref_len):
             try:
                 if doc.xref_is_image(xref) or doc.xref_is_font(xref):
@@ -196,11 +213,11 @@ def scan_and_sanitize_pdf_file(pdf_path: str, password: str = None) -> dict:
                 continue
             if not obj_str or obj_str.strip() in ('null', '<<>>'):
                 continue
-            # Fast substring pre-filter (avoids repeated dict key probes on 99% benign page/font/content objects)
+            # Fast substring pre-filter
             if not any(tok in obj_str for tok in ('/JavaScript', '/JS', '/OpenAction', '/AA', '/RichMedia', '/Launch', '/SubmitForm', '/ImportData', '/GoToE', '/A')):
                 continue
 
-            # Strip active keys directly from any dictionary xref (pages, widgets, actions, annots)
+            # Strip active keys directly from any dictionary xref
             for key in ACTIVE_KEYS_TO_STRIP:
                 if f'/{key}' in obj_str:
                     kt, _ = doc.xref_get_key(xref, key)
@@ -211,7 +228,7 @@ def scan_and_sanitize_pdf_file(pdf_path: str, password: str = None) -> dict:
                         threats_stripped += 1
                         modified = True
 
-            # Neutralize /A (Action) dictionaries that point to /JavaScript, /Launch, /SubmitForm, /ImportData
+            # Neutralize /A (Action) dictionaries that point to /JavaScript
             if '/A' in obj_str:
                 at, av = doc.xref_get_key(xref, 'A')
                 if at == 'dict':
@@ -240,7 +257,7 @@ def scan_and_sanitize_pdf_file(pdf_path: str, password: str = None) -> dict:
                         except Exception:
                             pass
 
-            # Neutralize standalone Action dictionaries with /S /Launch, /S /JavaScript, /S /SubmitForm, /S /ImportData
+            # Neutralize standalone Action dictionaries with /S /Launch, /S
             if '/S' in obj_str:
                 st, sv = doc.xref_get_key(xref, 'S')
                 if st == 'name' and sv.strip() in DANGEROUS_ACTION_SUBTYPES:
@@ -275,7 +292,7 @@ def scan_and_sanitize_pdf_file(pdf_path: str, password: str = None) -> dict:
             pass
 
         if modified:
-            tmp_out = f'{pdf_path}.sanitized_{uuid.uuid4().hex[:8]}.tmp'
+            tmp_out = f'{safe_path}.sanitized_{uuid.uuid4().hex[:8]}.tmp'
             if is_enc and password:
                 doc.save(
                     tmp_out,
@@ -290,12 +307,7 @@ def scan_and_sanitize_pdf_file(pdf_path: str, password: str = None) -> dict:
                 doc.save(tmp_out, garbage=3, deflate=True)
             doc.close()
             doc = None
-            os.replace(tmp_out, pdf_path)
-            if os.name != 'nt':
-                try:
-                    os.chmod(pdf_path, 0o640)
-                except Exception:
-                    pass
+            os.replace(tmp_out, safe_path)
     finally:
         if doc is not None:
             try:

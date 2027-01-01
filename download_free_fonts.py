@@ -48,18 +48,16 @@ ALLOWED_HTTPS_HOSTS = frozenset({
     "release-assets.githubusercontent.com",
 })
 
-# Android 2.2 UA matches server.py and guarantees Google Fonts CSS2 serves static .ttf binaries (never .woff2/.woff)
+# Android 2.2 UA matches server.py and guarantees Google Fonts CSS2
 _TTF_CSS_UA = "Mozilla/5.0 (Linux; U; Android 2.2) AppleWebKit/533.1"
 _API_UA = "pdfEditor-FontDownloader/1.0 (+https://github.com)"
 
 _PRINT_LOCK = threading.Lock()
 _WRITE_LOCK = threading.Lock()
 
-# -----------------------------------------------------------------------------
 # CURATED FREE OPEN-SOURCE FONT CATALOG BY VENDOR / FOUNDRY
-# -----------------------------------------------------------------------------
 
-# Google Fonts families (including Office metric twins, top business/editorial/web & Hindi/Devanagari)
+# Google Fonts families
 GOOGLE_FAMILIES = [
     # Exact metric-compatible Microsoft Office / PostScript twins
     "Carlito",        # Calibri / Aptos twin
@@ -208,13 +206,13 @@ IBM_FAMILIES = [
     "IBM Plex Sans Condensed",
 ]
 
-# Scientific / Math / Academic (SIL OFL — hosted directly on Google Fonts!)
+# Scientific / Math / Academic (SIL OFL — hosted directly on Google Fonts)
 MATH_GOOGLE_FAMILIES = [
     "STIX Two Text",
     "STIX Two Math",
 ]
 
-# Microsoft Selawik official GitHub Release ZIP (open-source metric twin of Segoe UI)
+# Microsoft Selawik official GitHub Release ZIP
 SELAWIK_RELEASE_ZIP_URL = "https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip"
 SELAWIK_FILE_MAP = {
     "selawk.ttf": "Selawik-Regular.ttf",
@@ -224,7 +222,7 @@ SELAWIK_FILE_MAP = {
     "selawksl.ttf": "Selawik-SemiLight.ttf",
 }
 
-# Variants fetched per Google/Adobe/IBM family: (variant_suffix, css_weight, css_italic)
+# Variants fetched per Google/Adobe/IBM family:
 STANDARD_VARIANTS = [
     ("Regular", 400, 0),
     ("Bold", 700, 0),
@@ -353,7 +351,7 @@ def _atomic_save_font(target_dir: str, filename: str, data: bytes) -> str:
             f_out.write(data)
         if os.name != "nt":
             try:
-                os.chmod(tmp_path, 0o640)
+                os.chmod(tmp_path, 0o600)
             except Exception:
                 pass
         os.replace(tmp_path, dest_path)
@@ -379,7 +377,7 @@ def _download_google_family(family_title: str, target_dir: str, dry_run: bool = 
             stats["downloaded"] += 1
             continue
 
-        # Try exact ital,wght first; for Regular fallback to bare family query (handles single-weight display fonts)
+        # Try exact ital,wght first
         css_urls = [
             f"https://fonts.googleapis.com/css2?family={fam_q}:ital,wght@{italic},{weight}&display=swap"
         ]
@@ -549,7 +547,7 @@ def _clean_negative_cache(target_dir: str, clear_all: bool = False) -> int:
                 json.dump(new_data, f, indent=1)
             if os.name != "nt":
                 try:
-                    os.chmod(tmp_p, 0o640)
+                    os.chmod(tmp_p, 0o600)
                 except Exception:
                     pass
             os.replace(tmp_p, neg_path)
@@ -679,7 +677,7 @@ def main():
     print(f"  Mode          : {'DRY RUN (no files written)' if args.dry_run else 'LIVE DOWNLOAD'}")
     print("=" * 72)
 
-    # 1. Google / Adobe / IBM / STIX families via Google Fonts CSS2 API (parallel)
+    # 1. Google / Adobe / IBM / STIX families via Google Fonts CSS2 API
     if unique_css:
         print(f"\n[1/2] Downloading {len(unique_css)} open-source families (Google / Adobe / IBM / STIX)...")
         done_cnt = 0
@@ -706,7 +704,7 @@ def main():
                     total_err += 1
                     _safe_print(f"  [{done_cnt:3d}/{len(unique_css)}] [ERR] {fam}: {exc}")
 
-    # 2. Microsoft Open-Source Fonts (Selawik Segoe-UI twin + Cascadia Code/Mono from github.com/microsoft Releases)
+    # 2. Microsoft Open-Source Fonts
     if args.source in ("all", "microsoft"):
         print("\n[2/2] Downloading Microsoft open-source fonts (Selawik & Cascadia Code/Mono)...")
         s_st = _download_microsoft_selawik(target_dir, args.dry_run)
@@ -720,7 +718,7 @@ def main():
         total_err += c_st["errors"]
         _safe_print(f"  [Microsoft] Cascadia Code/Mono:      +{c_st['downloaded']} new, {c_st['skipped']} cached")
 
-    # Touch target_dir mtime & prune stale .negative_cache.json entries so running server workers auto-reload!
+    # Touch target_dir mtime & prune stale .negative_cache.json entries
     neg_cleared = 0
     if not args.dry_run:
         neg_cleared = _clean_negative_cache(target_dir, clear_all=args.clear_neg_cache)

@@ -783,7 +783,7 @@
     }
 
     updatePrintSummaryBadge();
-    // Close any open top dropdown menu (e.g. File) so it never lingers behind the Print modal
+    // Close any open top dropdown menu (e.g
     document.querySelectorAll('.pro-menu-anchor.open, .pro-dropdown-panel.open').forEach((el) => el.classList.remove('open'));
     document.querySelectorAll('.pro-menu-trigger[aria-expanded="true"]').forEach((el) => el.setAttribute('aria-expanded', 'false'));
     modal.classList.add('active');
@@ -865,14 +865,14 @@
       renderPrintPreviewSheet();
     });
 
-    // Collapsible More Settings toggle -> expands modal & opens left Live Print Preview
+    // Collapsible More Settings toggle -> expands modal & opens left Live
     const moreBtn = document.getElementById('btn-pr-toggle-more');
     moreBtn?.addEventListener('click', () => {
       const currentlyOpen = document.getElementById('pr-more-panel')?.style.display !== 'none';
       setMoreSettingsExpanded(!currentlyOpen);
     });
 
-    // Global Ctrl+P shortcut -> Print Document Studio + Escape to close Print modal cleanly
+    // Global Ctrl+P shortcut -> Print Document Studio + Escape to close
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         const modal = document.getElementById('modal-print-document');

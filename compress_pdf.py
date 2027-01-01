@@ -7,7 +7,7 @@ import hashlib
 import pymupdf
 from PIL import Image, ImageFilter, ImageEnhance, ImageChops, ImageOps
 
-# Guard against Pillow DecompressionBomb OOM while supporting high-res scanned pages (~200 MP)
+# against Pillow DecompressionBomb OOM while supporting high-res
 Image.MAX_IMAGE_PIXELS = 200_000_000
 
 VALID_IMAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png')
@@ -135,7 +135,7 @@ def _compute_xref_effective_dpi_map(doc):
     """
     eff_dpi_map = {}
     page_count = len(doc)
-    # On large PDFs (> 40 pages), resolve each unique XRef once instead of scanning 170x repeated logos
+    # On large PDFs (> 40 pages), resolve each unique XRef once instead
     stop_after_first = (page_count > 40)
     for page in doc:
         try:
@@ -174,12 +174,12 @@ def _encode_single_image(pil_im, orig_raw_len, orig_w, orig_h, eff_dpi, target_d
     - Indexed/optimized PNG for flat graphics/screenshots (picks smaller of PNG vs JPEG)
     - Safe alpha handling (or white-flattened JPEG in extreme target-size emergencies)
     """
-    # Compute smart resize factor: combine effective-DPI cap with manual scale_ratio
+    # Compute smart resize factor: combine effective-DPI cap with manual
     resize_factor = 1.0
     if target_dpi and eff_dpi and eff_dpi > (target_dpi * 1.05):
         resize_factor = min(resize_factor, target_dpi / eff_dpi)
     if scale_ratio and scale_ratio < 0.98:
-        # Respect explicit manual scale down even if effective DPI metadata is unavailable
+        # Respect explicit manual scale down even if effective DPI metadata
         resize_factor = min(resize_factor, scale_ratio)
 
     if resize_factor < 0.96:
@@ -267,7 +267,7 @@ def _encode_single_image(pil_im, orig_raw_len, orig_w, orig_h, eff_dpi, target_d
                 rgb_im.save(jpg_buf, format='JPEG', quality=jpeg_q, optimize=True)
             best_bytes = jpg_buf.getvalue()
 
-            # For flat graphics/screenshots/charts, compare adaptive indexed PNG vs JPEG and pick smaller
+            # For flat graphics/screenshots/charts, compare adaptive indexed PNG
             if jpeg_q >= 25 and (rgb_im.width * rgb_im.height <= 2_500_000) and _is_flat_graphic(rgb_im):
                 try:
                     png_buf = io.BytesIO()
@@ -281,7 +281,7 @@ def _encode_single_image(pil_im, orig_raw_len, orig_w, orig_h, eff_dpi, target_d
             out_b = io.BytesIO(best_bytes)
 
     encoded = out_b.getvalue()
-    # Never-bloat per-image guard when no deliberate color/sharpen/bg visual transform was requested
+    # Never-bloat per-image guard when no deliberate color/sharpen/bg
     if prefer_smaller and c_mode == 'color' and sharpen <= 0.0 and bg_clean <= 1.0 and orig_raw_len > 0:
         if len(encoded) >= orig_raw_len:
             return None
@@ -366,7 +366,7 @@ def probe_pdf_components(pdf_bytes, password=None):
             except Exception as e:
                 log_diagnostic_exception("Probing page contents stream", "probe_pdf_components", e)
 
-        # Fast non-blocking text detection (check first 5 pages instead of extracting text on all 171 pages!)
+        # Fast non-blocking text detection
         has_native_text = any(len(doc[pi].get_text().strip()) > 0 for pi in range(min(5, len(doc))))
         page_count = len(doc)
         image_bytes = min(total_bytes, image_bytes)
@@ -375,8 +375,6 @@ def probe_pdf_components(pdf_bytes, password=None):
         other_bytes = max(0, total_bytes - (image_bytes + font_bytes + content_bytes))
 
         # Fast structural lossless floor estimate:
-        # Only run live lossless rebuild on small PDFs (<= 25 pages & <= 4 MB); on huge PDFs estimate cleanly
-        # in 1ms so /api/compress-probe NEVER blocks or triggers Nginx 504 Gateway Time-out!
         lossless_bytes = total_bytes
         if page_count <= 25 and total_bytes <= 4 * 1024 * 1024:
             try:
@@ -398,7 +396,7 @@ def probe_pdf_components(pdf_bytes, password=None):
         # Non-image floor after font subsetting & object stream compression
         non_image_floor_bytes = max(2048, lossless_bytes - image_bytes)
 
-        # Sample up to 2 largest images (3 on small docs) to measure empirical compression ratios fast!
+        # Sample up to 2 largest images (3 on small docs) to measure
         sample_ratios = {
             "color_q70": 0.72,
             "color_q40": 0.45,
@@ -515,7 +513,7 @@ def _run_single_compression_pass(input_bytes, quality=35, dpi=150, c_mode='color
                 processed_xrefs.add(xref)
 
                 try:
-                    # Reuse cached raw image + smask bytes across multi-tier target passes (zero duplicate extract_image!)
+                    # Reuse cached raw image + smask bytes across multi-tier target passes
                     if image_extract_cache is not None and xref in image_extract_cache:
                         cached_entry = image_extract_cache[xref]
                     else:
@@ -540,7 +538,7 @@ def _run_single_compression_pass(input_bytes, quality=35, dpi=150, c_mode='color
 
                     raw_bytes, sm_bytes = cached_entry
                     raw_len = len(raw_bytes)
-                    # Skip tiny <= 2KB icons/logos unless color/monochrome transform was requested
+                    # Skip tiny <= 2KB icons/logos unless color/monochrome transform was
                     if raw_len <= 2048 and c_mode == 'color' and sharpen <= 0.0 and bg_clean <= 1.0:
                         continue
 
@@ -594,7 +592,7 @@ def _run_single_compression_pass(input_bytes, quality=35, dpi=150, c_mode='color
 
         if scrub_metadata:
             try:
-                # Never pass clean_pages=True here — it re-parses every vector stream and causes 504 timeouts on large PDFs!
+                # Never pass clean_pages=True here
                 doc.scrub(attached_files=True, clean_pages=False, embedded_files=False, xml_metadata=True)
             except Exception as e_sc:
                 log_diagnostic_exception("Scrubbing PDF metadata", "_run_single_compression_pass", e_sc, log_fn=log_fn)
@@ -617,7 +615,7 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
     """
     import time as _time
     start_ts = _time.monotonic()
-    # Hard safety deadline well below Nginx proxy_read_timeout so users ALWAYS receive a valid result
+    # Hard safety deadline well below Nginx proxy_read_timeout so users
     max_search_seconds = 45.0
 
     def _log(msg):
@@ -632,7 +630,7 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
     is_extreme = bool(is_extreme)
     is_group2 = has_target or is_extreme
 
-    # Precompute effective DPI map & lightweight stats ONCE (shared across all passes — zero duplicate probe!)
+    # Precompute effective DPI map & lightweight stats ONCE
     shared_eff_dpi_map = {}
     shared_img_cache = {}
     img_count_fast = 0
@@ -653,9 +651,7 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
     _log("=================== SMART PDF COMPRESSION PIPELINE ===================")
     _log(f"Input Document Size      : {orig_size_kb:.2f} KB ({len(input_bytes):,} bytes) | {page_count_fast} page(s), {img_count_fast} unique image(s)")
 
-    # ------------------------------------------------------------------
     # MODE A: Manual Optimization (Group 1)
-    # ------------------------------------------------------------------
     if not is_group2:
         c_mode = (color_mode or 'color').lower()
         if c_mode not in ('color', 'grayscale', 'monochrome'):
@@ -695,9 +691,7 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
         _log(f"Final Manual Result      : {orig_size_kb:.2f} KB -> {new_size_kb:.2f} KB ({-reduction:+.1f}%) in {_time.monotonic()-start_ts:.1f}s")
         return compressed_data, orig_size_kb, new_size_kb, reduction, True
 
-    # ------------------------------------------------------------------
     # MODE B: Group 2 — Target Maximum File Size Limit / Extreme Mode
-    # ------------------------------------------------------------------
     _log(f"Active Mode              : GROUP 2 ({'Target Limit: ' + str(round(target_limit/1024.0, 1)) + ' KB' if has_target else 'Extreme Auto-Optimization'}) | Group 1 overrides IGNORED")
 
     if is_extreme and not has_target:
@@ -758,7 +752,7 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
             return True, cand
         return False, cand
 
-    # Stage 1: Fast Lossless pass (font subsetting + object streams + metadata scrub, NO clean_pages!)
+    # Stage 1: Fast Lossless pass
     ll_len = len(input_bytes)
     try:
         d_ll = pymupdf.open(stream=input_bytes, filetype="pdf")
@@ -782,7 +776,7 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
     except Exception as e_ll:
         log_diagnostic_exception("Stage 1 lossless optimization", "compress_pdf_bytes", e_ll, log_fn=_log)
 
-    # Smart Ratio-Guided Tier Selection (jumps straight to the realistic tier instead of wasting 12 passes!)
+    # Smart Ratio-Guided Tier Selection
     if best_under_target is None and img_count_fast > 0:
         needed_ratio = target_limit / float(max(1, ll_len))
         all_tiers = [
@@ -796,7 +790,7 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
             ("Extreme Gray 60DPI",  10,  60, 'grayscale',  0.42, True),
             ("Extreme B&W 72DPI",   10,  72, 'monochrome', 0.48, True),
         ]
-        # Start near the estimated tier so we converge in 2-3 passes instead of 8-12!
+        # Start near the estimated tier so we converge in 2-3 passes instead
         if needed_ratio >= 0.78:
             start_idx = 0
         elif needed_ratio >= 0.55:
@@ -816,7 +810,7 @@ def compress_pdf_bytes(input_bytes, quality_level=25, sharpen_factor=0.0, bg_fac
             label, q, dpi, cm, sc, fl_a = all_tiers[idx_t]
             hit, _ = _try_candidate(label, q, dpi, cm, sc, flatten_alpha=fl_a, scrub=True)
             if hit:
-                # If we jumped directly onto a passing tier and still have time, try 1 higher-quality refinement!
+                # If we jumped directly onto a passing tier and still have time, try
                 if prev_fail_tier is None and idx_t > 0 and (_time.monotonic() - start_ts) < (max_search_seconds * 0.6):
                     hi = all_tiers[idx_t - 1]
                     _try_candidate(hi[0] + " (Boost)", hi[1], hi[2], hi[3], hi[4], flatten_alpha=hi[5], scrub=True)

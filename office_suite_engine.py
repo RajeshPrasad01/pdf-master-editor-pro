@@ -12,7 +12,7 @@ import csv
 import html
 import io
 import json
-import math
+import logging
 import os
 import re
 import shutil
@@ -24,6 +24,43 @@ from pathlib import Path
 
 import pymupdf as fitz
 from PIL import Image, ImageOps
+
+LOGGER = logging.getLogger('office_suite_engine')
+
+
+def _safe_find_tables(page, **kwargs):
+    """Run page.find_tables() via shared layout helper."""
+    import layout_container_engine as _lce_t
+    return _lce_t.safe_find_tables(page, **kwargs)
+
+
+def _sanitize_office_log(val, max_len: int = 240) -> str:
+    raw = str(val or '').replace('\r', ' ').replace('\n', ' ')
+    return re.sub(r'[\x00-\x1f\x7f]+', ' ', ' '.join(raw.split()))[:max_len]
+
+
+def _record_office_failure(handler, audit_fn, clean_path: str, err_msg: str, code: str = 'OFFICE_API_ERR'):
+    """Log office/export failures to server logs and audit ledger."""
+    safe_code = re.sub(r'[^A-Z0-9_]', '_', str(code or 'OFFICE_API_ERR').upper())[:48] or 'OFFICE_API_ERR'
+    safe_path = _sanitize_office_log(clean_path, 120) or '/api/office'
+    clean_err = _sanitize_office_log(err_msg, 240) or 'Unknown error'
+    detail = f"{safe_path} failed: {clean_err}".replace('\r', ' ').replace('\n', ' ')
+    LOGGER.error("[%s] %s", safe_code, detail)
+    try:
+        if hasattr(handler, 'log_event'):
+            handler.log_event('ERROR', safe_code, detail)
+    except Exception as log_exc:
+        LOGGER.debug("office log_event skipped: %s", str(log_exc).replace('\r', ' ').replace('\n', ' ')[:160])
+    action_map = {
+        '/api/export-pptx': 'EXPORT_PPTX_FAILED',
+        '/api/convert/pdfa': 'CONVERT_PDFA2B_FAILED',
+        '/api/convert/to-pdf': 'CONVERT_OFFICE_TO_PDF_FAILED',
+        '/api/convert/preview': 'CONVERT_PREVIEW_FAILED',
+    }
+    try:
+        audit_fn(action_map.get(safe_path, 'OFFICE_SUITE_FAILED'), detail)
+    except Exception as aud_exc:
+        LOGGER.debug("office audit skipped: %s", str(aud_exc).replace('\r', ' ').replace('\n', ' ')[:160])
 
 try:
     import numpy as np
@@ -67,9 +104,7 @@ except Exception:
     cf = None
 
 
-# ---------------------------------------------------------------------------
 # Shared Helpers
-# ---------------------------------------------------------------------------
 
 def _open_pdf(pdf_bytes: bytes, password=None) -> fitz.Document:
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
@@ -152,9 +187,7 @@ def _decode_b64_payload(val: str) -> bytes:
     return base64.b64decode(s)
 
 
-# ---------------------------------------------------------------------------
 # Runtime Binary & Capability Discovery (100% Local Offline)
-# ---------------------------------------------------------------------------
 
 _LIBREOFFICE_CACHE = None
 
@@ -265,9 +298,7 @@ def get_office_suite_capabilities() -> dict:
     }
 
 
-# ---------------------------------------------------------------------------
-# SPRINT 1: Split by Bookmarks, Split by Max Size, Bates Numbering, Blank Pages
-# ---------------------------------------------------------------------------
+# Split by Bookmarks, Split by Max Size, Bates Numbering, Blank Pages
 
 def split_pdf_by_bookmarks(pdf_bytes: bytes, max_level: int = 1, password=None) -> dict:
     doc = _open_pdf(pdf_bytes, password)
@@ -360,7 +391,7 @@ def split_pdf_by_max_size(pdf_bytes: bytes, max_mb: float = 5.0, password=None) 
                     chosen_bytes = rem_bytes
                     oversized = False
                 else:
-                    # Binary search largest end_i in [cursor .. total-1] fitting within limit_bytes
+                    # Binary search largest end_i in [cursor .
                     lo, hi = cursor, total - 1
                     best_end = cursor
                     best_bytes = None
@@ -457,7 +488,7 @@ def apply_bates_numbering(
         end_label = None
         for p_idx in indices:
             page = doc[p_idx]
-            # Overwrite any prior Bates stamp at this corner cleanly (Issue 23)
+            # Overwrite any prior Bates stamp at this corner cleanly
             _strip_bates_marker_from_page(doc, page, pos_tag)
             label = f"{pfx}{cur_num:0{pad}d}{sfx}"
             if start_label is None:
@@ -524,7 +555,7 @@ def detect_blank_pages(pdf_bytes: bytes, sensitivity: float = 0.0025, password=N
             is_blank = False
             ink_ratio = 1.0
 
-            # Path A: Classic pure-white blank page (<= 2 chars total and near-zero dark pixels)
+            # Path A: Classic pure-white blank page
             if len(txt) <= 2:
                 if np is not None:
                     arr = np.frombuffer(pix.samples, dtype=np.uint8)
@@ -535,7 +566,7 @@ def detect_blank_pages(pdf_bytes: bytes, sensitivity: float = 0.0025, password=N
                 if ink_ratio <= thresh:
                     is_blank = True
 
-            # Path B: Styled blank page (uniform colored paper and/or running header/footer only, 0 body text & 0 body images)
+            # Path B: Styled blank page
             if not is_blank and pr.height > 40 and pr.width > 40:
                 body_rect = fitz.Rect(
                     pr.x0 + pr.width * 0.04,
@@ -620,9 +651,7 @@ def remove_pages_by_indices(pdf_bytes: bytes, page_indices: list, password=None)
         doc.close()
 
 
-# ---------------------------------------------------------------------------
-# SPRINT 2: Export PDF -> PowerPoint (.pptx), Compression Breakdown, PDF/A-2b
-# ---------------------------------------------------------------------------
+# Export PDF -> PowerPoint (.pptx), Compression Breakdown, PDF/A-2b
 
 def _int_color_to_rgb_tuple(c_int) -> tuple:
     if isinstance(c_int, (tuple, list)) and len(c_int) >= 3:
@@ -650,6 +679,146 @@ def _sample_page_bg_rgb(page: fitz.Page) -> tuple:
         return (rs[1], gs[1], bs[1])
     except Exception:
         return (255, 255, 255)
+
+
+def _pptx_is_span_occluded(span_rect: fitz.Rect, text_seq: int, bbox_log: list) -> bool:
+    """ISS-094: Detects text covered by a later opaque fill-path patch (e.g. Edit Text whiteout)."""
+    if not bbox_log or text_seq < 0:
+        return False
+    area = max(1.0, span_rect.get_area())
+    for idx in range(text_seq + 1, len(bbox_log)):
+        op, rect = bbox_log[idx]
+        if op == "fill-path" and span_rect.intersects(rect):
+            if (span_rect & rect).get_area() >= 0.62 * area:
+                return True
+    return False
+
+
+def _pptx_read_bbox_log(page: fitz.Page) -> list:
+    bbox_log = []
+    try:
+        for op, raw_r in (page.get_bboxlog() or []):
+            if op in ("fill-path", "fill-text"):
+                bbox_log.append((op, fitz.Rect(raw_r)))
+    except Exception:
+        return []
+    return bbox_log
+
+
+def _pptx_match_text_log_idx(lr: fitz.Rect, bbox_log: list, used_log_bands: set) -> int:
+    band_key_base = (round(0.5 * (lr.y0 + lr.y1) / 4.0), round(lr.x0 / 24.0))
+    area = max(1.0, lr.get_area())
+    for li_b, (op, r_b) in enumerate(bbox_log):
+        if op != "fill-text" or (li_b, band_key_base) in used_log_bands:
+            continue
+        if lr.intersects(r_b) and (lr & r_b).get_area() >= 0.55 * area:
+            used_log_bands.add((li_b, band_key_base))
+            return li_b
+    return -1
+
+
+def _pptx_line_entry_if_visible(ln: dict, table_rects: list, bbox_log: list, used_log_bands: set, seq: int):
+    spans = [sp for sp in (ln.get("spans") or []) if str(sp.get("text") or "").strip()]
+    lb = ln.get("bbox")
+    if not spans or not lb or len(lb) < 4:
+        return None
+    lr = fitz.Rect(lb)
+    if lr.width < 3.0 or lr.height < 3.0:
+        return None
+    if any((lr & tr).get_area() >= 0.45 * max(1.0, lr.get_area()) for tr in table_rects):
+        return None
+    matched_idx = _pptx_match_text_log_idx(lr, bbox_log, used_log_bands)
+    if matched_idx >= 0 and _pptx_is_span_occluded(lr, matched_idx, bbox_log):
+        return None
+    return {"rect": lr, "spans": spans, "seq": seq}
+
+
+def _pptx_extract_visible_lines(page: fitz.Page, table_rects: list, bbox_log: list) -> list:
+    pdict = page.get_text("dict") or {}
+    raw_lines = []
+    used_log_bands = set()
+    for blk in pdict.get("blocks") or []:
+        if blk.get("type") != 0:
+            continue
+        for ln in blk.get("lines") or []:
+            entry = _pptx_line_entry_if_visible(ln, table_rects, bbox_log, used_log_bands, len(raw_lines))
+            if entry is not None:
+                raw_lines.append(entry)
+    return raw_lines
+
+
+def _pptx_is_line_shadowed(r1: fitz.Rect, kept: list) -> bool:
+    for top in kept:
+        r2 = top["rect"]
+        if not r1.intersects(r2):
+            continue
+        inter = r1 & r2
+        if inter.height >= 0.55 * max(1.0, min(r1.height, r2.height)) and inter.width >= 0.35 * max(1.0, min(r1.width, r2.width)):
+            return True
+    return False
+
+
+def _pptx_dedup_shadow_lines(raw_lines: list) -> list:
+    kept = []
+    for item in reversed(raw_lines):
+        if not _pptx_is_line_shadowed(item["rect"], kept):
+            kept.append(item)
+    kept.reverse()
+    return kept
+
+
+def _pptx_merge_baseline_lines(kept: list) -> list:
+    ordered = sorted(kept, key=lambda it: (round(0.5 * (it["rect"].y0 + it["rect"].y1) / 3.0), it["rect"].x0))
+    merged = []
+    for item in ordered:
+        if not merged:
+            merged.append({"rect": fitz.Rect(item["rect"]), "spans": list(item["spans"])})
+            continue
+        prev = merged[-1]
+        pr, cr = prev["rect"], item["rect"]
+        min_h = max(1.0, min(pr.height, cr.height))
+        same_base = abs(0.5 * (pr.y0 + pr.y1) - 0.5 * (cr.y0 + cr.y1)) <= 0.42 * min_h
+        gap_x = cr.x0 - pr.x1
+        if same_base and -2.0 <= gap_x <= max(18.0, min_h * 1.4):
+            prev["rect"] |= cr
+            if gap_x > 1.5 and prev["spans"] and not str(prev["spans"][-1].get("text", "")).endswith(" "):
+                sp_copy = dict(item["spans"][0])
+                sp_copy["text"] = " " + str(sp_copy.get("text") or "")
+                prev["spans"].extend([sp_copy] + list(item["spans"][1:]))
+            else:
+                prev["spans"].extend(item["spans"])
+        else:
+            merged.append({"rect": fitz.Rect(cr), "spans": list(item["spans"])})
+    return merged
+
+
+def _pptx_group_paragraph_lines(merged_lines: list) -> list:
+    groups = []
+    for ln in merged_lines:
+        lr = ln["rect"]
+        placed = False
+        for grp in reversed(groups[-4:]):
+            last_r = grp["lines"][-1]["rect"]
+            v_gap = lr.y0 - last_r.y1
+            line_h = max(6.0, min(lr.height, last_r.height))
+            h_aligned = abs(lr.x0 - grp["rect"].x0) <= 28.0 or (lr.x0 >= grp["rect"].x0 - 12.0 and lr.x1 <= grp["rect"].x1 + 36.0)
+            if -2.0 <= v_gap <= line_h * 0.95 and h_aligned:
+                grp["lines"].append(ln)
+                grp["rect"] |= lr
+                placed = True
+                break
+        if not placed:
+            groups.append({"rect": fitz.Rect(lr), "lines": [ln]})
+    return groups
+
+
+def _pptx_collect_clean_text_groups(page: fitz.Page, table_rects: list) -> list:
+    """Extract visible non-occluded text lines grouped into PowerPoint text boxes."""
+    bbox_log = _pptx_read_bbox_log(page)
+    raw_lines = _pptx_extract_visible_lines(page, table_rects, bbox_log)
+    kept = _pptx_dedup_shadow_lines(raw_lines)
+    merged_lines = _pptx_merge_baseline_lines(kept)
+    return _pptx_group_paragraph_lines(merged_lines)
 
 
 def export_pdf_to_pptx(
@@ -703,7 +872,6 @@ def export_pdf_to_pptx(
                 continue
 
             # Editable Slides Mode
-            # 1. Native Slide Background Fill
             bg_r, bg_g, bg_b = _sample_page_bg_rgb(page)
             try:
                 fill = slide.background.fill
@@ -712,7 +880,7 @@ def export_pdf_to_pptx(
             except Exception:
                 pass
 
-            # 2. Extract Genuine Tables (reusing Stage 1.5 zebra/ruled table extractor)
+            # 2. Extract Genuine Tables
             table_rects = []
             detected_tables = []
             try:
@@ -723,7 +891,7 @@ def export_pdf_to_pptx(
 
             if not detected_tables:
                 try:
-                    tf = page.find_tables()
+                    tf = _safe_find_tables(page)
                     for t in (tf.tables if tf else []):
                         rows_data = t.extract() or []
                         if len(rows_data) >= 2 and any(len(r) >= 2 for r in rows_data):
@@ -814,7 +982,7 @@ def export_pdf_to_pptx(
                     w_in = max(0.2, min(slide_w_in - left_in, ir.width * sx))
                     h_in = max(0.2, min(slide_h_in - top_in, ir.height * sy))
                     try:
-                        # Normalize via Pillow to PNG/JPEG so CMYK/JBIG2 streams work cleanly in PowerPoint
+                        # Normalize via Pillow to PNG/JPEG so CMYK/JBIG2 streams work cleanly
                         im = Image.open(io.BytesIO(ext["image"]))
                         out_ib = io.BytesIO()
                         if im.mode in ("RGBA", "LA", "PA"):
@@ -829,50 +997,31 @@ def export_pdf_to_pptx(
             except Exception:
                 pass
 
-            # 4. Positioned Editable Text Boxes (excluding text already inside native tables)
-            pdict = page.get_text("dict") or {}
-            for blk in pdict.get("blocks", []):
-                if blk.get("type") != 0:
-                    continue
-                bb = blk.get("bbox")
-                if not bb or len(bb) < 4:
-                    continue
-                br = fitz.Rect(bb)
-                if br.width < 4 or br.height < 4:
-                    continue
-                # Skip if mostly inside an already-added native table
-                if any((br & tr).get_area() >= 0.45 * max(1.0, br.get_area()) for tr in table_rects):
-                    continue
-                lines = blk.get("lines") or []
-                if not lines:
-                    continue
-                # Filter out empty blocks
-                non_empty_lines = []
-                for ln in lines:
-                    spans = [sp for sp in (ln.get("spans") or []) if str(sp.get("text") or "").strip()]
-                    if spans:
-                        non_empty_lines.append((ln, spans))
-                if not non_empty_lines:
+            # 4. Positioned Editable Text Boxes
+            text_groups = _pptx_collect_clean_text_groups(page, table_rects)
+            for grp in text_groups:
+                br = grp["rect"]
+                grp_lines = grp["lines"]
+                if not grp_lines or br.width < 4 or br.height < 4:
                     continue
 
                 left_in = max(0.05, br.x0 * sx)
                 top_in = max(0.05, br.y0 * sy)
-                w_in = max(0.4, min(slide_w_in - left_in, (br.width + 14.0) * sx))
-                h_in = max(0.22, min(slide_h_in - top_in, (br.height + 8.0) * sy))
+                w_in = max(0.4, min(slide_w_in - left_in, (br.width + 16.0) * sx))
+                h_in = max(0.22, min(slide_h_in - top_in, (br.height + 10.0) * sy))
 
                 tb = slide.shapes.add_textbox(Inches(left_in), Inches(top_in), Inches(w_in), Inches(h_in))
                 tf = tb.text_frame
                 tf.word_wrap = True
                 tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = Pt(1)
 
-                for li, (ln, spans) in enumerate(non_empty_lines):
+                for li, ln_item in enumerate(grp_lines):
                     p = tf.paragraphs[0] if li == 0 else tf.add_paragraph()
-                    # Detect centered text lines on page
-                    lb = ln.get("bbox") or bb
-                    line_mid = (lb[0] + lb[2]) / 2.0
-                    if abs(line_mid - (pw / 2.0)) <= pw * 0.04 and (lb[2] - lb[0]) < pw * 0.78:
+                    lr = ln_item["rect"]
+                    line_mid = 0.5 * (lr.x0 + lr.x1)
+                    if abs(line_mid - (pw / 2.0)) <= pw * 0.04 and lr.width < pw * 0.78:
                         p.alignment = PP_ALIGN.CENTER
-                    for sp in spans:
+                    for sp in ln_item["spans"]:
                         run = p.add_run()
                         run.text = str(sp.get("text") or "")
                         sp_size = float(sp.get("size") or 11.0)
@@ -882,7 +1031,6 @@ def export_pdf_to_pptx(
                         run.font.bold = bool((flags & 16) or ("bold" in fname.lower()))
                         run.font.italic = bool((flags & 2) or ("italic" in fname.lower()) or ("oblique" in fname.lower()))
                         cr, cg, cb = _int_color_to_rgb_tuple(sp.get("color", 0))
-                        # Ensure legibility if text color accidentally equals background
                         if abs(cr - bg_r) + abs(cg - bg_g) + abs(cb - bg_b) < 24:
                             bg_luma = 0.299 * bg_r + 0.587 * bg_g + 0.114 * bg_b
                             cr, cg, cb = (248, 250, 252) if bg_luma < 120 else (15, 23, 42)
@@ -982,7 +1130,7 @@ def analyze_pdf_size_breakdown(pdf_bytes: bytes, password=None) -> dict:
 
 
 def convert_to_pdfa2b(pdf_bytes: bytes, password=None) -> dict:
-    # Step 1: Strip any active scripts/actions prohibited by ISO 19005-2 (PDF/A-2b)
+    # Strip any active scripts/actions prohibited by ISO 19005-2 (PDF/A-2b)
     stripped_actions = 0
     work_bytes = pdf_bytes
     if pdf_sanitizer is not None and hasattr(pdf_sanitizer, "sanitize_pdf_bytes"):
@@ -1063,9 +1211,7 @@ def convert_to_pdfa2b(pdf_bytes: bytes, password=None) -> dict:
         doc.close()
 
 
-# ---------------------------------------------------------------------------
-# SPRINT 3: Multi-Format Creation (DOCX / XLSX / CSV / PPTX / HTML / MD / TXT / Images -> PDF)
-# ---------------------------------------------------------------------------
+# Multi-Format Creation
 
 _STORY_BASE_CSS = """
 body { font-family: Helvetica, Arial, sans-serif; font-size: 10.5pt; line-height: 1.5; color: #0f172a; }
@@ -1085,13 +1231,79 @@ th { background: #1e293b; color: #ffffff; font-weight: bold; }
 """
 
 
+from html.parser import HTMLParser as _StdHTMLParser
+
+_BLOCKED_CONTAINER_TAGS = frozenset({"script", "iframe", "object", "applet", "form"})
+_BLOCKED_VOID_TAGS = frozenset({"script", "iframe", "object", "embed", "link"})
+
+
+class _StoryHTMLSanitizer(_StdHTMLParser):
+    """Linear O(n) HTML sanitizer stripping active tags, event handlers, and remote URLs."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=False)
+        self._out = []
+        self._skip_depth = 0
+
+    def _clean_attrs(self, attrs):
+        parts = []
+        for name, val in attrs:
+            low = (name or "").lower()
+            if not low or low.startswith("on"):
+                continue
+            v = "" if val is None else str(val)
+            if low in ("src", "href") and v.lstrip().lower().startswith(("http://", "https://", "javascript:", "vbscript:")):
+                v = ""
+            esc = v.replace("&", "&amp;").replace('"', "&quot;")
+            parts.append(f' {name}="{esc}"')
+        return "".join(parts)
+
+    def handle_starttag(self, tag, attrs):
+        low = tag.lower()
+        if low in _BLOCKED_CONTAINER_TAGS:
+            self._skip_depth += 1
+            return
+        if self._skip_depth or low in _BLOCKED_VOID_TAGS:
+            return
+        self._out.append(f"<{tag}{self._clean_attrs(attrs)}>")
+
+    def handle_startendtag(self, tag, attrs):
+        low = tag.lower()
+        if self._skip_depth or low in _BLOCKED_CONTAINER_TAGS or low in _BLOCKED_VOID_TAGS:
+            return
+        self._out.append(f"<{tag}{self._clean_attrs(attrs)}/>")
+
+    def handle_endtag(self, tag):
+        low = tag.lower()
+        if low in _BLOCKED_CONTAINER_TAGS:
+            if self._skip_depth > 0:
+                self._skip_depth -= 1
+            return
+        if self._skip_depth or low in _BLOCKED_VOID_TAGS:
+            return
+        self._out.append(f"</{tag}>")
+
+    def handle_data(self, data):
+        if not self._skip_depth:
+            self._out.append(data)
+
+    def handle_entityref(self, name):
+        if not self._skip_depth:
+            self._out.append(f"&{name};")
+
+    def handle_charref(self, name):
+        if not self._skip_depth:
+            self._out.append(f"&#{name};")
+
+    def get_html(self) -> str:
+        return "".join(self._out)
+
+
 def _sanitize_html_for_story(raw_html: str) -> str:
-    # Strip executable scripts, iframes, objects, external remote resource URLs (SSRF-safe!)
-    s = re.sub(r"<(script|iframe|object|embed|applet|form)[^>]*>.*?</\1>", "", raw_html, flags=re.I | re.S)
-    s = re.sub(r"<(script|iframe|object|embed|link)[^>]*/?>", "", s, flags=re.I)
-    s = re.sub(r'\son[a-z]+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)', "", s, flags=re.I)
-    s = re.sub(r'(src|href)\s*=\s*["\']https?://[^"\']*["\']', r'\1=""', s, flags=re.I)
-    return s
+    parser = _StoryHTMLSanitizer()
+    parser.feed(str(raw_html or ""))
+    parser.close()
+    return parser.get_html()
 
 
 def _render_html_to_pdf_bytes(html_body: str, page_size: str = "A4", landscape: bool = False, extra_css: str = "", archive_dir: str = None) -> bytes:
@@ -1661,76 +1873,80 @@ def convert_files_to_pdf(
         merged.close()
 
 
+def _preview_image_file(clean_name: str, ext: str, raw: bytes) -> dict:
+    im = ImageOps.exif_transpose(Image.open(io.BytesIO(raw)))
+    if im.mode not in ("RGB", "RGBA"):
+        im = im.convert("RGB")
+    im.thumbnail((520, 340))
+    buf = io.BytesIO()
+    im.save(buf, format="PNG")
+    return {
+        "success": True,
+        "name": clean_name,
+        "ext": ext.lstrip(".") or "img",
+        "pageCount": 1,
+        "previewImageDataUrl": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii"),
+        "textExcerpt": "",
+    }
+
+
+def _preview_converted_pdf(clean_name: str, ext: str, pdf_b64: str) -> dict:
+    pdoc = fitz.open(stream=base64.b64decode(pdf_b64), filetype="pdf")
+    try:
+        total_pg = len(pdoc)
+        if total_pg == 0:
+            return {"success": False, "error": "Document contains no pages."}
+        pg0 = pdoc[0]
+        pr = pg0.rect
+        clip_h = min(float(pr.height), max(260.0, float(pr.width) * 0.62))
+        pix = pg0.get_pixmap(clip=fitz.Rect(pr.x0, pr.y0, pr.x1, pr.y0 + clip_h), dpi=96, alpha=False)
+        return {
+            "success": True,
+            "name": clean_name,
+            "ext": ext.lstrip(".") or "doc",
+            "pageCount": total_pg,
+            "previewImageDataUrl": "data:image/png;base64," + base64.b64encode(pix.tobytes("png")).decode("ascii"),
+            "textExcerpt": (pg0.get_text("text") or "").strip()[:320],
+        }
+    finally:
+        pdoc.close()
+
+
 def preview_office_file(name: str, b64_data: str, page_size: str = "A4", orientation: str = "auto") -> dict:
-    """
-    ISS-038: Generates a fast visual first-page snapshot (PNG data URL) + top text excerpt
-    for a dropped/selected Office, HTML, Markdown, TXT, CSV, Image, or PDF document.
-    """
+    """Generate a first-page PNG snapshot and text excerpt for an uploaded file."""
     clean_name = str(name or "document").strip()
     ext = os.path.splitext(clean_name)[1].lower()
     raw = _decode_b64_payload(b64_data or "")
     if not raw:
         return {"success": False, "error": "Empty file."}
-
     try:
-        # Direct image preview without PDF round-trip
         if ext in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"):
-            im = Image.open(io.BytesIO(raw))
-            im = ImageOps.exif_transpose(im)
-            if im.mode not in ("RGB", "RGBA"):
-                im = im.convert("RGB")
-            im.thumbnail((520, 340))
-            buf = io.BytesIO()
-            im.save(buf, format="PNG")
-            return {
-                "success": True,
-                "name": clean_name,
-                "ext": ext.lstrip(".") or "img",
-                "pageCount": 1,
-                "previewImageDataUrl": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii"),
-                "textExcerpt": "",
-            }
-
-        # Convert single file cleanly to PDF and snapshot top of Page 1
+            return _preview_image_file(clean_name, ext, raw)
+        needs_lo = ext in (".xls", ".doc", ".ppt", ".odt", ".ods", ".odp", ".rtf")
         conv = convert_files_to_pdf(
             files_list=[{"name": clean_name, "base64": b64_data}],
-            prefer_libreoffice=False,
+            prefer_libreoffice=needs_lo,
             page_size=page_size,
             orientation=orientation,
         )
         if not conv.get("success") or not conv.get("pdfBase64"):
-            return {"success": False, "error": conv.get("error") or "Preview unavailable for this file."}
-        pdf_bytes = base64.b64decode(conv["pdfBase64"])
-        pdoc = fitz.open(stream=pdf_bytes, filetype="pdf")
-        try:
-            total_pg = len(pdoc)
-            if total_pg == 0:
-                return {"success": False, "error": "Document contains no pages."}
-            pg0 = pdoc[0]
-            # Crop top portion of Page 1 if tall, so letters are crisp and legible in the preview box
-            pr = pg0.rect
-            clip_h = min(float(pr.height), max(260.0, float(pr.width) * 0.62))
-            clip_r = fitz.Rect(pr.x0, pr.y0, pr.x1, pr.y0 + clip_h)
-            pix = pg0.get_pixmap(clip=clip_r, dpi=96, alpha=False)
-            png_bytes = pix.tobytes("png")
-            excerpt = (pg0.get_text("text") or "").strip()[:320]
+            per_f = conv.get("perFile") or []
+            detail = (per_f[0].get("note") if per_f and isinstance(per_f[0], dict) else "") or conv.get("error") or "Preview unavailable"
             return {
                 "success": True,
+                "previewUnavailable": True,
                 "name": clean_name,
-                "ext": ext.lstrip(".") or "doc",
-                "pageCount": total_pg,
-                "previewImageDataUrl": "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii"),
-                "textExcerpt": excerpt,
+                "ext": ext.lstrip(".") or "file",
+                "pageCount": 0,
+                "previewImageDataUrl": "",
+                "textExcerpt": f"Preview unavailable for {clean_name}: {detail}",
             }
-        finally:
-            pdoc.close()
+        return _preview_converted_pdf(clean_name, ext, conv["pdfBase64"])
     except Exception as exc:
         return {"success": False, "error": f"Unable to generate preview: {exc}"}
 
 
-# ---------------------------------------------------------------------------
-# SPRINT 4A: In-Place Embedded Image Manipulation (Replace, Crop, Rotate, Flip, Resize)
-# ---------------------------------------------------------------------------
+# In-Place Embedded Image Manipulation
 
 def _find_best_image_xref(page: fitz.Page, target_rect: fitz.Rect):
     best_xref = 0
@@ -1809,7 +2025,7 @@ def replace_embedded_image(
         if xref and _xref_usage_count(doc, xref) == 1 and str(fit_mode or "fit").lower() == "stretch":
             page.replace_image(xref, stream=new_stream)
         else:
-            # Remove only the old image instance cleanly (preserving colored/dark page backgrounds!)
+            # Remove only the old image instance cleanly
             page.add_redact_annot(slot, fill=None)
             page.apply_redactions(
                 images=fitz.PDF_REDACT_IMAGE_REMOVE,
@@ -1848,7 +2064,7 @@ def transform_embedded_image(
         xref, img_rect, iou = _find_best_image_xref(page, t_rect)
         slot = img_rect if (img_rect is not None and iou >= 0.35) else t_rect
 
-        # Extract full-res original image (fallback to 300 DPI page clip if vector/inline)
+        # Extract full-res original image
         pil_im = None
         if xref:
             try:
@@ -1949,9 +2165,7 @@ def transform_embedded_image(
         doc.close()
 
 
-# ---------------------------------------------------------------------------
-# SPRINT 4B: Search & Redact All + 1-Click Local PII Auto-Redaction
-# ---------------------------------------------------------------------------
+# Search & Redact All + 1-Click Local PII Auto-Redaction
 
 def _luhn_valid(num_str: str) -> bool:
     digits = [int(c) for c in num_str if c.isdigit()]
@@ -1968,7 +2182,7 @@ def _luhn_valid(num_str: str) -> bool:
     return (checksum % 10) == 0
 
 
-# Standard Verhoeff tables for 12-digit Indian Aadhaar mathematical validation
+# Standard Verhoeff tables for 12-digit Indian Aadhaar mathematical
 _VERHOEFF_D = [
     [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
     [1, 2, 3, 4, 0, 6, 7, 8, 9, 5],
@@ -2205,12 +2419,10 @@ def apply_redact_matches(
         doc.close()
 
 
-# ---------------------------------------------------------------------------
-# SPRINT 4C: 1-Click Auto-Detect Form Fields ("Prepare Form")
-# ---------------------------------------------------------------------------
+# 1-Click Auto-Detect Form Fields ("Prepare Form")
 
 def _nearest_label_for_rect(rect: fitz.Rect, text_spans: list) -> str:
-    # Prefer text immediately to the left on same baseline, or immediately above
+    # Prefer text immediately to the left on same baseline, or
     best_score = 1e9
     best_txt = ""
     cy = (rect.y0 + rect.y1) / 2.0
@@ -2247,7 +2459,7 @@ def auto_detect_form_fields(pdf_bytes: bytes, page_range: str = "current", curre
         detected = []
         fid = 0
 
-        # Collect existing interactive AcroForm fields across the entire document & scanned pages (ISS-062)
+        # Collect existing interactive AcroForm fields across the entire
         existing_total = 0
         existing_in_scope = 0
         existing_pages = []
@@ -2449,9 +2661,7 @@ def commit_detected_form_fields(pdf_bytes: bytes, fields: list, password=None) -
         doc.close()
 
 
-# ---------------------------------------------------------------------------
 # Modular HTTP GET / POST Dispatcher (Plugs cleanly into server.py)
-# ---------------------------------------------------------------------------
 
 def _send_json(handler, status: int, obj: dict):
     body = json.dumps(obj).encode("utf-8")
@@ -2501,6 +2711,13 @@ def handle_post_route(handler, clean_path: str, content_length: int, verified_si
     if clean_path not in routes:
         return False
 
+    def _audit(action_code: str, detail: str, p_idx: int = 0):
+        if append_action_fn and verified_sid:
+            try:
+                append_action_fn(verified_sid, action_code, detail, p_idx)
+            except Exception:
+                pass
+
     try:
         data = _read_json_body(handler, content_length, pre_parsed_payload)
         pw = data.get("password") or None
@@ -2511,13 +2728,6 @@ def handle_post_route(handler, clean_path: str, content_length: int, verified_si
             if not raw:
                 raise ValueError("Missing PDF payload (pdf_base64).")
             return raw
-
-        def _audit(action_code: str, detail: str, p_idx: int = 0):
-            if append_action_fn and verified_sid:
-                try:
-                    append_action_fn(verified_sid, action_code, detail, p_idx)
-                except Exception:
-                    pass
 
         if clean_path == "/api/split-bookmarks":
             res = split_pdf_by_bookmarks(_pdf_bytes(), max_level=data.get("maxLevel", 1), password=pw)
@@ -2660,8 +2870,11 @@ def handle_post_route(handler, clean_path: str, content_length: int, verified_si
         else:
             return False
 
+        if not res.get("success"):
+            _record_office_failure(handler, _audit, clean_path, res.get("error") or "Operation failed", code="OFFICE_ACTION_FAILED")
         _send_json(handler, 200 if res.get("success") else 400, res)
         return True
     except Exception as exc:
+        _record_office_failure(handler, _audit, clean_path, str(exc), code="OFFICE_API_ERR")
         _send_json(handler, 500, {"success": False, "error": str(exc)})
         return True

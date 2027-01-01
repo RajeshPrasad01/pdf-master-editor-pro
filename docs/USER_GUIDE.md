@@ -46,15 +46,15 @@ Open the round **Account Initials** menu in the top-right corner and click **App
 1. Click **Insert -> Text** (or the top-bar **Insert Text** button).
 2. Click anywhere on the page, type your content, and style it live with font family, size, Bold (`B`), Italic (`I`), Underline (`U`), Strikethrough (`S`), color, and alignment.
 
-### Edit Existing PDF Text Directly (With Box Auto-Outgrow)
-1. Click **Edit Text** on the top toolbar and click any existing word, line, or multi-line paragraph.
-2. Edit inline — the inline action bar provides **Apply**, **Cancel**, **Push** (open space below), **Pull** (close gap), **Line** (delete line), **Backspace Shift** (pull content smoothly onto the previous line), and alignment arrows.
-3. **Box Auto-Outgrow:** When editing text inside a styled box or callout card, **Box Auto-Outgrow** automatically expands the surrounding card cleanly without white border seams or page-edge clipping.
+### Edit Existing PDF Text Directly (With Span Isolation &amp; Box Auto-Outgrow)
+1. Click **Edit Text** (highlights Dark Purple when active) on the top toolbar and click any word, line, or fenced paragraph.
+2. **Span-Level Formatting Isolation:** Select any newly typed or existing words and change color, font, size, Bold, Italic, Underline, or Strikethrough — surrounding text keeps its exact original styling both in the editor and in the saved PDF.
+3. **Container-Fenced Selection &amp; Box Auto-Outgrow:** Card boxes, table cells, headers, and footers are fenced so editing or `Ctrl+A` never bleeds across adjacent cards; **Box Auto-Outgrow** expands bordered cards cleanly without erasing borders or horizontal rules.
 4. **Automatic Font Matching:** Internal PDF font references (such as `F1`/`F2`) resolve to actual typeface names matched against embedded or local metric-compatible open-source fonts (`Carlito`, `Lato`, `Liberation`).
 
 ### Smart Select, Copy & Move
-1. Click **Select (Copy/Move)** and drag across text, an embedded graphic, or a styled card.
-2. Toggle **Text + Region**, **Box + Text**, or **Text Only** on the floating selection bar and drag to relocate or copy cleanly; `Ctrl+Z` restores exact pre-move coordinates at any zoom level.
+1. Click **Select (Copy/Move)** (highlights Dark Blue when active) and drag across text, an embedded graphic, or a styled card.
+2. Toggle **Text + Region**, **Box + Text**, or **Text Only** on the floating selection bar and drag to relocate or copy cleanly; overlapping moved text stays selectable on its own top layer instead of fusing into underlying text, and `Ctrl+Z` restores exact pre-move coordinates at any zoom level.
 3. **Smart Paragraph Merge:** Drop selected text onto the end of another paragraph to merge seamlessly with natural spacing and font matching. When overflow creates a continuation page, page headers and footers are automatically cloned with incremented page numbers.
 
 ---
@@ -74,7 +74,7 @@ The left-rail **Bookmarks / TOC** panel separates outline bookmarks from documen
 - **Interactive Tables:** Click **Insert -> Table** or edit existing tables inline with multi-page splitting and reflow.
 - **0.00pt Text Markups & Format Painter:** Apply **H (Highlight)** (rendered cleanly behind text so words stay selectable for editing/commenting), **Underline**, **Strikethrough**, **Area Highlight**, or copy font + Bold/Italic/Underline/Strikethrough/Color formatting via **Format Painter**.
 - **Threaded Right-Hand Comments Panel:** Browse comments organized by page with author, timestamp, wrapped text, nested multi-user reply chains (author edit-lock preserves earlier reviewers' comments while allowing replies), click-to-jump navigation, and **Export Comments Review Summary**.
-- **Page Tools (`Organize` & `Pages`):** Visual drag-and-drop **Page Arrangement Matrix**, **Detect & Delete Blank Pages** (including styled dark blank pages), **Page Background Color** (with curated swatches + custom picker working even on dark vector covers), **Crop Pages & Auto Trim**, **Embedded Image Crop & Replace**, and overwrite-safe **Headers, Footers & Bates Numbers** (with Document Colors + Custom Color).
+- **Page Tools (`Organize` & `Pages`):** Fast viewport-prioritized visual drag-and-drop **Page Arrangement Matrix** (renders large 200+ page merged documents smoothly without blank cards), **Detect & Delete Blank Pages** (including styled dark blank pages), **Page Background Color** (with curated swatches + custom picker working even on dark vector covers), **Crop Pages & Auto Trim**, **Embedded Image Crop & Replace**, and overwrite-safe **Headers, Footers & Bates Numbers** (with Document Colors + Custom Color).
 
 ---
 
@@ -99,12 +99,12 @@ The left-rail **Bookmarks / TOC** panel separates outline bookmarks from documen
 
 ## 8. Offline OCR, Conversions & Security (`Convert`, `Protect`, `Enhance Quality`)
 
-- **OCR — Make Searchable:** Run offline Tesseract OCR (with Auto-Deskew and Smart Multi-Column Reading Order) on `All`, current, or custom page ranges. Review extracted text, **Copy Text**, **Accept & Apply Changes** (immediately editable), **Reject & Retry**, or **Close**.
+- **OCR — Make Searchable &amp; Editable Word Export:** Run offline Tesseract OCR (with Auto-Deskew and Smart Multi-Column Reading Order) on `All`, current, or custom page ranges. Review extracted text, **Copy Text**, **Accept & Apply Changes** (immediately editable), **Reject & Retry**, or **Close**. Exporting an OCR-processed PDF to **Word (`.docx`)** reconstructs recognized pages and objects into editable tables, styled boxes, formatted paragraphs, and non-text graphic cutouts.
 - **Export Formats:**
   - **Export PDF (`.pdf`)**, **Export to Word (`.docx`)**, **Export to PowerPoint (`.pptx`)**, **Export Pages to PNG / JPG**, **Extract Text (`.txt`)** — all with All / Current / Custom page range selection.
   - **Export Tables to Excel (`.xlsx`):** Detects regular, borderless, and side-by-side tables and exports *only* detected tables with original header colors and typography plus a per-page export summary.
   - **Convert to PDF/A-2b (Archival):** Converts documents to archival ISO PDF/A-2b locally.
-- **Office / HTML / MD to PDF:** Drag and drop `.docx`, `.xlsx`, `.pptx`, `.html`, or `.md` files into the theme-aware dropzone for an instant first-page preview, then open standalone or insert at a chosen single page of your open PDF.
+- **Office / HTML / MD to PDF:** Drag and drop one or many `.docx`, `.xlsx`, `.pptx`, `.html`, `.md`, `.txt`, image, or `.pdf` files into the interactive multi-file preview grid. Click any file row to enlarge its snapshot (`← Grid` returns to the split grid), drag tiles or list rows with smooth edge auto-scrolling to set merge order, drag a tile outside the box to remove it, then download or insert at a chosen page of your open PDF.
 - **Permanent Redaction & Local PII Auto-Redaction (`Protect`):** Permanently strip underlying PDF text streams manually or run **Search & Auto-Redact (PII)** locally (detects emails, Luhn-verified cards, Verhoeff-verified national IDs, phones, and SSNs with selective preview before permanent purge).
 - **Compare Two PDFs (`Edit -> Compare Two PDFs`):** Reports text changes, formatting updates, paragraph merges, and object edits with a structured executive export report.
 - **Smart Compression & Enhance Quality:** Ratio-guided compression and 4-stage scan cleanup (deskew, contrast/denoise, binarization preview, apply).

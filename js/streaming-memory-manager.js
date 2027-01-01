@@ -28,7 +28,7 @@
     'isGroupedAnnotation', 'lockRotation', 'lockMovementX', 'lockMovementY',
     'lockScalingX', 'lockScalingY', 'hasControls', 'hasBorders',
     'selectable', 'evented', 'hoverCursor', 'borderColor', 'cornerColor',
-    'globalCompositeOperation'
+    'globalCompositeOperation', 'pathOffset', 'points', 'x1', 'y1', 'x2', 'y2'
   ];
 
   const DANGEROUS_EXTS = [
@@ -66,9 +66,7 @@
     return !o || o.isPdfImageSelection || o.isSelectionBox || o._isTemp || o.name === 'selectionOverlay';
   }
 
-  // ============================================================================
   // 1. NORMALIZED 72-DPI PDF-POINT OVERLAY STORE
-  // ============================================================================
   class OverlayStore {
     constructor() {
       this._store = new Map(); // pageKey -> { version: 1, objects: [...], updatedAt }
@@ -92,7 +90,7 @@
       const fc = pageModel.fabricCanvas;
       const objs = fc.getObjects().filter(o => !_isTransientFabricObj(o));
 
-      // Stamp deterministic UIDs and link IDs so linkedHighlight <-> linkedTarget survives eviction
+      // Stamp deterministic UIDs and link IDs so linkedHighlight <->
       objs.forEach(o => this.ensureObjUid(o));
       objs.forEach(o => {
         if (o.linkedTarget && objs.includes(o.linkedTarget)) {
@@ -312,9 +310,7 @@
     }
   }
 
-  // ============================================================================
   // 2. LRU CANVAS & FABRIC EVICTION MANAGER (8 Desktop / 4 Mobile)
-  // ============================================================================
   class CanvasLRUManager {
     constructor(overlayStore) {
       this.overlayStore = overlayStore;
@@ -359,7 +355,7 @@
         if (vp) {
           const vr = vp.getBoundingClientRect();
           const pr = pw.getBoundingClientRect();
-          // Keep 960px buffer pinned (> 850px IntersectionObserver rootMargin) to prevent evict/reload blink ping-pong!
+          // Keep 960px buffer pinned (> 850px IntersectionObserver rootMargin)
           const margin = 960;
           const overlap = Math.min(pr.bottom, vr.bottom + margin) - Math.max(pr.top, vr.top - margin);
           if (overlap > 0) return true;
@@ -409,7 +405,7 @@
         pageModel.fabricCanvas = null;
       }
 
-      // 2. Detach per-wrapper pointer listeners so scrolling never leaks handlers
+      // 2. Detach per-wrapper pointer listeners so scrolling never leaks
       if (pw) {
         if (global.StreamingMemoryManager && global.StreamingMemoryManager.tileRenderer) {
           global.StreamingMemoryManager.tileRenderer.clearPageTiles(pw);
@@ -423,7 +419,7 @@
           pw._smartMouseDownHandler = null;
         }
 
-        // 3. Release GPU backing store and remove off-screen canvas DOM nodes (keep wrapper dimensions intact!)
+        // 3. Release GPU backing store and remove off-screen canvas DOM nodes
         const pdfCanvas = pw.querySelector('.pdf-canvas-layer');
         if (pdfCanvas) {
           try { pdfCanvas.width = 0; pdfCanvas.height = 0; } catch (_) {}
@@ -491,9 +487,7 @@
     }
   }
 
-  // ============================================================================
   // 3. BOUNDED UNDO BINARY BUFFER BUDGET (~150 MB / 15 HEAVY SNAPSHOTS)
-  // ============================================================================
   const MAX_UNDO_RAM_BYTES = 150 * 1024 * 1024;
   const MAX_HEAVY_SNAPSHOTS = 15;
   const BINARY_SNAPSHOT_KEYS = ['prevPdfBytes', 'newPdfBytes', 'prePdfBytes', 'postPdfBytes'];
@@ -529,7 +523,7 @@
     };
 
     let { bytes, heavyCount } = calcTotal();
-    // Trim oldest binary snapshots from redoStack first, then oldest entries of undoStack
+    // Trim oldest binary snapshots from redoStack first, then oldest
     const trimFrom = (arr) => {
       if (!Array.isArray(arr)) return;
       for (let i = 0; i < arr.length && (bytes > MAX_UNDO_RAM_BYTES || heavyCount > MAX_HEAVY_SNAPSHOTS); i++) {
@@ -551,9 +545,7 @@
     return bytes;
   }
 
-  // ============================================================================
   // 4. PRE-FLIGHT FILE & APPEND MEMORY GUARD
-  // ============================================================================
   function preflightFileCheck(fileOrSize, filename, opts = {}) {
     const sizeBytes = (typeof fileOrSize === 'number')
       ? fileOrSize
@@ -617,9 +609,7 @@
     return { ok: true, level: 'ok', sizeBytes };
   }
 
-  // ============================================================================
-  // 4B. PHASE 4 — HIGH-ZOOM 512x512 VIEWPORT TILE RENDERER (>= 250% ZOOM / CAD)
-  // ============================================================================
+  // 4B. PHASE 4 — HIGH-ZOOM 512x512 VIEWPORT TILE RENDERER
   class HighZoomTileRenderer {
     constructor() {
       this.tileSize = 512;
@@ -689,7 +679,7 @@
       const vr = vp ? vp.getBoundingClientRect() : { left: 0, top: 0, right: global.innerWidth, bottom: global.innerHeight };
       const pr = pw.getBoundingClientRect();
 
-      // Skip if this page is completely outside viewport + compact prefetch margin
+      // Skip if this page is completely outside viewport + compact prefetch
       const margin = 128;
       if (pr.bottom < vr.top - margin || pr.top > vr.bottom + margin || pr.right < vr.left - margin || pr.left > vr.right + margin) {
         this.clearPageTiles(pw);
@@ -753,7 +743,7 @@
         }
       });
 
-      // At >= 250% zoom, 1.25x-1.5x tile DPR already yields 225-378 DPI crisp vectors while keeping total tile RAM < 28 MB!
+      // At >= 250% zoom, 1.25x-1.5x tile DPR already yields 225-378 DPI
       const effDpr = Math.min(1.35, Math.max(1.0, Number(pixelRatio || 1.25)));
       const fullViewport = pdfjsPage.getViewport({ scale: zoom * effDpr, rotation: pageModel.rotation || 0 });
       const seq = ++this._renderSeq;
@@ -838,9 +828,7 @@
     }
   }
 
-  // ============================================================================
   // 5. PHASE 2+3+4 STREAMING DOC CLIENT (CHUNKED UPLOAD, RANGE STREAM, SAVE)
-  // ============================================================================
   class StreamingMemoryManager {
     constructor() {
       this.overlayStore = new OverlayStore();
@@ -849,7 +837,7 @@
       this.config = {
         streamingMode: true,
         chunkSizeBytes: 5 * 1024 * 1024,
-        maxDocBytes: 2 * 1024 * 1024 * 1024,
+        maxDocBytes: 1024 * 1024 * 1024,
         qpdfAvailable: false,
         rangeStreamThresholdBytes: 1 * 1024 * 1024,
         autoSanitizeEnabled: true,
@@ -863,6 +851,8 @@
       this.lastSecurityReport = null;
       this.canServerUndo = false;
       this.canServerRedo = false;
+      this.clientDesynced = false;
+      this._pendingSyncs = new Set();
       this.lastUndoRamBytes = 0;
       this._initPromise = null;
     }
@@ -925,6 +915,8 @@
       this.lastSecurityReport = null;
       this.canServerUndo = false;
       this.canServerRedo = false;
+      this.clientDesynced = false;
+      this._pendingSyncs.clear();
       const oldBanner = document.getElementById('streaming-security-sanitize-banner');
       if (oldBanner) oldBanner.remove();
     }
@@ -979,6 +971,68 @@
       return out;
     }
 
+    markClientDesynced(reason = '') {
+      this.clientDesynced = true;
+      if (reason) console.info('[Streaming] Marked client PDF state ahead of server:', reason);
+    }
+
+    async waitForPendingSyncs() {
+      if (!this._pendingSyncs || this._pendingSyncs.size === 0) return;
+      await Promise.allSettled(Array.from(this._pendingSyncs));
+    }
+
+    _arrayBufferToBase64(buf) {
+      const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+      let bin = '';
+      for (let i = 0; i < u8.byteLength; i += 8192) {
+        bin += String.fromCharCode.apply(null, u8.subarray(i, Math.min(i + 8192, u8.byteLength)));
+      }
+      return btoa(bin);
+    }
+
+    /**
+     * ISS-110: Syncs a client-mutated single-page PDF slice (e.g. deletePdfImage, table insert, local page edit)
+     * directly to the server streaming store so /api/docs/save NEVER writes stale pre-edit pages!
+     */
+    syncPageOverride(pageUid, pdfArrayBuffer, opts = {}) {
+      const docId = this.activeServerDocId;
+      if (!docId || !pageUid || !pdfArrayBuffer || !this.isStreamingEnabled()) {
+        return Promise.resolve(null);
+      }
+      const p = (async () => {
+        try {
+          const resp = await fetch(_api('/api/docs/page-override'), {
+            method: 'POST',
+            headers: _authHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({
+              docId,
+              pageUid,
+              pdfBase64: this._arrayBufferToBase64(pdfArrayBuffer),
+              sourcePageIndex: typeof opts.sourcePageIndex === 'number' ? opts.sourcePageIndex : 0,
+              markRedacted: Boolean(opts.markRedacted),
+              action: opts.action || 'CLIENT_PAGE_SYNC',
+              details: opts.details || ''
+            })
+          });
+          const json = await resp.json();
+          if (!resp.ok || !json || !json.success) {
+            throw new Error((json && json.error) || `HTTP ${resp.status}`);
+          }
+          this.activeServerRev = json.rev || this.activeServerRev;
+          if (typeof json.canUndo === 'boolean') this.canServerUndo = json.canUndo;
+          if (typeof json.canRedo === 'boolean') this.canServerRedo = json.canRedo;
+          return json;
+        } catch (err) {
+          console.warn('[Streaming] Page override sync failed — marking clientDesynced for safe fallback save:', err);
+          this.markClientDesynced(`syncPageOverride(${pageUid}) failed`);
+          return null;
+        }
+      })();
+      this._pendingSyncs.add(p);
+      p.finally(() => this._pendingSyncs.delete(p));
+      return p;
+    }
+
     /**
      * Phase 3: Smart Server-Side Dual-Path Save (Incremental vs. Full Rebuild) + Zero-RAM Streaming Download!
      */
@@ -986,7 +1040,18 @@
       const docId = this.activeServerDocId;
       if (!docId || !this.isStreamingEnabled()) return null;
 
+      await this.waitForPendingSyncs();
+      if (this.clientDesynced && !opts.ignoreDesync) {
+        return { success: false, stateMismatch: true, error: 'Editor has unsynced local PDF mutations; using browser export.' };
+      }
+
       const overlays = this.collectAllOverlays(engine ? engine.pages : []);
+      const expectedPages = (engine && Array.isArray(engine.pages))
+        ? engine.pages.map(p => ({
+            pageUid: (p && p.pageUid) || null,
+            rotation: ((((p && p.rotation) || 0) % 360) + 360) % 360
+          }))
+        : [];
       const metadata = {
         tzOffsetMinutes: new Date().getTimezoneOffset(),
       };
@@ -1002,7 +1067,7 @@
         if (uName) {
           metadata.author = (uEmail && !excludeEmail) ? `${uName} <${uEmail}>` : uName;
         }
-        // Include lightweight summary of visual overlays being baked during this save for ISO XMP xmpMM:History
+        // Include lightweight summary of visual overlays being baked during
         const ovPageCount = Object.keys(overlays || {}).length;
         if (ovPageCount > 0) {
           metadata.sessionActions = [{
@@ -1019,6 +1084,7 @@
         body: JSON.stringify({
           docId,
           overlays,
+          expectedPages,
           redactions: opts.redactions || [],
           metadata,
           password: (engine && engine.docSecurity && engine.docSecurity.currentPassword) || null,
@@ -1026,11 +1092,15 @@
         })
       });
       const json = await resp.json();
+      if (resp.status === 409 && json && json.code === 'STATE_MISMATCH') {
+        console.warn('[Streaming] Save state mismatch detected — falling back to exact browser export:', json.error);
+        return { success: false, stateMismatch: true, error: json.error };
+      }
       if (!resp.ok || !json || !json.success) {
         throw new Error((json && json.error) || `Smart server save failed (HTTP ${resp.status})`);
       }
 
-      // Trigger zero-RAM streaming download via Nginx X-Accel-Redirect / disk stream
+      // Trigger zero-RAM streaming download via Nginx X-Accel-Redirect /
       if (!opts.skipBrowserDownload && json.downloadUrl) {
         const qParts = [];
         if (global._sessionToken) qParts.push(`token=${encodeURIComponent(global._sessionToken)}`);
@@ -1094,7 +1164,7 @@
       const uploadId = initJson.uploadId;
       const totalChunks = Math.max(1, Math.ceil(totalBytes / chunkSize));
 
-      // 2. Stream raw binary chunks sequentially (never creates a Base64 copy in RAM!)
+      // 2. Stream raw binary chunks sequentially
       for (let idx = 0; idx < totalChunks; idx++) {
         const start = idx * chunkSize;
         const end = Math.min(totalBytes, start + chunkSize);
@@ -1154,6 +1224,7 @@
         this.activeDocLinearized = Boolean(finJson.isLinearized);
         this.canServerUndo = Boolean(finJson.canUndo);
         this.canServerRedo = Boolean(finJson.canRedo);
+        this.clientDesynced = false;
       } else {
         this.activeServerRev = finJson.rev || this.activeServerRev;
         this.canServerUndo = Boolean(finJson.canUndo);
@@ -1205,26 +1276,33 @@
       this.overlayStore._syncTimers.set(pageUid, timer);
     }
 
-    async syncStructureOp(op, params = {}) {
+    syncStructureOp(op, params = {}) {
       const docId = this.activeServerDocId;
-      if (!docId || !this.isStreamingEnabled()) return null;
-      try {
-        const resp = await fetch(_api('/api/docs/structure'), {
-          method: 'POST',
-          headers: _authHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({ docId, op, ...params })
-        });
-        const json = await resp.json();
-        if (resp.ok && json && json.success) {
-          this.activeServerRev = json.rev || this.activeServerRev;
-          this.canServerUndo = Boolean(json.canUndo);
-          this.canServerRedo = Boolean(json.canRedo);
-          return json;
+      if (!docId || !this.isStreamingEnabled()) return Promise.resolve(null);
+      const p = (async () => {
+        try {
+          const resp = await fetch(_api('/api/docs/structure'), {
+            method: 'POST',
+            headers: _authHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ docId, op, ...params })
+          });
+          const json = await resp.json();
+          if (resp.ok && json && json.success) {
+            this.activeServerRev = json.rev || this.activeServerRev;
+            this.canServerUndo = Boolean(json.canUndo);
+            this.canServerRedo = Boolean(json.canRedo);
+            return json;
+          }
+          this.markClientDesynced(`syncStructureOp(${op}) rejected (${resp.status})`);
+        } catch (err) {
+          console.warn('[Streaming] Structure sync note:', err);
+          this.markClientDesynced(`syncStructureOp(${op}) failed`);
         }
-      } catch (err) {
-        console.warn('[Streaming] Structure sync note:', err);
-      }
-      return null;
+        return null;
+      })();
+      this._pendingSyncs.add(p);
+      p.finally(() => this._pendingSyncs.delete(p));
+      return p;
     }
 
     async stepServerHistory(direction = 'undo') {
@@ -1258,7 +1336,7 @@
       if (typeof data.canUndo === 'boolean') this.canServerUndo = data.canUndo;
       if (typeof data.canRedo === 'boolean') this.canServerRedo = data.canRedo;
 
-      // Sync structural page additions/removals ONLY when server returned a valid non-empty page manifest
+      // Sync structural page additions/removals ONLY when server returned a
       if (Array.isArray(data.pages) && data.pages.length > 0 && data.structuralChanged) {
         const existingByUid = new Map();
         engine.pages.forEach(p => { if (p && p.pageUid) existingByUid.set(p.pageUid, p); });
@@ -1323,7 +1401,7 @@
         if (idx < 0) continue;
         affectedIndices.push(idx);
         const pageBuf = await this.fetchSinglePageBytes(docId, uid, rev);
-        await engine.applySinglePageMutation(idx, pageBuf);
+        await engine.applySinglePageMutation(idx, pageBuf, null, { fromServerDelta: true });
         if (Array.isArray(data.shiftedBands) && data.shiftedBands.length > 0) {
           this.overlayStore.applyShiftedBands(engine.pages[idx], data.shiftedBands);
         }

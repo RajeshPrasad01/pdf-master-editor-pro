@@ -81,7 +81,7 @@
     };
   }
 
-  // Cap canvas DPR on iOS / Android / tablets to avoid iOS Safari GPU canvas memory crashes (~256MB cap)
+  // Cap canvas DPR on iOS / Android / tablets to avoid iOS Safari GPU
   function getSafePixelRatio() {
     const dpr = window.devicePixelRatio || 1;
     if (isIOS || isAndroid || (isCoarsePointer && window.innerWidth <= 1099)) {
@@ -119,7 +119,7 @@
     window._setZoomLevel(targetZ);
   }
 
-  // Cross-browser Blob download helper (works on Chrome, Edge, Firefox, Safari, iOS, Android)
+  // Cross-browser Blob download helper
   async function downloadBlobSafe(blob, filename) {
     const safeName = filename || 'document.pdf';
     try {
@@ -147,7 +147,7 @@
     return true;
   }
 
-  // Enlarge Fabric.js touch control handles automatically on coarse-pointer devices
+  // Enlarge Fabric.js touch control handles automatically on
   function applyTouchFabricDefaults() {
     if (!isCoarsePointer || typeof window.fabric === 'undefined' || !window.fabric.Object) return;
     try {
@@ -169,7 +169,7 @@
 
     applyTouchFabricDefaults();
 
-    // 1. Mobile / Phone Slide-Over Sidebar Drawer (unblocks Option 2 .opt2-collapsed & z-index cleanly!)
+    // 1. Mobile / Phone Slide-Over Sidebar Drawer
     const toggleBtn = document.getElementById('btn-mobile-sidebar-toggle');
     const backdrop = document.getElementById('mobile-sidebar-backdrop');
     const sidebarEl = document.getElementById('app-sidebar');
@@ -193,7 +193,7 @@
     const setDrawerOpen = (open, tabName = null) => {
       const shouldOpen = Boolean(open);
       if (shouldOpen) {
-        // Close any open top dropdowns/popovers first so they never fight the drawer
+        // Close any open top dropdowns/popovers first so they never fight the
         document.querySelectorAll('.pro-menu-anchor.open').forEach((a) => a.classList.remove('open'));
         document.getElementById('opt2-account-menu')?.classList.remove('open');
         document.getElementById('opt2-color-popover')?.classList.remove('open');
@@ -225,13 +225,13 @@
       e.stopPropagation();
       setDrawerOpen(false);
     });
-    // Also ensure inner pane × buttons close the mobile slide-over + backdrop cleanly on phones!
+    // Also ensure inner pane × buttons close the mobile slide-over +
     sidebarEl?.querySelectorAll('[data-close-drawer]').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (window.innerWidth <= 767) setDrawerOpen(false);
       });
     });
-    // Mobile top tab switcher inside drawer (Pages, Bookmarks, Sign, Convert, Protect, Enhance)
+    // Mobile top tab switcher inside drawer
     document.querySelectorAll('#mobile-drawer-topbar .mobile-drawer-tab-btn').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.preventDefault();
@@ -245,7 +245,7 @@
         if (tab) activateDrawerTab(tab);
       });
     });
-    // Auto-close mobile drawer when user taps a tool/modal button inside Convert/Protect/Sign/Bookmarks panes
+    // Auto-close mobile drawer when user taps a tool/modal button inside
     sidebarEl?.addEventListener('click', (e) => {
       if (window.innerWidth > 767 || !document.body.classList.contains('mobile-sidebar-open')) return;
       const actionBtn = e.target.closest('.opt2-drawer-action-item, #btn-sidebar-new-sig, #btn-add-blank-page, #btn-merge-pdf');
@@ -259,7 +259,7 @@
       }
     });
 
-    // 2. Mobile Docked Bottom Thumb Toolbar (<= 767px) — wired to live Option 2 triggers!
+    // 2. Mobile Docked Bottom Thumb Toolbar (<= 767px)
     const toggleMobileTopMenu = (menuKey) => {
       setDrawerOpen(false);
       const anchor = document.querySelector(`.pro-menu-anchor[data-menu="${menuKey}"]`);
@@ -375,7 +375,7 @@
       }, { passive: true });
     });
 
-    // 5. Auto-Fit on Resize / Orientation Change on Tablets & Phones (rAF-deferred to avoid forced reflow violations)
+    // 5. Auto-Fit on Resize / Orientation Change on Tablets & Phones
     let resizeTimer = null;
     let lastObservedWidth = window.innerWidth;
     const handleViewportChange = () => {
@@ -397,7 +397,7 @@
     window.addEventListener('resize', handleViewportChange);
     window.addEventListener('orientationchange', handleViewportChange);
 
-    // 6. Offset floating text-selection toolbar upward on touchscreens so iOS/Android native callout never hides it
+    // 6. Offset floating text-selection toolbar upward on touchscreens so
     if (isCoarsePointer) {
       const tb = document.getElementById('text-selection-toolbar');
       if (tb && typeof MutationObserver !== 'undefined') {

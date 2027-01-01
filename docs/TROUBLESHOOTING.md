@@ -66,10 +66,10 @@ Idle sessions are automatically purged after `PDFEDITOR_SESSION_IDLE_TTL_SEC` (d
 
 ## 3. OCR, Fonts, Tables & Form Issues
 
-### Offline OCR says Tesseract is not installed
-- **Ubuntu/Debian:** `sudo apt-get install -y tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin`
-- **Windows:** Install UB-Mannheim Tesseract, add its install folder to `PATH`, and restart your terminal.
-- **Docker:** `tesseract-ocr`, English (`eng`), Hindi (`hin`), and `qpdf` are pre-installed in the official GHCR image.
+### Offline OCR says Tesseract or QPDF is not installed
+- **Ubuntu/Debian:** `sudo apt-get install -y tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin qpdf`
+- **Windows:** Re-run `.\setup_windows.ps1` and answer `y` when prompted to install UB-Mannheim Tesseract OCR and QPDF via `winget` (after reviewing their Apache-2.0 license URLs), or pass `-InstallOptionalTools -AcceptThirdPartyLicenses` for unattended setup. Restart your terminal afterwards so `PATH` refreshes.
+- **Docker:** `tesseract-ocr`, English (`eng`), Hindi (`hin`), and `qpdf` are pre-installed in the official GHCR `v0.2.2` image.
 
 ### Font substitution notice appears during Edit Text
 - Run `python download_free_fonts.py` *(interactively prompts `[Y/N]` to confirm third-party open-source font licenses)* to populate `fonts_cache/` with metric-compatible fonts.
@@ -103,6 +103,15 @@ Perform a hard refresh (`Ctrl + Shift + R` on Windows/Linux, `Cmd + Shift + R` o
 ### Docker build fails with `"/LICENSE": not found`
 Ensure `LICENSE`, `NOTICE`, and `THIRD_PARTY_LICENSES.md` are **not** listed in `.dockerignore`. The v0.2 `.dockerignore` keeps all required license files in the Docker build context while excluding internal release guides and dev tools.
 
-### Checking Logs
-- **Local / Docker:** Inspect `logs/` inside the application directory (or run `docker logs pdf-master-editor-pro`).
-- **Ubuntu Systemd Workers:** Run `journalctl -u pdfeditor@8001 -n 100 --no-pager`.
+### Checking Logs &amp; Export Failure Diagnostics
+- **Local Python Run:** Inspect rolling logs in `logs/` inside the application directory (or custom `PDFEDITOR_LOGS_DIR`).
+- **Docker / Compose:** Logs are stored inside the container at `/app/logs` (persisted across restarts in the `pdfeditor_logs` named volume). View live container output via `docker logs -f pdf-master-editor-pro`, or inspect rolling files via `docker exec pdf-master-editor-pro ls -la /app/logs`.
+- **Ubuntu Systemd Workers:** Run `journalctl -u pdfeditor@8001 -n 100 --no-pager` and check your configured `PDFEDITOR_LOGS_DIR`.
+- **Export / Conversion Failures:** All `.docx`, `.xlsx`, `.pptx`, and `.pdf` conversion failures are recorded in both rolling server logs and the session **Audit Ledger** (`Protect -> Audit Ledger`).
+
+### Verifying GHCR Docker Provenance (SLSA)
+Authenticate with GitHub CLI first, then verify the deployed release tag:
+```bash
+gh auth login
+gh attestation verify oci://ghcr.io/rajeshprasad01/pdf-master-editor-pro:v0.2.2 --owner RajeshPrasad01
+```

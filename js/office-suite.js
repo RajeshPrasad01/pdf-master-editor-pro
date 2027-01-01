@@ -50,9 +50,7 @@
     });
   }
 
-  // -------------------------------------------------------------------------
   // 1. Dynamic OCR Installed Language Discovery
-  // -------------------------------------------------------------------------
   async function loadOcrLanguages() {
     const sel = document.getElementById('ocr-language');
     const hint = document.getElementById('ocr-lang-hint');
@@ -77,9 +75,7 @@
     } catch (_) {}
   }
 
-  // -------------------------------------------------------------------------
   // 2. Live File Size Breakdown Inside Compression Modal
-  // -------------------------------------------------------------------------
   async function refreshCompressionBreakdown() {
     const card = document.getElementById('compress-breakdown-card');
     if (!card || !cfApi().getCurrentPdfBase64AndBuffer) return;
@@ -108,14 +104,14 @@
     } catch (_) {}
   }
 
-  // -------------------------------------------------------------------------
   // 3. Multi-Format Creation (Office / HTML / MD / TXT / Images -> PDF)
-  //    ISS-038: Large theme-reactive dropzone + instant visual preview +
-  //    insert into open PDF (Current / Beginning / End / Custom single page)
-  // -------------------------------------------------------------------------
   function initOfficeToPdfModal() {
     let queuedFiles = [];
-    let previewSeq = 0;
+    let focusedFile = null; // When set, shows enlarged single-doc preview in stage
+    let isConverting = false;
+    const previewCache = new WeakMap(); // File -> Map<settingsKey, Promise<{ kind, src?, text?, pageCount? }>>
+
+    const modalEl = document.getElementById('modal-office-to-pdf');
     const dropzone = document.getElementById('office-to-pdf-dropzone');
     const emptyWrap = document.getElementById('office-dropzone-empty');
     const previewWrap = document.getElementById('office-dropzone-preview');
@@ -123,6 +119,8 @@
     const previewNameEl = document.getElementById('office-preview-name');
     const previewMetaEl = document.getElementById('office-preview-meta');
     const previewStage = document.getElementById('office-preview-stage');
+    const previewHintEl = document.getElementById('office-preview-hint');
+    const btnBackGrid = document.getElementById('btn-office-back-grid');
     const fileInput = document.getElementById('office-to-pdf-input');
     const listEl = document.getElementById('office-file-list');
     const summaryEl = document.getElementById('office-to-pdf-summary');
@@ -136,6 +134,7 @@
     const customPageHint = document.getElementById('office-insert-custom-hint');
 
     const hasOpenPdf = () => Boolean(window.engine && Array.isArray(window.engine.pages) && window.engine.pages.length > 0);
+    const fileExtOf = (f) => (f && f.name && f.name.includes('.') ? f.name.split('.').pop() : 'FILE').toUpperCase();
 
     const getSelectedInsertMode = () => {
       if (!hasOpenPdf()) return 'new';
@@ -170,144 +169,581 @@
       });
     });
 
-    const resetPreview = () => {
-      if (dropzone) dropzone.classList.remove('has-preview');
-      if (emptyWrap) emptyWrap.style.display = 'flex';
-      if (previewWrap) previewWrap.style.display = 'none';
-      if (previewStage) previewStage.innerHTML = '';
+    const loadPreviewForFile = (file) => {
+      const pageSize = document.getElementById('office-page-size')?.value || 'A4';
+      const orientation = document.getElementById('office-orientation')?.value || 'auto';
+      const cacheKey = `${pageSize}|${orientation}`;
+      let fileMap = previewCache.get(file);
+      if (!fileMap) {
+        fileMap = new Map();
+        previewCache.set(file, fileMap);
+      }
+      if (fileMap.has(cacheKey)) return fileMap.get(cacheKey);
+      const lowerExt = fileExtOf(file).toLowerCase();
+      const prom = (async () => {
+        if (['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'].includes(lowerExt)) {
+          const dataUrl = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => resolve('');
+            reader.readAsDataURL(file);
+          });
+          return dataUrl ? { kind: 'img', src: dataUrl, pageCount: 1 } : { kind: 'msg', text: file.name };
+        }
+        if (['txt', 'md', 'csv'].includes(lowerExt)) {
+          try {
+            const snippet = (await file.slice(0, 1600).text()).trim().slice(0, 520);
+            return { kind: 'text', text: snippet || '(Empty text file)', pageCount: 1 };
+          } catch (_) {}
+        }
+        try {
+          const b64 = await readFileAsBase64(file);
+          const data = await cfApi().postJson('/api/convert/preview', {
+            name: file.name,
+            base64: b64,
+            pageSize,
+            orientation
+          });
+          if (data.previewImageDataUrl && (!window.PdfInputValidator || window.PdfInputValidator.isSafeImageDataUrl(data.previewImageDataUrl))) {
+            return { kind: 'img', src: data.previewImageDataUrl, pageCount: data.pageCount || 1 };
+          }
+          if (data.textExcerpt) return { kind: 'text', text: data.textExcerpt, pageCount: data.pageCount || 1 };
+        } catch (_) {}
+        return { kind: 'msg', text: `${file.name} (${(file.size / 1024).toFixed(1)} KB)` };
+      })();
+      fileMap.set(cacheKey, prom);
+      return prom;
     };
 
-    const showFilePreview = async (file) => {
-      if (!file || !dropzone || !previewWrap || !previewStage) return;
-      const mySeq = ++previewSeq;
-      const ext = (file.name.includes('.') ? file.name.split('.').pop() : 'FILE').toUpperCase();
+    const populateMediaContainer = (container, file) => {
+      container.textContent = '';
+      const loading = document.createElement('div');
+      loading.style.fontSize = '10.5px';
+      loading.style.color = 'var(--opt2-muted, #64748b)';
+      loading.textContent = 'Preview...';
+      container.appendChild(loading);
+      loadPreviewForFile(file).then((info) => {
+        if (!container.isConnected) return;
+        container.textContent = '';
+        if (info.kind === 'img' && info.src) {
+          const img = document.createElement('img');
+          img.src = info.src;
+          img.alt = `Preview of ${file.name}`;
+          container.appendChild(img);
+        } else if (info.kind === 'text') {
+          const pre = document.createElement('pre');
+          pre.className = 'os-preview-text-snap';
+          pre.textContent = info.text || '';
+          container.appendChild(pre);
+        } else {
+          const msg = document.createElement('div');
+          msg.style.fontSize = '11px';
+          msg.style.color = 'var(--opt2-muted, #64748b)';
+          msg.style.textAlign = 'center';
+          msg.textContent = info.text || file.name;
+          container.appendChild(msg);
+        }
+        if (focusedFile === file && previewMetaEl && info.pageCount) {
+          previewMetaEl.textContent = `${(file.size / 1024).toFixed(1)} KB • ${info.pageCount} pg`;
+        }
+      });
+    };
+
+    const resetPreview = () => {
+      focusedFile = null;
+      if (dropzone) {
+        dropzone.classList.remove('has-preview');
+        dropzone.classList.remove('throw-out-active');
+      }
+      if (emptyWrap) emptyWrap.style.display = 'flex';
+      if (previewWrap) previewWrap.style.display = 'none';
+      if (previewStage) previewStage.textContent = '';
+    };
+
+    // FLIP helper: animates tile positions smoothly whenever order or
+    const captureTileRects = () => {
+      const map = new Map();
+      if (!previewStage) return map;
+      previewStage.querySelectorAll('.os-preview-tile').forEach((tile) => {
+        const idx = parseInt(tile.dataset.tileIdx, 10);
+        const f = queuedFiles[idx];
+        if (f) map.set(f, tile.getBoundingClientRect());
+      });
+      return map;
+    };
+
+    const animateFlipTiles = (beforeRects) => {
+      if (!previewStage || !beforeRects || beforeRects.size === 0) return;
+      previewStage.querySelectorAll('.os-preview-tile').forEach((tile) => {
+        const idx = parseInt(tile.dataset.tileIdx, 10);
+        const f = queuedFiles[idx];
+        const prev = f ? beforeRects.get(f) : null;
+        if (!prev) return;
+        const next = tile.getBoundingClientRect();
+        const dx = prev.left - next.left;
+        const dy = prev.top - next.top;
+        if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+        tile.style.transition = 'none';
+        tile.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+        tile.getBoundingClientRect();
+        tile.style.transition = 'transform 190ms cubic-bezier(0.2, 0.8, 0.2, 1)';
+        tile.style.transform = '';
+      });
+    };
+
+    // Smooth 60fps edge auto-scroller for long document queues
+    const createEdgeAutoScroller = (scrollEl, onScrollTick) => {
+      let rafId = null;
+      let lastTs = 0;
+      let pointerX = 0;
+      let pointerY = 0;
+      let active = false;
+
+      const computeVelocity = (el, clientY) => {
+        if (!el || !el.isConnected) return 0;
+        const maxScroll = el.scrollHeight - el.clientHeight;
+        if (maxScroll <= 1) return 0;
+        const rect = el.getBoundingClientRect();
+        const edgeZone = Math.min(54, Math.max(36, rect.height * 0.28));
+        // Support dragging near the inner top/bottom threshold OR slightly
+        const distTop = clientY - rect.top;
+        const distBottom = rect.bottom - clientY;
+        if (distTop < edgeZone && distTop >= -44 && el.scrollTop > 0) {
+          const prox = Math.max(0, Math.min(1, (edgeZone - Math.max(0, distTop)) / edgeZone));
+          return -(2.5 + 11.5 * Math.pow(prox, 1.25));
+        }
+        if (distBottom < edgeZone && distBottom >= -44 && el.scrollTop < maxScroll) {
+          const prox = Math.max(0, Math.min(1, (edgeZone - Math.max(0, distBottom)) / edgeZone));
+          return +(2.5 + 11.5 * Math.pow(prox, 1.25));
+        }
+        return 0;
+      };
+
+      const step = (ts) => {
+        if (!active) {
+          rafId = null;
+          return;
+        }
+        const dtScale = lastTs ? Math.min(2.2, Math.max(0.4, (ts - lastTs) / 16.667)) : 1;
+        lastTs = ts;
+        const vel = computeVelocity(scrollEl, pointerY);
+        if (Math.abs(vel) > 0.05 && scrollEl && scrollEl.isConnected) {
+          const prevTop = scrollEl.scrollTop;
+          scrollEl.scrollTop = Math.max(0, Math.min(scrollEl.scrollHeight - scrollEl.clientHeight, prevTop + vel * dtScale));
+          if (Math.abs(scrollEl.scrollTop - prevTop) > 0.1 && typeof onScrollTick === 'function') {
+            onScrollTick(pointerX, pointerY);
+          }
+          rafId = requestAnimationFrame(step);
+        } else {
+          rafId = null;
+          lastTs = 0;
+        }
+      };
+
+      return {
+        update(clientX, clientY) {
+          pointerX = clientX;
+          pointerY = clientY;
+          active = true;
+          const vel = computeVelocity(scrollEl, clientY);
+          if (Math.abs(vel) > 0.05 && rafId === null) {
+            lastTs = 0;
+            rafId = requestAnimationFrame(step);
+          }
+        },
+        stop() {
+          active = false;
+          if (rafId !== null) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+          lastTs = 0;
+        }
+      };
+    };
+
+    const findTileDropTargetIdx = (cx, cy) => {
+      const gridEl = previewStage ? previewStage.querySelector('.os-preview-grid') : null;
+      if (!gridEl) return -1;
+      const gridRect = gridEl.getBoundingClientRect();
+      const relX = cx - gridRect.left;
+      const relY = cy - gridRect.top;
+      for (const cand of previewStage.querySelectorAll('.os-preview-tile')) {
+        if (cand.classList.contains('is-dragging-src')) continue;
+        const l = cand.offsetLeft;
+        const t = cand.offsetTop;
+        if (relX >= l && relX <= l + cand.offsetWidth && relY >= t && relY <= t + cand.offsetHeight) {
+          return Number.parseInt(cand.dataset.tileIdx, 10);
+        }
+      }
+      const stRect = previewStage.getBoundingClientRect();
+      if (cy <= stRect.top + 16 && previewStage.scrollTop <= 2) return 0;
+      if (cy >= stRect.bottom - 16 && previewStage.scrollTop >= previewStage.scrollHeight - previewStage.clientHeight - 2) {
+        return queuedFiles.length - 1;
+      }
+      return -1;
+    };
+
+    const createTileDragGhost = (tile, origRect) => {
+      const ghost = tile.cloneNode(true);
+      ghost.classList.remove('is-dragging-src');
+      ghost.classList.add('os-drag-ghost');
+      ghost.style.width = `${origRect.width}px`;
+      ghost.style.height = `${origRect.height}px`;
+      ghost.style.left = `${origRect.left}px`;
+      ghost.style.top = `${origRect.top}px`;
+      const rmTag = document.createElement('div');
+      rmTag.className = 'os-drag-ghost-tag';
+      rmTag.textContent = 'Release to remove';
+      ghost.appendChild(rmTag);
+      document.body.appendChild(ghost);
+      return ghost;
+    };
+
+    const isPointerOutsideDropzone = (clientX, clientY) => {
+      const dzRect = dropzone ? dropzone.getBoundingClientRect() : previewStage.getBoundingClientRect();
+      const pad = 20;
+      return clientX < dzRect.left - pad || clientX > dzRect.right + pad || clientY < dzRect.top - pad || clientY > dzRect.bottom + pad;
+    };
+
+    const finishTileDrag = (file, dragging, isOutside) => {
+      if (!dragging) {
+        focusedFile = file;
+        renderPreviewStage();
+        renderList();
+        return;
+      }
+      if (isOutside) {
+        const snap = captureTileRects();
+        const rmIdx = queuedFiles.indexOf(file);
+        if (rmIdx >= 0) queuedFiles.splice(rmIdx, 1);
+        if (focusedFile === file) focusedFile = null;
+        renderList();
+        if (queuedFiles.length > 0) renderPreviewStage(snap);
+      } else {
+        renderPreviewStage();
+      }
+    };
+
+    const bindTileDrag = (tile, file) => {
+      tile.addEventListener('pointerdown', (ev) => {
+        if (ev.button !== 0) return;
+        ev.stopPropagation();
+        const startX = ev.clientX;
+        const startY = ev.clientY;
+        const origRect = tile.getBoundingClientRect();
+        let dragging = false;
+        let ghost = null;
+        let isOutside = false;
+        let lastSwapAt = 0;
+
+        const evaluateTileDropAt = (cx, cy) => {
+          if (isConverting || queuedFiles.length <= 1 || (performance.now() - lastSwapAt) < 42) return;
+          const targetIdx = findTileDropTargetIdx(cx, cy);
+          const curIdx = queuedFiles.indexOf(file);
+          if (targetIdx >= 0 && curIdx >= 0 && targetIdx !== curIdx) {
+            lastSwapAt = performance.now();
+            const snap = captureTileRects();
+            queuedFiles.splice(curIdx, 1);
+            queuedFiles.splice(targetIdx, 0, file);
+            renderPreviewStage(snap, file);
+            renderList();
+          }
+        };
+
+        const scroller = createEdgeAutoScroller(previewStage, (cx, cy) => {
+          if (dragging && !isOutside) evaluateTileDropAt(cx, cy);
+        });
+
+        const onMove = (mv) => {
+          if (!dragging && Math.hypot(mv.clientX - startX, mv.clientY - startY) < 6) return;
+          if (!dragging) {
+            dragging = true;
+            tile.classList.add('is-dragging-src');
+            ghost = createTileDragGhost(tile, origRect);
+          }
+          ghost.style.transform = `translate3d(${mv.clientX - startX}px, ${mv.clientY - startY}px, 0) scale(1.04)`;
+          isOutside = isPointerOutsideDropzone(mv.clientX, mv.clientY);
+          ghost.classList.toggle('throw-outside', isOutside);
+          if (dropzone) dropzone.classList.toggle('throw-out-active', isOutside);
+          if (isOutside) {
+            scroller.stop();
+          } else {
+            scroller.update(mv.clientX, mv.clientY);
+            evaluateTileDropAt(mv.clientX, mv.clientY);
+          }
+        };
+
+        const cleanupTileDrag = (commitThrowOut) => {
+          scroller.stop();
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onCancel);
+          window.removeEventListener('blur', onCancel);
+          if (ghost) ghost.remove();
+          if (dropzone) dropzone.classList.remove('throw-out-active');
+          finishTileDrag(file, dragging, commitThrowOut && !isConverting && isOutside);
+        };
+        const onUp = () => cleanupTileDrag(true);
+        const onCancel = () => cleanupTileDrag(false);
+
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onCancel);
+        window.addEventListener('blur', onCancel);
+      });
+    };
+
+    const findListRowDropTargetIdx = (cy, curIdx) => {
+      for (const cand of listEl.querySelectorAll('.os-file-row')) {
+        const idx = Number.parseInt(cand.dataset.prevIdx, 10);
+        if (Number.isNaN(idx) || idx === curIdx) continue;
+        const cr = cand.getBoundingClientRect();
+        if (cy >= cr.top && cy <= cr.bottom) return idx;
+      }
+      const lr = listEl.getBoundingClientRect();
+      if (cy < lr.top + 12) return 0;
+      if (cy > lr.bottom - 12) return queuedFiles.length - 1;
+      return -1;
+    };
+
+    const bindListRowDrag = (row, file) => {
+      row.addEventListener('pointerdown', (ev) => {
+        if (ev.button !== 0 || ev.target?.closest?.('.os-file-row-rm')) return;
+        ev.stopPropagation();
+        const startX = ev.clientX;
+        const startY = ev.clientY;
+        const origRect = row.getBoundingClientRect();
+        let dragging = false;
+        let ghost = null;
+        let lastSwapAt = 0;
+
+        const evaluateRowDropAt = (cy) => {
+          if (isConverting || !listEl || queuedFiles.length <= 1 || (performance.now() - lastSwapAt) < 42) return;
+          const curIdx = queuedFiles.indexOf(file);
+          if (curIdx < 0) return;
+          const targetIdx = findListRowDropTargetIdx(cy, curIdx);
+          if (targetIdx >= 0 && targetIdx !== curIdx) {
+            lastSwapAt = performance.now();
+            const snap = captureTileRects();
+            queuedFiles.splice(curIdx, 1);
+            queuedFiles.splice(targetIdx, 0, file);
+            renderList(file);
+            renderPreviewStage(snap);
+          }
+        };
+
+        const scroller = createEdgeAutoScroller(listEl, (_cx, cy) => {
+          if (dragging) evaluateRowDropAt(cy);
+        });
+
+        const onMove = (mv) => {
+          if (!dragging && Math.hypot(mv.clientX - startX, mv.clientY - startY) < 6) return;
+          if (!dragging) {
+            dragging = true;
+            row.classList.add('is-dragging-row');
+            ghost = row.cloneNode(true);
+            ghost.classList.remove('is-dragging-row');
+            ghost.classList.add('os-row-drag-ghost');
+            ghost.style.width = `${origRect.width}px`;
+            ghost.style.left = `${origRect.left}px`;
+            ghost.style.top = `${origRect.top}px`;
+            document.body.appendChild(ghost);
+          }
+          ghost.style.transform = `translate3d(${mv.clientX - startX}px, ${mv.clientY - startY}px, 0)`;
+          scroller.update(mv.clientX, mv.clientY);
+          evaluateRowDropAt(mv.clientY);
+        };
+
+        const onUp = () => {
+          scroller.stop();
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+          window.removeEventListener('blur', onUp);
+          if (ghost) ghost.remove();
+          if (!dragging) {
+            focusedFile = (focusedFile === file && queuedFiles.length > 1) ? null : file;
+          }
+          renderPreviewStage();
+          renderList();
+        };
+
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+        window.addEventListener('blur', onUp);
+      });
+    };
+
+    const setPreviewHeaderMeta = (extTxt, nameTxt, metaTxt, showBackGrid, hintTxt) => {
+      if (previewExtEl) previewExtEl.textContent = extTxt;
+      if (previewNameEl) previewNameEl.textContent = nameTxt;
+      if (previewMetaEl) previewMetaEl.textContent = metaTxt;
+      if (btnBackGrid) btnBackGrid.style.display = showBackGrid ? 'inline-flex' : 'none';
+      if (previewHintEl) previewHintEl.textContent = hintTxt;
+    };
+
+    const buildPreviewTile = (f, idx, activeDragFile) => {
+      const tile = document.createElement('div');
+      tile.className = 'os-preview-tile';
+      if (activeDragFile && f === activeDragFile) tile.classList.add('is-dragging-src');
+      tile.dataset.tileIdx = String(idx);
+      tile.title = `${idx + 1}. ${f.name} — Drag to reorder, drag outside to remove, or click to enlarge`;
+
+      const numBadge = document.createElement('span');
+      numBadge.className = 'os-preview-tile-num';
+      numBadge.textContent = String(idx + 1);
+      tile.appendChild(numBadge);
+
+      const extBadge = document.createElement('span');
+      extBadge.className = 'os-preview-tile-ext';
+      extBadge.textContent = fileExtOf(f);
+      tile.appendChild(extBadge);
+
+      const media = document.createElement('div');
+      media.className = 'os-preview-tile-media';
+      populateMediaContainer(media, f);
+      tile.appendChild(media);
+
+      const cap = document.createElement('div');
+      cap.className = 'os-preview-tile-cap';
+      cap.textContent = f.name;
+      tile.appendChild(cap);
+
+      bindTileDrag(tile, f);
+      return tile;
+    };
+
+    const renderPreviewStage = (flipBeforeRects = null, activeDragFile = null) => {
+      if (!dropzone || !previewWrap || !previewStage) return;
+      if (!queuedFiles.length) {
+        resetPreview();
+        return;
+      }
+      if (focusedFile && !queuedFiles.includes(focusedFile)) focusedFile = null;
+
+      const prevStageScrollTop = previewStage.scrollTop;
       dropzone.classList.add('has-preview');
       if (emptyWrap) emptyWrap.style.display = 'none';
       previewWrap.style.display = 'flex';
-      if (previewExtEl) previewExtEl.textContent = ext;
-      if (previewNameEl) previewNameEl.textContent = file.name;
-      if (previewMetaEl) previewMetaEl.textContent = `${(file.size / 1024).toFixed(1)} KB`;
-      previewStage.innerHTML = '<div style="font-size:12px;color:var(--opt2-muted,#64748b);">Generating preview...</div>';
+      previewStage.textContent = '';
 
-      // Fast local preview for images & plain text/markdown/csv immediately
-      const lowerExt = ext.toLowerCase();
-      if (['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'].includes(lowerExt)) {
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (mySeq !== previewSeq) return;
-          previewStage.innerHTML = '';
-          const img = document.createElement('img');
-          img.src = String(reader.result || '');
-          img.alt = file.name;
-          previewStage.appendChild(img);
-        };
-        reader.readAsDataURL(file);
+      if (focusedFile) {
+        setPreviewHeaderMeta(
+          fileExtOf(focusedFile),
+          focusedFile.name,
+          `${(focusedFile.size / 1024).toFixed(1)} KB`,
+          queuedFiles.length > 1,
+          'Enlarged preview • Click "← Grid" or another file below to switch'
+        );
+        const focusWrap = document.createElement('div');
+        focusWrap.className = 'os-preview-focus-wrap';
+        populateMediaContainer(focusWrap, focusedFile);
+        previewStage.appendChild(focusWrap);
         return;
       }
 
-      if (['txt', 'md', 'csv'].includes(lowerExt)) {
-        try {
-          const snippet = (await file.slice(0, 1600).text()).trim().slice(0, 520);
-          if (mySeq !== previewSeq) return;
-          previewStage.innerHTML = '';
-          const pre = document.createElement('pre');
-          pre.className = 'os-preview-text-snap';
-          pre.textContent = snippet || '(Empty text file)';
-          previewStage.appendChild(pre);
-          return;
-        } catch (_) {}
-      }
+      const isSingle = queuedFiles.length === 1;
+      const only = queuedFiles[0];
+      const totalKb = queuedFiles.reduce((s, f) => s + f.size, 0) / 1024;
+      setPreviewHeaderMeta(
+        isSingle ? fileExtOf(only) : `${queuedFiles.length} DOCS`,
+        isSingle ? only.name : `Interactive Preview (${queuedFiles.length} files queued)`,
+        isSingle ? `${(only.size / 1024).toFixed(1)} KB` : `${totalKb.toFixed(1)} KB total`,
+        false,
+        'Drag tiles to reorder • Drag outside box to remove • Click any file below to enlarge'
+      );
 
-      // Server first-page snapshot for DOCX, XLSX, PPTX, HTML, PDF, TIFF, etc.
-      try {
-        const b64 = await readFileAsBase64(file);
-        if (mySeq !== previewSeq) return;
-        const data = await cfApi().postJson('/api/convert/preview', {
-          name: file.name,
-          base64: b64,
-          pageSize: document.getElementById('office-page-size')?.value || 'A4',
-          orientation: document.getElementById('office-orientation')?.value || 'auto'
-        });
-        if (mySeq !== previewSeq) return;
-        if (previewMetaEl && data.pageCount) {
-          previewMetaEl.textContent = `${(file.size / 1024).toFixed(1)} KB • ${data.pageCount} page${data.pageCount === 1 ? '' : 's'}`;
-        }
-        previewStage.innerHTML = '';
-        if (data.previewImageDataUrl && (!window.PdfInputValidator || window.PdfInputValidator.isSafeImageDataUrl(data.previewImageDataUrl))) {
-          const img = document.createElement('img');
-          img.src = data.previewImageDataUrl;
-          img.alt = `First page preview of ${file.name}`;
-          previewStage.appendChild(img);
-        } else if (data.textExcerpt) {
-          const pre = document.createElement('pre');
-          pre.className = 'os-preview-text-snap';
-          pre.textContent = data.textExcerpt;
-          previewStage.appendChild(pre);
-        } else {
-          const msg = document.createElement('div');
-          msg.style.fontSize = '12px';
-          msg.textContent = `Ready to convert: ${file.name}`;
-          previewStage.appendChild(msg);
-        }
-      } catch (_) {
-        if (mySeq !== previewSeq) return;
-        previewStage.innerHTML = '';
-        const msg = document.createElement('div');
-        msg.style.fontSize = '12px';
-        msg.style.color = 'var(--opt2-muted, #64748b)';
-        msg.textContent = `Document queued: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
-        previewStage.appendChild(msg);
+      const grid = document.createElement('div');
+      const colClasses = ['', 'cols-1', 'cols-2', 'cols-3'];
+      grid.className = `os-preview-grid ${colClasses[queuedFiles.length] || 'cols-many'}`;
+      queuedFiles.forEach((f, idx) => grid.appendChild(buildPreviewTile(f, idx, activeDragFile)));
+      previewStage.appendChild(grid);
+
+      if (prevStageScrollTop > 0) {
+        previewStage.scrollTop = Math.min(prevStageScrollTop, Math.max(0, previewStage.scrollHeight - previewStage.clientHeight));
       }
+      if (flipBeforeRects) animateFlipTiles(flipBeforeRects);
     };
 
-    const renderList = () => {
+    const renderList = (activeDragRowFile = null) => {
       if (!listEl) return;
       if (!queuedFiles.length) {
         listEl.style.display = 'none';
-        listEl.innerHTML = '';
+        listEl.textContent = '';
         resetPreview();
         if (btnOpen) btnOpen.disabled = true;
         if (btnDl) btnDl.disabled = true;
         return;
       }
+      const prevListScrollTop = listEl.scrollTop;
       listEl.style.display = 'flex';
-      listEl.innerHTML = queuedFiles.map((f, i) => `
-        <div class="os-file-row" data-prev-idx="${i}" style="cursor:pointer;" title="Click to preview this file">
-          <span class="os-file-row-name">${i + 1}. ${escapeHtml(f.name)} <small style="color:var(--opt2-muted,#64748b);font-weight:400;">(${(f.size / 1024).toFixed(1)} KB)</small></span>
-          <button type="button" class="os-file-row-rm" data-idx="${i}" title="Remove">&times;</button>
-        </div>
-      `).join('');
-      listEl.querySelectorAll('.os-file-row').forEach(row => {
-        row.addEventListener('click', (ev) => {
-          if (ev.target && ev.target.closest('.os-file-row-rm')) return;
-          const idx = parseInt(row.dataset.prevIdx, 10);
-          if (queuedFiles[idx]) showFilePreview(queuedFiles[idx]);
-        });
-      });
-      listEl.querySelectorAll('.os-file-row-rm').forEach(b => {
-        b.addEventListener('click', (ev) => {
+      listEl.textContent = '';
+      const frag = document.createDocumentFragment();
+      queuedFiles.forEach((f, i) => {
+        const row = document.createElement('div');
+        row.className = 'os-file-row' + (focusedFile === f ? ' is-focused' : '') + (activeDragRowFile === f ? ' is-dragging-row' : '');
+        row.dataset.prevIdx = String(i);
+        row.title = 'Drag to reorder or click to enlarge preview of this document';
+
+        const grip = document.createElement('span');
+        grip.className = 'os-file-row-grip';
+        grip.setAttribute('aria-hidden', 'true');
+        grip.textContent = '⋮⋮';
+        row.appendChild(grip);
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'os-file-row-name';
+        nameSpan.textContent = `${i + 1}. ${f.name} `;
+        const sz = document.createElement('small');
+        sz.style.color = 'var(--opt2-muted, #64748b)';
+        sz.style.fontWeight = '400';
+        sz.textContent = `(${(f.size / 1024).toFixed(1)} KB)`;
+        nameSpan.appendChild(sz);
+
+        const rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.className = 'os-file-row-rm';
+        rmBtn.title = 'Remove';
+        rmBtn.textContent = '×';
+        rmBtn.addEventListener('click', (ev) => {
           ev.stopPropagation();
-          queuedFiles.splice(parseInt(b.dataset.idx, 10), 1);
+          const snap = captureTileRects();
+          queuedFiles.splice(i, 1);
+          if (focusedFile === f) focusedFile = null;
           renderList();
-          if (queuedFiles.length > 0) showFilePreview(queuedFiles[queuedFiles.length - 1]);
+          if (queuedFiles.length > 0) renderPreviewStage(snap);
         });
+
+        bindListRowDrag(row, f);
+
+        row.appendChild(nameSpan);
+        row.appendChild(rmBtn);
+        frag.appendChild(row);
       });
-      if (btnOpen) btnOpen.disabled = false;
-      if (btnDl) btnDl.disabled = false;
+      listEl.appendChild(frag);
+      if (prevListScrollTop > 0) {
+        listEl.scrollTop = Math.min(prevListScrollTop, Math.max(0, listEl.scrollHeight - listEl.clientHeight));
+      }
+      if (btnOpen) btnOpen.disabled = isConverting;
+      if (btnDl) btnDl.disabled = isConverting;
     };
 
     const addFiles = (fileList) => {
       const incoming = Array.from(fileList || []);
       if (!incoming.length) return;
+      const snap = captureTileRects();
       for (const f of incoming) queuedFiles.push(f);
+      focusedFile = null; // Show split multi-doc grid cleanly when adding documents
       renderList();
-      // Immediately preview the newly dropped / selected file (ISS-038 #6b & #6c)
-      showFilePreview(incoming[incoming.length - 1]);
+      renderPreviewStage(snap);
       if (summaryEl) summaryEl.style.display = 'none';
     };
 
     const openOfficeModal = async () => {
       queuedFiles = [];
+      focusedFile = null;
       renderList();
       if (summaryEl) summaryEl.style.display = 'none';
       const defaultRadio = document.querySelector('input[name="office-insert-mode"][value="current"]');
@@ -332,14 +768,71 @@
       e.stopPropagation();
       fileInput?.click();
     });
-    dropzone?.addEventListener('click', () => fileInput?.click());
-    dropzone?.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('drag-over'); });
-    dropzone?.addEventListener('dragleave', () => dropzone.classList.remove('drag-over'));
-    dropzone?.addEventListener('drop', (e) => {
-      e.preventDefault();
-      dropzone.classList.remove('drag-over');
-      addFiles(e.dataTransfer?.files);
+    btnBackGrid?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      focusedFile = null;
+      renderPreviewStage();
+      renderList();
     });
+    dropzone?.addEventListener('click', (e) => {
+      if (queuedFiles.length > 0 && e.target && e.target.closest('#office-dropzone-preview')) return;
+      fileInput?.click();
+    });
+    // Intercept ALL file drag/drop events across the ENTIRE modal overlay
+    let modalDragDepth = 0;
+    const isFileDrag = (e) => Boolean(e.dataTransfer && e.dataTransfer.types && Array.from(e.dataTransfer.types).includes('Files'));
+
+    const bindModalDropIsolation = (containerEl) => {
+      if (!containerEl) return;
+      containerEl.addEventListener('dragenter', (e) => {
+        if (!isFileDrag(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        modalDragDepth++;
+        if (dropzone && e.target && e.target.closest && e.target.closest('.modal-card')) {
+          dropzone.classList.add('drag-over');
+        }
+      });
+      containerEl.addEventListener('dragover', (e) => {
+        if (!isFileDrag(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const overCard = Boolean(e.target && e.target.closest && e.target.closest('.modal-card'));
+        e.dataTransfer.dropEffect = overCard ? 'copy' : 'none';
+        if (dropzone) dropzone.classList.toggle('drag-over', overCard);
+      });
+      containerEl.addEventListener('dragleave', (e) => {
+        if (!isFileDrag(e)) return;
+        e.stopPropagation();
+        modalDragDepth = Math.max(0, modalDragDepth - 1);
+        if (modalDragDepth === 0 && dropzone) {
+          dropzone.classList.remove('drag-over');
+        }
+      });
+      containerEl.addEventListener('drop', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        modalDragDepth = 0;
+        if (dropzone) dropzone.classList.remove('drag-over');
+        const overCard = Boolean(e.target && e.target.closest && e.target.closest('.modal-card'));
+        if (overCard && e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          addFiles(e.dataTransfer.files);
+        }
+      });
+    };
+
+    if (modalEl) {
+      bindModalDropIsolation(modalEl);
+    } else if (dropzone) {
+      dropzone.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); dropzone.classList.add('drag-over'); });
+      dropzone.addEventListener('dragleave', (e) => { e.stopPropagation(); dropzone.classList.remove('drag-over'); });
+      dropzone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropzone.classList.remove('drag-over');
+        addFiles(e.dataTransfer?.files);
+      });
+    }
     fileInput?.addEventListener('change', () => {
       addFiles(fileInput.files);
       fileInput.value = '';
@@ -374,15 +867,18 @@
         }
       }
 
+      if (isConverting) return;
+      isConverting = true;
+      const filesSnapshot = queuedFiles.slice();
       if (btnOpen) btnOpen.disabled = true;
       if (btnDl) btnDl.disabled = true;
       if (summaryEl) {
-        summaryEl.textContent = `Converting ${queuedFiles.length} file(s)...`;
+        summaryEl.textContent = `Converting ${filesSnapshot.length} file(s)...`;
         summaryEl.style.display = 'block';
       }
       try {
         const filesPayload = [];
-        for (const f of queuedFiles) {
+        for (const f of filesSnapshot) {
           filesPayload.push({ name: f.name, base64: await readFileAsBase64(f) });
         }
         const payload = {
@@ -403,6 +899,10 @@
         }
 
         const data = await cfApi().postJson('/api/convert/to-pdf', payload);
+        const skippedFiles = Array.isArray(data.perFile) ? data.perFile.filter((pf) => pf && pf.ok === false) : [];
+        const skipSuffix = skippedFiles.length > 0
+          ? ` (skipped ${skippedFiles.length}: ${skippedFiles.slice(0, 3).map((s) => s.name).join(', ')})`
+          : '';
         if (openInEditor) {
           if (data.mergedIntoExisting && existingSnap && cfApi().applyMutatedPdf) {
             const insIdx = Number(data.insertedAtIndex || 0);
@@ -418,7 +918,7 @@
             if (cfApi().closeModal) cfApi().closeModal('modal-office-to-pdf');
             const pm = window.engine && window.engine.pages && window.engine.pages[insIdx];
             if (pm && pm.pageElement) pm.pageElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            toast(`Inserted ${addedCount} converted page(s) at Page ${insIdx + 1}!`, 'success', 3800);
+            toast(`Inserted ${addedCount} converted page(s) at Page ${insIdx + 1}!${skipSuffix}`, skippedFiles.length ? 'warning' : 'success', 4200);
           } else {
             const bytes = cfApi().base64ToUint8Array(data.pdfBase64);
             const fileObj = new File([bytes], data.filename || 'converted.pdf', { type: 'application/pdf' });
@@ -432,19 +932,20 @@
               await cfApi().applyMutatedPdf(data.pdfBase64, null, `Created PDF (${data.totalPages} pages)`);
             }
             if (cfApi().closeModal) cfApi().closeModal('modal-office-to-pdf');
-            toast(`Created ${data.filename} (${data.totalPages} pages)!`, 'success', 3800);
+            toast(`Created ${data.filename} (${data.totalPages} pages)!${skipSuffix}`, skippedFiles.length ? 'warning' : 'success', 4200);
           }
         } else {
           cfApi().downloadBase64File(data.pdfBase64, data.filename || 'converted.pdf', 'application/pdf');
           if (summaryEl) {
-            summaryEl.textContent = `Downloaded ${data.filename} (${data.totalPages} pages).`;
+            summaryEl.textContent = `Downloaded ${data.filename} (${data.totalPages} pages).${skipSuffix}`;
           }
-          toast(`Downloaded ${data.filename}!`, 'success', 3200);
+          toast(`Downloaded ${data.filename}!${skipSuffix}`, skippedFiles.length ? 'warning' : 'success', 3800);
         }
       } catch (err) {
         if (summaryEl) summaryEl.textContent = `Conversion error: ${err.message}`;
         toast(`Office to PDF failed: ${err.message}`, 'error', 4200);
       } finally {
+        isConverting = false;
         if (btnOpen) btnOpen.disabled = !queuedFiles.length;
         if (btnDl) btnDl.disabled = !queuedFiles.length;
       }
@@ -454,9 +955,7 @@
     btnDl?.addEventListener('click', () => executeConvert(false));
   }
 
-  // -------------------------------------------------------------------------
   // 4. Export PDF -> PowerPoint (.pptx) & PDF/A-2b Archival
-  // -------------------------------------------------------------------------
   function initPptxAndPdfa() {
     const scopeSel = document.getElementById('pptx-page-scope');
     const customInp = document.getElementById('pptx-custom-range');
@@ -518,9 +1017,7 @@
     });
   }
 
-  // -------------------------------------------------------------------------
   // 5. Legal Bates Numbering
-  // -------------------------------------------------------------------------
   function initBatesModal() {
     const previewEl = document.getElementById('bates-live-preview');
     const pfxEl = document.getElementById('bates-prefix');
@@ -580,9 +1077,7 @@
     });
   }
 
-  // -------------------------------------------------------------------------
   // 6. Detect & Remove Blank Pages
-  // -------------------------------------------------------------------------
   function initBlankPagesModal() {
     const sensEl = document.getElementById('blank-sensitivity');
     const sensLbl = document.getElementById('blank-sens-label');
@@ -674,9 +1169,7 @@
     });
   }
 
-  // -------------------------------------------------------------------------
   // 7. Search & Local PII Auto-Redaction (Luhn / Verhoeff)
-  // -------------------------------------------------------------------------
   function initPiiRedactionModal() {
     let lastMatches = [];
     const btnScan = document.getElementById('btn-pii-scan-preview');
@@ -783,9 +1276,7 @@
     });
   }
 
-  // -------------------------------------------------------------------------
   // 8. 1-Click Auto-Detect Form Fields
-  // -------------------------------------------------------------------------
   function initAutoDetectFormsModal() {
     let detectedFields = [];
     let priorExistingCount = 0;
@@ -821,7 +1312,7 @@
       updateCommitBtn();
     });
 
-    // ISS-062: Check for prior existing interactive form fields immediately when modal opens
+    // Check for prior existing interactive form fields immediately when
     const inspectPriorFormFields = async () => {
       priorExistingCount = 0;
       priorExistingPages = [];
@@ -963,9 +1454,7 @@
     });
   }
 
-  // -------------------------------------------------------------------------
   // 9. In-Place Embedded Image Replace & Interactive Crop Studio
-  // -------------------------------------------------------------------------
   function getPdfRectFromObject(obj, pageModel) {
     if (obj && obj.originalImageInfo) {
       if (Array.isArray(obj.originalImageInfo.bbox) && obj.originalImageInfo.bbox.length >= 4) {
@@ -1194,9 +1683,7 @@
     });
   }
 
-  // -------------------------------------------------------------------------
   // Boot Once DOM Is Ready
-  // -------------------------------------------------------------------------
   function bootOfficeSuite() {
     initOfficeToPdfModal();
     initPptxAndPdfa();

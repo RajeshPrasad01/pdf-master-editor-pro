@@ -95,7 +95,7 @@
           else target = 4;
         } else {
           const wanted = parseInt(userRowPref, 10);
-          // Safety guard: never allow buttons to collide if window shrinks narrower than chosen row count
+          // Safety guard: never allow buttons to collide if window shrinks
           if (wanted === 2 && avail < 1155) target = (avail >= 780) ? 3 : 4;
           else if (wanted === 3 && avail < 780) target = 4;
           else target = wanted;
@@ -121,7 +121,7 @@
     if (pref === 'focus') return 'focus';
     if (pref === 'studio') return 'studio';
     if (pref === 'classic') return vw < 768 ? 'mobile' : 'classic';
-    // Auto (Smart Fit): wide monitors (>=1800px) -> Studio 3-Pane, phones (<768px) -> Touch Compact, laptops/tablets -> Classic Ribbon
+    // Auto (Smart Fit): wide monitors (>=1800px) -> Studio 3-Pane, phones
     if (vw >= 1800) return 'studio';
     if (vw < 768) return 'mobile';
     return 'classic';
@@ -182,7 +182,7 @@
     }
 
     if (activeLayout === 'focus') {
-      // Collapse full chrome panels so Focus Mode delivers an unobstructed edge-to-edge canvas
+      // Collapse full chrome panels so Focus Mode delivers an unobstructed
       if (sb && !sb.classList.contains('opt2-collapsed')) {
         sb.classList.add('opt2-collapsed');
         studioAutoOpenedSidebar = false;
@@ -198,7 +198,7 @@
     }
 
     if (activeLayout === 'studio') {
-      // On desktop/wide displays, dock Left Pages Drawer; on wide monitors (>=1680px explicit Studio or >=1800px Auto), also dock Right Comments side-by-side
+      // On desktop/wide displays, dock Left Pages Drawer
       const canDockLeft = vw >= 1100;
       const canDockRight = (userLayoutPref === 'studio') ? (vw >= 1520) : (vw >= 1800);
 
@@ -246,7 +246,7 @@
       return;
     }
 
-    // Switching back to Classic or Mobile: cleanly retract panels auto-opened by Studio (or both side drawers when explicitly choosing Classic Ribbon)
+    // Switching back to Classic or Mobile: cleanly retract panels
     const shouldCollapseLeft = studioAutoOpenedSidebar || (isExplicitPick && activeLayout === 'classic');
     if (shouldCollapseLeft && sb && !sb.classList.contains('opt2-collapsed')) {
       sb.classList.add('opt2-collapsed');
@@ -361,7 +361,7 @@
     document.documentElement.classList.add('theme-switching');
     document.documentElement.setAttribute('data-theme', mode);
     document.documentElement.setAttribute('data-theme-preset', resolvedId);
-    // Force atomic synchronous style flush so all buttons/cards snap to the new theme simultaneously
+    // Force atomic synchronous style flush so all buttons/cards snap to
     void document.documentElement.offsetHeight;
     window.requestAnimationFrame(() => {
       document.documentElement.classList.remove('theme-switching');
@@ -511,7 +511,7 @@
     });
     applyWorkspaceLayout(userLayoutPref, { persist: false, explicit: false });
 
-    // Re-sync layout & Studio docking once user enters editor from landing page
+    // Re-sync layout & Studio docking once user enters editor from
     const rootObserver = new MutationObserver(() => {
       if (!document.documentElement.classList.contains('landing-active')) {
         applyWorkspaceLayout(userLayoutPref, { persist: false, explicit: false, forceDockSync: true });
@@ -577,7 +577,7 @@
       });
     }
 
-    // Hover/press "Peek" button inside Appearance modal makes the card translucent to preview the full live workspace
+    // Hover/press "Peek" button inside Appearance modal makes the card
     const btnPeek = document.getElementById('btn-ap-peek');
     if (btnPeek && appearanceModal) {
       const setPeek = (on) => appearanceModal.classList.toggle('is-peeking', Boolean(on));
@@ -657,9 +657,7 @@
       });
     }
 
-    // -----------------------------------------------------------------------
-    // ISS-054: User-Resizable Left Submenu Panel (up to 2x width + retractable)
-    // -----------------------------------------------------------------------
+    // User-Resizable Left Submenu Panel (up to 2x width + retractable)
     const sidebarEl = document.getElementById('app-sidebar');
     const resizeHandle = document.getElementById('sidebar-resize-handle');
 
@@ -765,7 +763,7 @@
       });
     }
 
-    // Clamp saved custom width cleanly on window resize or Studio right-panel toggle so canvas never squishes
+    // Clamp saved custom width cleanly on window resize or Studio
     window.addEventListener('resize', () => {
       try {
         const curCustom = parseInt(document.documentElement.style.getPropertyValue('--opt2-drawer-user-w') || '', 10);
@@ -773,9 +771,7 @@
       } catch (_) {}
     }, { passive: true });
 
-    // -----------------------------------------------------------------------
-    // ISS-058: Right-Edge Compact Navigation Pad + Top View Menu Hook
-    // -----------------------------------------------------------------------
+    // Right-Edge Compact Navigation Pad + Top View Menu Hook
     const navPad = document.getElementById('quick-nav-pad');
     const navToggleBtn = document.getElementById('btn-toggle-nav-pad');
     const navCloseBtn = document.getElementById('btn-close-nav-pad');
@@ -871,7 +867,7 @@
       });
     }
 
-    // Wire Home, End, Left (Prev Page), Right (Next Page), Up (Scroll Up), Down (Scroll Down)
+    // Wire Home, End, Left (Prev Page), Right (Next Page), Up (Scroll
     document.getElementById('qnp-btn-home')?.addEventListener('click', () => {
       const vp = document.getElementById('viewport');
       if (vp) {
@@ -974,7 +970,7 @@
       }, { passive: true });
     }
 
-    // Restore saved Navigation Pad preference cleanly (default closed so workspace stays uncluttered)
+    // Restore saved Navigation Pad preference cleanly
     try {
       if (localStorage.getItem(NAV_PAD_KEY) === 'true') {
         setQuickNavPadOpen(true, false);
@@ -1035,7 +1031,7 @@
       });
     });
 
-    // 4. Persistent Color Square Dropdown (Swatches + Extended 18 Palette + Spectrum + Custom Picker)
+    // 4. Persistent Color Square Dropdown
     const colorTrigger = document.getElementById('btn-color-square-trigger');
     const extWrap = document.getElementById('opt2-ext-swatches');
     const spectrum = document.getElementById('opt2-spectrum-bar');
@@ -1137,7 +1133,7 @@
       });
     }
 
-    // Outside click & Escape dismissal for Color Popover and Account Dropdown, plus Ctrl+Shift+H Focus Toggle
+    // Outside click & Escape dismissal for Color Popover and Account
     document.addEventListener('click', (e) => {
       if (acctMenu && acctMenu.classList.contains('open') && !e.target.closest('#opt2-avatar-anchor')) {
         acctMenu.classList.remove('open');
@@ -1163,7 +1159,7 @@
       }
     });
 
-    // 5. ResizeObserver for Overlap-Proof 2/3/4 Row Fitting + Responsive Layout Re-evaluation
+    // 5. ResizeObserver for Overlap-Proof 2/3/4 Row Fitting + Responsive
     applyRowMode();
     refreshOpt2AccountMenu();
     const nativeColor = document.getElementById('tool-color');

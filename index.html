@@ -60,7 +60,7 @@
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Inter:wght@400;500;600;700&family=Lato:wght@400;700&family=Merriweather:ital,wght@0,400;0,700;1,400&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Serif+Devanagari:wght@400;600;700&family=Open+Sans:wght@400;600;700&family=Oswald:wght@500;600&family=Playfair+Display:ital,wght@0,600;1,400&family=Raleway:wght@400;600&family=Roboto+Mono:wght@400;500&family=Roboto:ital,wght@0,400;0,500;0,700;1,400&display=swap"></noscript>
 
   <!-- Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=3.2.1">
+  <link rel="stylesheet" href="css/styles.css?v=3.2.4">
 
   <!-- Silence Fabric.js WebGL diagnostic log -->
   <script>
@@ -3947,7 +3947,7 @@
     </div>
   </div>
 
-  <!-- 12. Common Shapes Library Modal (Vector Gallery + Draw-on-Page) -->
+  <!-- 12. Common Shapes Library Modal (Draw.io / MS Word–style Vector Gallery + Draw-on-Page) -->
   <div class="modal-overlay" id="modal-shapes-library">
     <div class="modal-card cf-modal-card shapes-modal-card">
       <div class="cf-modal-header shapes-modal-header">
@@ -4651,13 +4651,14 @@
                 <span class="os-preview-ext-pill" id="office-preview-ext">DOC</span>
                 <span id="office-preview-name" style="overflow:hidden;text-overflow:ellipsis;">document.docx</span>
               </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+              <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
                 <span id="office-preview-meta" style="font-size:11px;color:var(--opt2-muted,#64748b);"></span>
+                <button type="button" class="btn cf-btn-sm os-back-grid-btn" id="btn-office-back-grid" style="display:none;">&larr; Grid</button>
                 <button type="button" class="btn cf-btn-sm" id="btn-office-change-file">Add / Drop Another</button>
               </div>
             </div>
             <div class="os-preview-stage" id="office-preview-stage"></div>
-            <div class="os-preview-hint">Drop another document anywhere in this box to preview &amp; queue it.</div>
+            <div class="os-preview-hint" id="office-preview-hint">Drag tiles to reorder &bull; Drag outside to remove &bull; Click any file below to enlarge</div>
           </div>
         </div>
         <div id="office-file-list" class="os-file-list" style="display:none;"></div>
@@ -5287,13 +5288,13 @@
   <script defer src="js/input-validator.js?v=1.3.0"></script>
   <script defer src="js/mobile-compat.js?v=2.2.0"></script>
   <script defer src="js/responsive-header.js?v=3.1.0"></script>
-  <script defer src="js/streaming-memory-manager.js?v=3.0.0"></script>
-  <script defer src="js/inline-text-editor.js?v=2.5.2"></script>
+  <script defer src="js/streaming-memory-manager.js?v=3.1.1"></script>
+  <script defer src="js/inline-text-editor.js?v=2.7.0"></script>
   <script defer src="js/interactive-table-overlay.js?v=2.1.1"></script>
-  <script defer src="js/pdf-editor-engine.js?v=2.9.1"></script>
-  <script defer src="js/app.js?v=3.1.3"></script>
-  <script defer src="js/commercial-features.js?v=2.9.1"></script>
-  <script defer src="js/office-suite.js?v=2.8.1"></script>
+  <script defer src="js/pdf-editor-engine.js?v=3.0.0"></script>
+  <script defer src="js/app.js?v=3.3.1"></script>
+  <script defer src="js/commercial-features.js?v=2.9.2"></script>
+  <script defer src="js/office-suite.js?v=3.0.1"></script>
   <script defer src="js/form-builder.js?v=2.6.0"></script>
   <script defer src="js/cert-signing.js?v=2.9.0"></script>
   <script defer src="js/status-bar.js?v=2.3.4"></script>

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Version-v0.2.1-2563EB?style=for-the-badge" alt="Version v0.2.1"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Version-v0.2.2-2563EB?style=for-the-badge" alt="Version v0.2.2"></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/Streaming-Up%20to%202%20GB-059669?style=for-the-badge" alt="Streaming up to 2 GB">
   <a href="https://ghcr.io/rajeshprasad01/pdf-master-editor-pro"><img src="https://img.shields.io/badge/Docker-Multi--Arch%20(GHCR)-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker Multi-Arch (GHCR)"></a>
@@ -38,61 +38,61 @@ Captured directly from our self-hosted v0.2 engine using our original copyright-
 <table>
   <tr>
     <td width="50%" valign="top">
+      <p><strong>01. Live Workspace</strong></p>
       <p align="center"><img src="assets/v02_showcase/clip_01_workspace_zoom.gif" alt="Live Workspace Zoom and Quick Navigation" width="100%" /></p>
-      <strong>01. Live Workspace</strong><br/>
       Explore 2 GB files smoothly with live zoom controls, word-count status bar, and a compact Quick Navigation pad. Jump across pages cleanly without saturating browser RAM.
     </td>
     <td width="50%" valign="top">
+      <p><strong>02. Edit Text</strong> &nbsp;<img src="https://img.shields.io/badge/Unique_Feature-2563EB?style=flat-square" alt="Unique Feature" align="absmiddle" /></p>
       <p align="center"><img src="assets/v02_showcase/clip_02_edit_text_merge.gif" alt="Edit Text Inline Reflow and Paragraph Merge" width="100%" /></p>
-      <strong>02. Edit Text</strong> &nbsp;<code>Unique Edge</code><br/>
-      Click existing PDF sentences to type inline, auto-match fonts, and merge broken paragraphs cleanly via Backspace reflow. Revise documents in seconds without breaking page layout.
+      Click existing PDF sentences to type inline with span-level color &amp; style isolation, box-fenced editing, auto-matched fonts, and clean Backspace paragraph reflow.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
+      <p><strong>03. Digital Signing</strong></p>
       <p align="center"><img src="assets/v02_showcase/snap_03_cert_signing.png" alt="PAdES Digital Certificate Signing" width="100%" /></p>
-      <strong>03. Digital Signing</strong><br/>
       Sign approvals using PAdES X.509 certificates, handwritten ink graphics, SHA-256/512 hashing, and RFC 3161 timestamps. Protect private keys strictly inside volatile RAM.
     </td>
     <td width="50%" valign="top">
+      <p><strong>04. OCR &amp; Export</strong></p>
       <p align="center"><img src="assets/v02_showcase/snap_04_ocr_convert.png" alt="Offline OCR and Format Export" width="100%" /></p>
-      <strong>04. OCR &amp; Export</strong><br/>
-      Convert paper scans with multi-column offline OCR plus Accept/Reject preview and export targeted pages to Word, PowerPoint, styled Tables-Only Excel, or PDF/A-2b.
+      Convert scans with multi-column offline OCR plus editable Word reconstruction, and export targeted pages to DOCX, PPTX, styled Tables-Only Excel, or PDF/A-2b.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
+      <p><strong>05. Page Organizer</strong></p>
       <p align="center"><img src="assets/v02_showcase/snap_05_page_organizer.png" alt="Visual Page Matrix Organizer" width="100%" /></p>
-      <strong>05. Page Organizer</strong><br/>
-      Reorder, rotate, split, merge, detect &amp; delete blank pages, and apply batch headers, footers, or Bates numbers inside one visual thumbnail matrix.
+      Reorder, rotate, split, merge, detect &amp; delete blank pages, and apply batch headers, footers, or Bates numbers inside a fast viewport-prioritized visual matrix.
     </td>
     <td width="50%" valign="top">
+      <p><strong>06. True Redaction</strong></p>
       <p align="center"><img src="assets/v02_showcase/snap_06_security_redaction.png" alt="Permanent Redaction and AES-256 Security" width="100%" /></p>
-      <strong>06. True Redaction</strong><br/>
       Permanently remove confidential PII (Luhn/Verhoeff verified locally) from underlying PDF content streams with 0.00pt glyph accuracy alongside AES-256 locks.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
+      <p><strong>07. Select &amp; Move</strong> &nbsp;<img src="https://img.shields.io/badge/Unique_Feature-2563EB?style=flat-square" alt="Unique Feature" align="absmiddle" /></p>
       <p align="center"><img src="assets/v02_showcase/clip_07_select_move.gif" alt="Select and Move Objects and Paragraphs" width="100%" /></p>
-      <strong>07. Select &amp; Move</strong> &nbsp;<code>Unique Edge</code><br/>
-      Relocate paragraphs, embedded graphics, or entire styled callout boxes intact with smart background cleanup and paragraph append. Zero leftover artifact boxes.
+      Relocate paragraphs, embedded graphics, or entire styled callout boxes intact with layered overlap isolation, smart background cleanup, and paragraph append.
     </td>
     <td width="50%" valign="top">
+      <p><strong>08. Forms Studio</strong> &nbsp;<img src="https://img.shields.io/badge/Unique_Feature-2563EB?style=flat-square" alt="Unique Feature" align="absmiddle" /></p>
       <p align="center"><img src="assets/v02_showcase/snap_08_forms_studio.png" alt="Forms Studio Auto-Scan and Brand Themes" width="100%" /></p>
-      <strong>08. Forms Studio</strong> &nbsp;<code>Unique Edge</code><br/>
       Auto-scan and convert static fields in one click, build interactive AcroForms, pick custom brand colors, and attach auto-trimmed company logos cleanly.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
+      <p><strong>09. ISO Properties</strong> &nbsp;<img src="https://img.shields.io/badge/Unique_Feature-2563EB?style=flat-square" alt="Unique Feature" align="absmiddle" /></p>
       <p align="center"><img src="assets/v02_showcase/snap_09_iso_properties.png" alt="ISO Document Properties and Forensic Compliance" width="100%" /></p>
-      <strong>09. ISO Properties</strong> &nbsp;<code>Unique Edge</code><br/>
       Review ISO 32000-1 fields, XMP revision timelines, verified PAdES signatures, and engineering page geometry in one structured dialog while honoring email privacy.
     </td>
     <td width="50%" valign="top">
+      <p><strong>10. Shapes &amp; Themes</strong> &nbsp;<img src="https://img.shields.io/badge/Unique_Feature-2563EB?style=flat-square" alt="Unique Feature" align="absmiddle" /></p>
       <p align="center"><img src="assets/v02_showcase/clip_10_shapes_themes.gif" alt="18 Vector Shapes, 10 Live Themes and Focus Mode" width="100%" /></p>
-      <strong>10. Shapes &amp; Themes</strong> &nbsp;<code>Unique Edge</code><br/>
       Place 18 clean vector shapes, preview 10 curated Light and Dark themes live, and switch between Classic, Studio, and edge-to-edge Focus Mode across phones to 4K monitors.
     </td>
   </tr>
@@ -146,9 +146,9 @@ Captured directly from our self-hosted v0.2 engine using our original copyright-
 Pull and run the multi-architecture (`linux/amd64`, `linux/arm64`) container from GitHub Container Registry:
 
 ```bash
-docker pull ghcr.io/rajeshprasad01/pdf-master-editor-pro:v0.2.1
+docker pull ghcr.io/rajeshprasad01/pdf-master-editor-pro:v0.2.2
 docker run -d --name pdf-master-editor-pro -p 8000:8000 \
-  ghcr.io/rajeshprasad01/pdf-master-editor-pro:v0.2.1
+  ghcr.io/rajeshprasad01/pdf-master-editor-pro:v0.2.2
 ```
 
 Or launch with persistent volumes via Docker Compose:
@@ -244,9 +244,10 @@ For private vulnerability reporting, see **[SECURITY.md](SECURITY.md)**.
 - **GitHub CodeQL:** Automated Python &amp; JavaScript static security scanning via [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml) (0 open alerts).
 - **CodeRabbit:** Configured via [`.coderabbit.yaml`](.coderabbit.yaml) for automated pull request reviews.
 - **Dependabot:** Weekly dependency update checks for `pip`, `docker`, and `github-actions` via [`.github/dependabot.yml`](.github/dependabot.yml).
-- **Multi-Arch Docker Build, Trivy CVE Scans &amp; SLSA Provenance (GHCR):** Automated GitHub Actions workflow via [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml) builds `linux/amd64` + `linux/arm64` images, scans both architectures with Trivy (uploaded to **Security &rarr; Code scanning**), and publishes Sigstore SLSA build provenance attestations. Verify any signed release image locally:
+- **Multi-Arch Docker Build, Trivy CVE Scans &amp; SLSA Provenance (GHCR):** Automated GitHub Actions workflow via [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml) builds `linux/amd64` + `linux/arm64` images, scans both architectures with Trivy (uploaded to **Security &rarr; Code scanning**), and publishes Sigstore SLSA build provenance attestations. Authenticate with GitHub CLI / GHCR first, then verify the deployed release tag (or pin an immutable `@sha256:...` digest):
   ```bash
-  gh attestation verify oci://ghcr.io/rajeshprasad01/pdf-master-editor-pro:latest --owner RajeshPrasad01
+  gh auth login
+  gh attestation verify oci://ghcr.io/rajeshprasad01/pdf-master-editor-pro:v0.2.2 --owner RajeshPrasad01
   ```
 
 ---
@@ -257,7 +258,7 @@ For private vulnerability reporting, see **[SECURITY.md](SECURITY.md)**.
 
 - **Core App &amp; PDF Engine (`GNU AGPL-3.0`):** Distributed under [GNU AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.en.html) to comply with **[PyMuPDF (MuPDF)](https://github.com/pymupdf/PyMuPDF/blob/main/COPYING)** *(commercial closed-source deployments require a separate [Artifex Commercial License](https://artifex.com/licensing/))*.
 - **Apache License 2.0 Components:** **[Mozilla PDF.js](https://github.com/mozilla/pdf.js/blob/master/LICENSE)** (`js/vendor/LICENSE-PDFJS-APACHE-2.0.txt`), **[Tesseract OCR](https://github.com/tesseract-ocr/tesseract/blob/main/LICENSE)**, **[QPDF](https://github.com/qpdf/qpdf/blob/main/LICENSE.txt)**, **[OpenCV](https://opencv.org/license/)**, and **[cryptography](https://github.com/pyca/cryptography/blob/main/LICENSE)** (Apache-2.0 / BSD-3-Clause) — see [NOTICE](NOTICE).
-- **MIT / MIT-CMU / BSD-3-Clause / MPL-2.0 Components:** **[Fabric.js](https://github.com/fabricjs/fabric.js/blob/master/LICENSE)**, **[pdf-lib](https://github.com/Hopding/pdf-lib/blob/master/LICENSE.md)**, **[pyHanko](https://github.com/MatthiasValvekens/pyHanko/blob/master/LICENSE)**, **[Pillow](https://github.com/python-pillow/Pillow/blob/main/LICENSE)**, **[openpyxl](https://foss.heptapod.net/openpyxl/openpyxl/-/blob/branch/default/LICENCE.rst)**, **[python-docx](https://github.com/python-openxml/python-docx/blob/master/LICENSE)**, **[python-pptx](https://github.com/scanny/python-pptx/blob/master/LICENSE)**, **[asn1crypto](https://github.com/wbond/asn1crypto/blob/master/LICENSE)**, **[NumPy](https://github.com/numpy/numpy/blob/main/LICENSE.txt)**, and **[certifi](https://github.com/certifi/python-certifi/blob/master/LICENSE)** (MPL-2.0).
+- **MIT / MIT-CMU / BSD-3-Clause / MPL-2.0 Components:** **[Fabric.js](https://github.com/fabricjs/fabric.js/blob/master/LICENSE)**, **[pdf-lib](https://github.com/Hopding/pdf-lib/blob/master/LICENSE.md)**, **[pyHanko](https://github.com/MatthiasValvekens/pyHanko/blob/master/LICENSE)**, **[Pillow](https://github.com/python-pillow/Pillow/blob/main/LICENSE)**, **[openpyxl](https://foss.heptapod.net/openpyxl/openpyxl/-/blob/branch/default/LICENCE.rst)**, **[python-docx](https://github.com/python-openxml/python-docx/blob/master/LICENSE)**, **[python-pptx](https://github.com/scanny/python-pptx/blob/master/LICENSE)**, **[asn1crypto](https://github.com/wbond/asn1crypto/blob/master/LICENSE)**, **[NumPy](https://github.com/numpy/numpy/blob/main/LICENSE.txt)**, **[certifi](https://github.com/certifi/python-certifi/blob/master/LICENSE)** (MPL-2.0), and optional host **[LibreOffice](https://www.libreoffice.org/about-us/licenses/)** (MPL-2.0, not bundled).
 - **Bundled Fonts (`SIL OFL-1.1`):** Carlito, Lato (`fonts/OFL.txt`), Montserrat, Poppins, and Source Sans 3 (`css/fonts/OFL.txt`) — see [SIL Open Font License](https://openfontlicense.org/). Running `download_free_fonts.py` requires explicit `[Y/N]` acceptance of third-party font licenses.
 
 Full compliance details: **[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)** &amp; **[NOTICE](NOTICE)**.

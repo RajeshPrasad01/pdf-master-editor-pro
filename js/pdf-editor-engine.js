@@ -236,7 +236,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
     const tLoadStart = performance.now();
     this.lastLoadTimings = { securityMs: 0, pdfjsInitMs: 0, pagesMetaMs: 0, annotationsMs: 0, totalMs: 0 };
 
-    // Initial check for encryption: skip redundant Base64 POST when Phase 2 serverDocMeta already inspected security!
+    // Initial check for encryption: skip redundant Base64 POST when Phase
     const tSec0 = performance.now();
     if (serverDocMeta && serverDocMeta.docId && !serverDocMeta.isEncrypted) {
       this.docSecurity.isEncrypted = false;
@@ -262,7 +262,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
           this.docSecurity.authType = chkData.authType;
           if (chkData.permissions) this.docSecurity.permissions = chkData.permissions;
 
-          // If unlocked with empty password (e.g. permissions-only password, no user password)
+          // If unlocked with empty password (e.g
           if (chkData.decrypted_pdf_base64) {
             const binStr = atob(chkData.decrypted_pdf_base64);
             const decArr = new Uint8Array(binStr.length);
@@ -312,7 +312,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
       });
     } else {
       const pdfjsBuffer = (initialDecryptedBuffer || rawCopy).slice(0);
-      // Load with PDF.js for rendering with consistent authentic embedded PDF font data (Acrobat-faithful!)
+      // Load with PDF.js for rendering with consistent authentic embedded
       loadingTask = pdfjsLib.getDocument({
         data: pdfjsBuffer,
         useSystemFonts: true,
@@ -347,7 +347,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
     this.pdfjsDoc = loadedPdfjsDoc;
     this.lastLoadTimings.pdfjsInitMs = Math.round(performance.now() - tPdfjs0);
 
-    // Preserve decrypted working buffer when available (null in pure Phase 3 zero-RAM range streaming mode!)
+    // Preserve decrypted working buffer when available
     const sharedWorkingBuffer = initialDecryptedBuffer || rawCopy;
     this.originalFileBytes = sharedWorkingBuffer;
     this.activeDocSignature = rawCopy ? this.computeDocumentSignature(rawCopy) : `STREAMSIG_${this.serverDocId}_${serverDocMeta ? serverDocMeta.fileSize : 0}`;
@@ -364,8 +364,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
     reportProgress(0.60, `Reading document structure (${pageCount} pages)...`);
     const tMeta0 = performance.now();
     const baseTs = Date.now();
-    // Phase 3 Instant-Open: when serverDocMeta.pages already supplies exact page dimensions, populate ALL pages in <1 ms
-    // without calling pdfjsDoc.getPage(1..1000) across the network (keeping disableAutoFetch truly lazy!).
+    // Instant-Open: when serverDocMeta.pages already supplies exact page
     if (useTrueRangeStreaming && serverDocMeta && Array.isArray(serverDocMeta.pages) && serverDocMeta.pages.length === pageCount) {
       for (let i = 0; i < pageCount; i++) {
         const sp = serverDocMeta.pages[i];
@@ -445,7 +444,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
       reportProgress(0.86, 'Decrypting secured content...');
       await this.decryptAndInitialize(this.docSecurity.currentPassword || '');
     } else if (pageCount > 20 || isMobileDev) {
-      // Large PDF or mobile device: run image-rect scan asynchronously in background so opening is instant!
+      // Large PDF or mobile device: run image-rect scan asynchronously in
       this.extractImageRects(this.serverDocId ? null : sharedWorkingBuffer, loadToken).catch(() => {});
     } else {
       reportProgress(0.86, 'Scanning page vector assets...');
@@ -454,7 +453,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
 
     if (loadToken !== this._loadGenerationToken) return this.pages;
 
-    // Extract native PDF annotations: non-blocking background fetch for large streaming docs so Page 1 opens instantaneously!
+    // Extract native PDF annotations: non-blocking background fetch for
     const tAnnot0 = performance.now();
     const fetchAnnotationsAsync = async () => {
       try {
@@ -623,8 +622,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
     if (!this.pages || this.pages.length === 0) {
       return this.originalFileBytes || null;
     }
-    // Phase 3 on-demand fallback: if opened via zero-RAM HTTP 206 range streaming (no full ArrayBuffer in browser heap),
-    // fetch the current server-assembled binary PDF only when a legacy client tool explicitly requests full bytes!
+    // on-demand fallback: if opened via zero-RAM HTTP 206 range streaming
     if (!this.originalFileBytes && this.serverDocId) {
       try {
         const hdrs = {};
@@ -639,16 +637,14 @@ window.PDFEditorEngine = class PDFEditorEngine {
           this.pages.forEach(p => { if (p && !p.sourcePdfBytes && !p.isBlank) p.sourcePdfBytes = buf; });
           const isSeq = this.pages.every((p, idx) => p && !p.isBlank && !p._rotationDirty && (typeof p.originalPageIndex !== 'number' || p.originalPageIndex === idx));
           if (isSeq) return buf;
-          // Otherwise fall through to in-place reorder/subset block below so Arrange Page Matrix order is applied!
+          // Otherwise fall through to in-place reorder/subset block below so
         }
       } catch (eSync) {
         console.warn('[getSynchronizedPdfBytes] On-demand server fetch notice:', eSync);
       }
     }
     try {
-      // Fast-path: when every page already references the exact same underlying PDF buffer
-      // in sequential order 0..N-1 with no blank/reordered/deleted/client-rotated pages,
-      // return the native bytes directly so PDF Catalog Bookmarks, AcroForms, Metadata & CropBox stay 100% intact!
+      // Fast-path: when every page already references the exact same
       const firstBytes = this.pages[0] && this.pages[0].sourcePdfBytes;
       const totalDocPages = this.pdfjsDoc ? (this.pdfjsDoc.numPages || 0) : 0;
       if (firstBytes && totalDocPages === this.pages.length) {
@@ -670,9 +666,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
         return this.originalFileBytes || null;
       }
 
-      // In-place reorder/subset fast path when all pages come from the same base PDF buffer:
-      // re-links /Pages /Kids in-place so /AcroForm fields, widgets, links & bookmarks stay 100% intact
-      // after Pages -> Arrange Page Matrix reordering or page deletions!
+      // In-place reorder/subset fast path when all pages come from the same
       let outputPdfDoc = null;
       const sameSourceBytes = firstBytes || this.originalFileBytes;
       const allSameSrc = Boolean(
@@ -743,7 +737,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
       const syncBuffer = syncBytes.buffer;
       this.originalFileBytes = syncBuffer;
 
-      // Refresh PDF.js document so pageModel.originalPageIndex === idx never desyncs with this.pdfjsDoc
+      // Refresh PDF.js document so pageModel.originalPageIndex === idx
       const oldDoc = this.pdfjsDoc;
       let syncedPdfjsDoc = null;
       try {
@@ -831,7 +825,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
     const insertPosition = (atIndex < 0 || atIndex > this.pages.length) ? this.pages.length : atIndex;
     this.pages.splice(insertPosition, 0, ...insertedPages);
 
-    // Synchronize unified PDF stream immediately so merged pages survive subsequent edits/saves
+    // Synchronize unified PDF stream immediately so merged pages survive
     try {
       await this.getSynchronizedPdfBytes();
     } catch (errMergeSync) {
@@ -958,7 +952,6 @@ window.PDFEditorEngine = class PDFEditorEngine {
   }
 
 
-
   /**
    * Export final PDF containing all page reorderings, deletions, blackout redactions,
    * highlights, added text, images, and drawings.
@@ -967,9 +960,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
   async exportPDF(options = {}) {
     const skipReEncryption = Boolean(options && options.skipReEncryption);
 
-    // Byte-Exact Signed PDF Preservation: if this document was cryptographically signed via
-    // CertSigningStudio and ZERO subsequent visual edits, page reorders, or rotations were applied,
-    // return the exact untouched signed bytes so /ByteRange integrity stays 100% valid in Adobe Acrobat!
+    // Byte-Exact Signed PDF Preservation: if this document was
     if (this._certSignedExactBytes && Array.isArray(this.pages) && this.pages.length > 0) {
       const untouched = this.pages.every((p, idx) => {
         if (!p || p.isBlank || p._rotationDirty) return false;
@@ -1005,7 +996,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
       console.warn('[exportPDF] Awaiting interactive table commit notice:', eTblCommit);
     }
 
-    // Hydrate temporary 1:1 Fabric canvases for any LRU-evicted pages that contain stored overlays
+    // Hydrate temporary 1:1 Fabric canvases for any LRU-evicted pages
     const tempExportCanvases = [];
     if (typeof window !== 'undefined' && window.StreamingMemoryManager && window.StreamingMemoryManager.overlayStore) {
       const oStore = window.StreamingMemoryManager.overlayStore;
@@ -1026,7 +1017,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
     }
 
     try {
-    // Pre-synchronize multi-page document buffer to ensure all pages share a continuous stream
+    // Pre-synchronize multi-page document buffer to ensure all pages
     try {
       if (typeof this.getSynchronizedPdfBytes === 'function') {
         await this.getSynchronizedPdfBytes();
@@ -1035,9 +1026,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
       console.warn('[exportPDF] Pre-export buffer sync notice:', errSync);
     }
 
-    // Preserve internal /GoTo hyperlinks, outlines, and interactive AcroForm widgets 100% intact
-    // by editing the base PDFDocument in-place whenever all pages originate from originalFileBytes
-    // (including pure page reorderings / deletions from Pages -> Arrange Page Matrix!).
+    // Preserve internal /GoTo hyperlinks, outlines, and interactive
     let outputPdfDoc = null;
     let inPlacePages = null;
     try {
@@ -1060,8 +1049,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
           outputPdfDoc = loadedDoc;
           inPlacePages = outputPdfDoc.getPages();
         } else if (uniqueValid && loadedDoc.catalog && typeof loadedDoc.catalog.Pages === 'function') {
-          // Pure page reorder or page removal (e.g. moving an inserted Form page in Arrange Page Matrix):
-          // re-link /Pages /Kids in-place so /AcroForm, /Fields, and every widget stay 100% intact & fillable!
+          // Pure page reorder or page removal (e.g
           const origPages = loadedDoc.getPages().slice();
           const pagesNode = loadedDoc.catalog.Pages();
           const pagesRef = loadedDoc.catalog.get(PDFLib.PDFName.of('Pages'));
@@ -1102,7 +1090,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
             if (s) outputPdfDoc.setSubject(s);
             if (k) {
               const kStr = String(k);
-              // Preserve structured PDFEDITOR_* JSON markers intact without stripping commas! (Issue 23)
+              // Preserve structured PDFEDITOR_* JSON markers intact without
               if (kStr.includes('PDFEDITOR_HF_RECTS:') || kStr.includes('PDFEDITOR_HF_SLOTS:')) {
                 outputPdfDoc.setKeywords([kStr]);
               } else {
@@ -1161,7 +1149,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
           }
         }
 
-        // Failsafe: if copy failed and page is not yet added, attempt originalFileBytes copy
+        // Failsafe: if copy failed and page is not yet added, attempt
         if (!page && this.originalFileBytes) {
           try {
             let origDoc = pdfDocCache.get(this.originalFileBytes);
@@ -1186,7 +1174,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
         page.setRotation(PDFLib.degrees(((pageModel.rotation || 0) % 360 + 360) % 360));
       }
 
-      // Ensure page dictionary contains standard PDF Transparency Group for seamless alpha compositing
+      // Ensure page dictionary contains standard PDF Transparency Group for
       if (page && page.node) {
         try {
           page.node.set(
@@ -1202,7 +1190,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
         }
       }
 
-      // Helper to parse any color format (hex 3/6, rgb, rgba, named) to PDFLib RGB (0.0 - 1.0)
+      // Helper to parse any color format (hex 3/6, rgb, rgba, named) to
       const hexToPdfRgb = (colorStr, def) => {
         const fallback = def || { r: 0, g: 0, b: 0 };
         if (!colorStr || typeof colorStr !== 'string') return PDFLib.rgb(fallback.r, fallback.g, fallback.b);
@@ -1264,14 +1252,14 @@ window.PDFEditorEngine = class PDFEditorEngine {
         return PDFLib.rgb(fallback.r, fallback.g, fallback.b);
       };
 
-      // Burn Fabric.js Overlay Objects (Text, Blackout Rectangles, Highlights, Images, Drawings)
+      // Burn Fabric.js Overlay Objects
       if (pageModel.fabricCanvas) {
         const fc = pageModel.fabricCanvas;
-        // Purge any transient/selection overlays before checking for user annotations
+        // Purge any transient/selection overlays before checking for user
         const transientObjs = fc.getObjects().filter(o => o.isPdfImageSelection || o.isSelectionBox || o._isTemp || o.name === 'selectionOverlay');
         transientObjs.forEach(o => fc.remove(o));
 
-        // Deduplicate ONLY exact duplicate promoted image instances (preserving intentional pasted copies)
+        // Deduplicate ONLY exact duplicate promoted image instances
         const seenPromoted = new Set();
         fc.getObjects().forEach(o => {
           if (o.isPromotedPdfImage && o.originalImageInfo && !o._isUserCopy) {
@@ -1284,7 +1272,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
           }
         });
 
-        // Detect actual user-authored annotations (including zero-height horizontal or zero-width vertical lines)
+        // Detect actual user-authored annotations
         const realObjects = fc.getObjects().filter(o =>
           !o.isPdfImageSelection &&
           !o.isSelectionBox &&
@@ -1340,7 +1328,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
               if (width <= 0) continue;
               if (!isLineObj && height <= 0) continue;
 
-              // PDF coordinates: origin (0, 0) is at bottom-left corner with CropBox offset respected
+              // PDF coordinates: origin (0, 0) is at bottom-left corner with
               const pdfX = left + cropOffsetX;
               const pdfY = (dynamicPageHeight - bottom) + cropOffsetY;
 
@@ -1356,8 +1344,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
                 continue;
               }
 
-              // Solid borderless whiteout / legacy text deletion masks: draw pure vector PDF rect with borderWidth 0
-              // (never rasterize 3x RGBA PNG with 1px transparent black-RGB edge halo that shows boxes in Chrome!)
+              // Solid borderless whiteout / legacy text deletion masks: draw pure
               if (targetObj.isTextDeletionMask || targetObj.isWhiteoutRect) {
                 let fillRgb = PDFLib.rgb(1, 1, 1);
                 if (typeof targetObj.fill === 'string' && /^#[0-9a-f]{6}$/i.test(targetObj.fill)) {
@@ -1379,16 +1366,14 @@ window.PDFEditorEngine = class PDFEditorEngine {
                 continue;
               }
 
-              // Non-Latin / Hindi / Devanagari Unicode text (outside WinAnsi 0x00-0xFF) cannot be encoded
-              // by PDF-lib StandardFonts — export it as a razor-sharp 3x DPI transparent PNG using the
-              // browser's native HarfBuzz OpenType Indic shaper so every matra & conjunct exports flawlessly!
+              // Non-Latin / Hindi / Devanagari Unicode text (outside WinAnsi
               const isTextObj = targetObj.type === 'i-text' || targetObj.type === 'textbox' || targetObj.type === 'text';
               const hasNonWinAnsiText = isTextObj && /[^\x00-\xFF]/.test(String(targetObj.text || ''));
               if (isTextObj && !hasNonWinAnsiText) {
                 continue;
               }
 
-              // Render high-resolution transparent PNG overlay (keeps alpha even with overlapping erasers)
+              // Render high-resolution transparent PNG overlay
               realObjects.forEach((o, idx) => {
                 if (idx === objIdx) {
                   o.visible = true;
@@ -1425,7 +1410,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
               });
             }
           } finally {
-            // ALWAYS restore visibilities, dimensions, and zoom even if an error occurred
+            // ALWAYS restore visibilities, dimensions, and zoom even if an error
             realObjects.forEach((o, idx) => {
               o.visible = prevVisibilities[idx];
             });
@@ -1436,8 +1421,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
             fc.renderAll();
           }
 
-          // Burn Native Latin Text Objects (True ISO 32000-1 text streams with BT, Tf, Tm, Tj, ET)
-          // Non-WinAnsi / Hindi / Indic text objects were already exported via 3x DPI shaped PNG above!
+          // Burn Native Latin Text Objects
           const textObjects = realObjects.filter(o =>
             (o.type === 'i-text' || o.type === 'textbox' || o.type === 'text') &&
             !/[^\x00-\xFF]/.test(String(o.text || ''))
@@ -1499,7 +1483,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
             const pageW = (typeof pageModel.width === 'number' && Number.isFinite(pageModel.width) && pageModel.width > 0) ? pageModel.width : (page.getWidth ? page.getWidth() : 595.28);
             const maxAllowedX = Math.max(left + 40, pageW - 18);
 
-            // Watermark dedicated export: preserves rotation angle, true center placement, and alpha opacity
+            // Watermark dedicated export: preserves rotation angle, true center
             if (textObj.isWatermark) {
               const wmAngle = (typeof textObj.angle === 'number') ? textObj.angle : -45;
               const wmOpacity = (typeof textObj.opacity === 'number') ? textObj.opacity : 0.3;
@@ -1539,7 +1523,6 @@ window.PDFEditorEngine = class PDFEditorEngine {
             }
 
             // Extract true wrapped lines from fabric.Textbox (_textLines / textLines)
-            // so text boxes wrap cleanly according to their bounded container width
             let lines = [];
             if (textObj._textLines && textObj._textLines.length > 0) {
               lines = textObj._textLines.map(l => (Array.isArray(l) ? l.join('') : (typeof l === 'string' ? l : (l.text || ''))));
@@ -1558,7 +1541,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
               const rawLine = lines[lIdx];
               if (!rawLine && rawLine !== '') continue;
 
-              // Advance charCursor past any newlines or line breaks in textContent between wrapped lines
+              // Advance charCursor past any newlines or line breaks in textContent
               while (charCursor < textContent.length && (textContent[charCursor] === '\n' || textContent[charCursor] === '\r')) {
                 charCursor++;
               }
@@ -1663,7 +1646,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
 
               if (chunks.length > 0) {
                 const rawCharSpacing = (typeof textObj.charSpacing === 'number' && Number.isFinite(textObj.charSpacing)) ? textObj.charSpacing : 0;
-                // Compute total line width first to honor left / center / right textAlign and calibrated charSpacing
+                // Compute total line width first to honor left / center / right
                 const measuredChunks = [];
                 let totalLineW = 0;
                 for (const chunk of chunks) {
@@ -1709,7 +1692,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
                       color: bgRgb
                     });
                     if (chunk.isRedact) {
-                      // Also register for server-side stream sanitization so anything beneath the redacted textbox span is destroyed too
+                      // Also register for server-side stream sanitization so anything
                       const topY = pageH - (rectY + rectH) + cropOffsetY;
                       inlineTextRedactions.push({
                         pageIndex: i,
@@ -1828,8 +1811,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
       }
     }
 
-    // ── Object-attached hyperlinks (image / text box / table / shape): rect follows the object's CURRENT
-    //    position, rotation and scale, so rotating an image rotates its clickable area too. ────────────────
+    // ── Object-attached hyperlinks (image / text box / table / shape)
     try {
       const outPages = outputPdfDoc.getPages();
       for (let li = 0; li < this.pages.length; li++) {
@@ -1871,14 +1853,14 @@ window.PDFEditorEngine = class PDFEditorEngine {
       console.warn('[exportPDF] Object hyperlink pass notice:', exLink);
     }
 
-    // Append active user's Full Name (and conditionally E-mail when privacy checkbox is unchecked) into PDF metadata
+    // Append active user's Full Name (and conditionally E-mail when
     if (typeof window.applyUserMetadataToPdfDoc === 'function') {
       window.applyUserMetadataToPdfDoc(outputPdfDoc);
     }
 
     let pdfBytes = await outputPdfDoc.save();
 
-    // Helper to compute canonical bounding box in 1.0x PostScript points using 2D affine matrix transformations
+    // Helper to compute canonical bounding box in 1.0x PostScript points
     const getObjBBox = (o) => {
       if (!o) return { left: 0, top: 0, width: 0, height: 0 };
       if (o.type === 'line' && typeof o.calcLinePoints === 'function' && typeof o.calcTransformMatrix === 'function' && typeof fabric !== 'undefined' && fabric.util && fabric.util.transformPoint) {
@@ -1979,7 +1961,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
       };
     };
 
-    // Stream-level Destructive Sanitization for all Redactions (canvas boxes + inline textbox redactions)
+    // Stream-level Destructive Sanitization for all Redactions
     const allRedactions = [...inlineTextRedactions];
     for (let i = 0; i < this.pages.length; i++) {
       const p = this.pages[i];
@@ -2005,7 +1987,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
       }
     }
 
-    // Sync native PDF annotations (Highlights, Underlines, Strikethroughs, Comments)
+    // Sync native PDF annotations
     const activeAnnotations = [];
     for (let i = 0; i < this.pages.length; i++) {
       const p = this.pages[i];
@@ -2049,10 +2031,10 @@ window.PDFEditorEngine = class PDFEditorEngine {
               strokeWidth: Math.round(sw) || o.strokeWidth || 2
             });
           }
-          // Note: textbox underlines are already rendered into the PDF content stream above (no duplicate annotation)
+          // textbox underlines are already rendered into the PDF content stream
         });
 
-        // 2. Comments: Export every comment in pageComments with its exact canonical coordinates, colors, and text
+        // 2. Comments: Export every comment in pageComments with its exact
         pageCommentsList.forEach(sc => {
           if (!sc || !sc.rect) return;
           const sLeft = sc.rect.left;
@@ -2063,8 +2045,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
             ? [sc.anchorX, sc.anchorY]
             : [sLeft + sWidth, sTop + (sHeight / 2)];
 
-          // Requirement 1: While saving, the comment pin must ALWAYS be right beside the commented object/text,
-          // even if the user dragged the comment card or pin to a distant corner in the interactive canvas.
+          // Requirement 1: While saving, the comment pin must ALWAYS be right
           const dynPageH = (typeof p.height === 'number' && Number.isFinite(p.height) && p.height > 0) ? p.height : 841.89;
           const savePinX = (sLeft + sWidth + 8 < effPageW - 24)
             ? (sLeft + sWidth + 8)
@@ -2136,11 +2117,11 @@ window.PDFEditorEngine = class PDFEditorEngine {
     }
 
     if (allRedactions.length > 0 && !redactionsAppliedByServer) {
-      // Never swallow redaction failure — abort export rather than leaking unredacted text!
+      // Never swallow redaction failure
       pdfBytes = await this.applyTrueRedactions(pdfBytes, allRedactions);
     }
 
-    // Retain AES-256 password protection on save if document is protected (never silently export plaintext!)
+    // Retain AES-256 password protection on save if document is protected
     if (!skipReEncryption && this.docSecurity && this.docSecurity.isEncrypted) {
       const b64 = this.arrayBufferToBase64(pdfBytes.buffer || pdfBytes);
       const userPw = this.docSecurity.currentPassword || '';
@@ -2326,9 +2307,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
    * Extracts deep multi-category properties and forensic indicators from the loaded PDF
    */
   async getDocumentProperties(activePageIndex = 0) {
-    // Primary Path: Query authoritative ISO 32000-1 / XMP backend endpoint (/api/document-properties)
-    // Works accurately in BOTH Streaming Mode (reads server disk doc + history.jsonl directly!) and
-    // Standard Mode (full PyMuPDF font resolution, real permissions, cryptographic /Sig verification, XMP History).
+    // Primary Path: Query authoritative ISO 32000-1 / XMP backend endpoint
     try {
       const smm = (typeof window !== 'undefined') ? window.StreamingMemoryManager : null;
       const docId = (smm && smm.isStreamingEnabled && smm.isStreamingEnabled() && smm.activeServerDocId) ? smm.activeServerDocId : '';
@@ -2337,9 +2316,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
         password: (this.docSecurity && this.docSecurity.currentPassword) ? this.docSecurity.currentPassword : ''
       };
       if (this._certSignedExactBytes) {
-        // CRITICAL (ISS-048): Digitally signed PDFs intentionally skip streaming re-sync so qpdf/sanitizer
-        // never alters /ByteRange. Always send exact signed bytes to /api/document-properties while still
-        // passing docId (if present) so session_history merges into Changes & History!
+        // Digitally signed PDFs intentionally skip streaming re-sync so
         payload.pdf_base64 = this.arrayBufferToBase64(this._certSignedExactBytes);
         if (docId) payload.docId = docId;
       } else if (docId) {
@@ -2508,7 +2485,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
       props.engineering.aspectRatio = `${orientation} (${(wPt / hPt).toFixed(2)} : 1)`;
     }
 
-    // 3. Binary Forensic Scan on originalFileBytes (bounded sampling to avoid multi-MB UI freeze)
+    // 3. Binary Forensic Scan on originalFileBytes
     if (this.originalFileBytes) {
       try {
         const u8 = new Uint8Array(this.originalFileBytes);
@@ -2696,7 +2673,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
         const imgCountVal = Math.max(totalExtractedImages, imageMatches ? imageMatches.length : 0);
         props.engineering.imageCount = imgCountVal > 0 ? `${imgCountVal} Image(s)` : '0 (None)';
 
-        // Vector layout descriptor (avoid scanning binary image streams with false-positive operator regex)
+        // Vector layout descriptor
         props.engineering.vectorCount = `${this.pages ? this.pages.length : 0} Vector Page Stream(s)`;
 
         // Geospatial detection
@@ -2837,8 +2814,12 @@ window.PDFEditorEngine = class PDFEditorEngine {
     }
     const newBytes = newBytesU8.buffer;
 
-    // Update in-memory PDF representations
-    await this.applyNewPdfBytes(newBytes, pageIndex, json.remaining_rects);
+    // Update in-memory PDF representations AND sync deleted image removal
+    await this.applyNewPdfBytes(newBytes, pageIndex, json.remaining_rects, {
+      markRedacted: true,
+      action: 'DELETE_PDF_IMAGE',
+      sourcePageIndex: opPageIndex
+    });
 
     return {
       prevBytes,
@@ -2983,10 +2964,10 @@ window.PDFEditorEngine = class PDFEditorEngine {
    * this.pdfjsDoc for the remaining pages (keeps all 170 untouched pages instant and zero-overhead!).
    * Full document splicing happens lazily on Save/Export via getSynchronizedPdfBytes().
    */
-  async applySinglePageMutation(pageIndex, singlePageArrayBuffer, newImageRects = null) {
+  async applySinglePageMutation(pageIndex, singlePageArrayBuffer, newImageRects = null, opts = {}) {
     this._certSignedExactBytes = null;
     if (!this.pages || pageIndex < 0 || pageIndex >= this.pages.length) {
-      return this.applyNewPdfBytes(singlePageArrayBuffer, pageIndex, newImageRects);
+      return this.applyNewPdfBytes(singlePageArrayBuffer, pageIndex, newImageRects, opts);
     }
     const targetPage = this.pages[pageIndex];
     const sharedBytes = (singlePageArrayBuffer instanceof Uint8Array)
@@ -3003,7 +2984,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
     });
     const singleDoc = await loadingTask.promise;
 
-    // Cleanly dispose previous single-page pdfjsDoc if this page was previously sliced
+    // Cleanly dispose previous single-page pdfjsDoc if this page was
     const prevDoc = targetPage.pdfjsDoc;
     const prevBytes = targetPage.sourcePdfBytes;
     if (prevDoc && prevDoc !== this.pdfjsDoc && prevDoc !== singleDoc) {
@@ -3042,9 +3023,24 @@ window.PDFEditorEngine = class PDFEditorEngine {
         targetPage.rotation = ((pdfjsPage.rotate || 0) % 360 + 360) % 360;
       }
     } catch (_) {}
+
+    // Sync local single-page mutation to streaming server store unless
+    if (
+      !opts.fromServerDelta &&
+      typeof window !== 'undefined' &&
+      window.StreamingMemoryManager &&
+      window.StreamingMemoryManager.activeServerDocId &&
+      targetPage.pageUid
+    ) {
+      await window.StreamingMemoryManager.syncPageOverride(targetPage.pageUid, sharedBytes, {
+        sourcePageIndex: 0,
+        markRedacted: Boolean(opts.markRedacted),
+        action: opts.action || 'CLIENT_SINGLE_PAGE_MUTATION'
+      });
+    }
   }
 
-  async applyNewPdfBytes(pdfArrayBuffer, pageIndex, newImageRects = null) {
+  async applyNewPdfBytes(pdfArrayBuffer, pageIndex, newImageRects = null, opts = {}) {
     this._certSignedExactBytes = null;
     const sharedBytes = (pdfArrayBuffer instanceof Uint8Array)
       ? pdfArrayBuffer.buffer.slice(pdfArrayBuffer.byteOffset, pdfArrayBuffer.byteOffset + pdfArrayBuffer.byteLength)
@@ -3061,7 +3057,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
     const newDoc = await loadingTask.promise;
     const totalDocPages = newDoc ? (newDoc.numPages || 0) : 0;
 
-    // Single-page mutation on a multi-page document: isolate to targetPage without destroying this.pdfjsDoc!
+    // Single-page mutation on a multi-page document: isolate to
     if (totalDocPages === 1 && this.pages.length > 1 && pageIndex !== undefined && this.pages[pageIndex]) {
       const targetPage = this.pages[pageIndex];
       const prevDoc = targetPage.pdfjsDoc;
@@ -3087,6 +3083,19 @@ window.PDFEditorEngine = class PDFEditorEngine {
       targetPage.isBlank = false;
       targetPage._rotationDirty = false;
       if (newImageRects) targetPage.imageRects = newImageRects;
+      if (
+        !opts.fromServerDelta &&
+        typeof window !== 'undefined' &&
+        window.StreamingMemoryManager &&
+        window.StreamingMemoryManager.activeServerDocId &&
+        targetPage.pageUid
+      ) {
+        await window.StreamingMemoryManager.syncPageOverride(targetPage.pageUid, sharedBytes, {
+          sourcePageIndex: 0,
+          markRedacted: Boolean(opts.markRedacted),
+          action: opts.action || 'CLIENT_PAGE_SYNC'
+        });
+      }
       return;
     }
 
@@ -3102,9 +3111,9 @@ window.PDFEditorEngine = class PDFEditorEngine {
       this.pdfjsDocCache.clear();
     }
 
-    // Update sourcePdfBytes and pdfjsDoc for all pages referencing the document
+    // Update sourcePdfBytes and pdfjsDoc for all pages referencing the
     {
-      // Trim trailing pageModel entries when a backend mutation removes pages (e.g., Remove ToC Page, Remove Blank Pages)
+      // Trim trailing pageModel entries when a backend mutation removes pages
       if (totalDocPages > 0 && this.pages.length > totalDocPages) {
         const removedPages = this.pages.splice(totalDocPages);
         removedPages.forEach((rp) => {
@@ -3145,7 +3154,7 @@ window.PDFEditorEngine = class PDFEditorEngine {
         }
       }
 
-      // Append new pageModel entries if the backend added overflow/continuation pages (e.g., multi-page tables)
+      // Append new pageModel entries if the backend added
       if (totalDocPages > this.pages.length) {
         for (let idx = this.pages.length; idx < totalDocPages; idx++) {
           const pdfjsPage = await this.pdfjsDoc.getPage(idx + 1);
@@ -3173,6 +3182,21 @@ window.PDFEditorEngine = class PDFEditorEngine {
 
       if (pageIndex !== undefined && this.pages[pageIndex] && newImageRects) {
         this.pages[pageIndex].imageRects = newImageRects;
+      }
+
+      // Keep server streaming doc synchronized on full-doc or targeted-page
+      if (!opts.fromServerDelta && typeof window !== 'undefined' && window.StreamingMemoryManager && window.StreamingMemoryManager.activeServerDocId) {
+        const smm = window.StreamingMemoryManager;
+        if (pageIndex !== undefined && this.pages[pageIndex] && this.pages[pageIndex].pageUid && totalDocPages === this.pages.length) {
+          const srcIdx = typeof opts.sourcePageIndex === 'number' ? opts.sourcePageIndex : pageIndex;
+          await smm.syncPageOverride(this.pages[pageIndex].pageUid, sharedBytes, {
+            sourcePageIndex: srcIdx,
+            markRedacted: Boolean(opts.markRedacted),
+            action: opts.action || 'CLIENT_PAGE_SYNC'
+          });
+        } else {
+          smm.markClientDesynced(opts.action || 'Full-document client PDF replacement');
+        }
       }
     }
   }

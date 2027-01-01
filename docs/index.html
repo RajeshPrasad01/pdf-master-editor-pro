@@ -182,6 +182,13 @@
     .b-jade   { background: linear-gradient(90deg, #059669, #34d399); }
     .b-amber  { background: linear-gradient(90deg, #d97706, #fbbf24); }
     .b-violet { background: linear-gradient(90deg, #7c3aed, #a78bfa); }
+    .pcard-head {
+      padding: 13px 18px 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      border-bottom: 1px solid var(--border); background: var(--paper);
+    }
+    .pcard-head h3 { margin: 0; font-size: 17.5px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+    .pcard-head .pnum { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: #eff6ff; color: var(--cobalt); font-weight: 700; }
     .pcard-shot {
       position: relative; background: #ffffff; aspect-ratio: 16 / 10.6;
       border-bottom: 1px solid var(--border); overflow: hidden;
@@ -192,19 +199,13 @@
       border-radius: 8px; display: block; cursor: zoom-in;
       background: #ffffff;
     }
-    .tag-row {
-      position: absolute; top: 10px; left: 10px; z-index: 2;
-      display: flex; align-items: center; pointer-events: none;
-    }
     .tag-unique {
-      padding: 4px 11px; border-radius: 8px; font-size: 11.4px; font-weight: 800;
-      background: var(--crimson); color: #ffffff;
-      box-shadow: 0 4px 12px rgba(225, 29, 72, 0.32);
-      letter-spacing: 0.02em;
+      padding: 3px 10px; border-radius: 999px; font-size: 11.2px; font-weight: 800;
+      background: #2563eb; color: #ffffff;
+      box-shadow: 0 3px 10px rgba(37, 99, 235, 0.25);
+      letter-spacing: 0.02em; white-space: nowrap;
     }
-    .pcard-body { padding: 15px 18px 17px; }
-    .pcard-body h3 { margin: 0 0 6px; font-size: 17.5px; font-weight: 800; display: flex; justify-content: space-between; align-items: center; }
-    .pcard-body h3 span { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: #eff6ff; color: var(--cobalt); font-weight: 700; }
+    .pcard-body { padding: 13px 18px 16px; flex: 1; }
     .pcard-body p { margin: 0; font-size: 14.2px; color: var(--muted); line-height: 1.5; }
 
     /* Post-Demo Action Strip (Moved Below Demos) */
@@ -357,7 +358,7 @@
       </p>
 
       <div class="ribbons">
-        <span class="pill p-ver">Version v0.2.1</span>
+        <span class="pill p-ver">Version v0.2.2</span>
         <span class="pill p-py">Python 3.10+</span>
         <span class="pill p-str">Streaming up to 2 GB</span>
         <span class="pill p-doc">Docker Multi-Arch (GHCR)</span>
@@ -385,122 +386,147 @@
         <div class="filter-bar" role="group" aria-label="Filter showcase items">
           <button class="fbtn active" type="button" data-filter="all">All 10</button>
           <button class="fbtn" type="button" data-filter="core">Core Workflows (6)</button>
-          <button class="fbtn" type="button" data-filter="unique">Unique Edge (5)</button>
+          <button class="fbtn" type="button" data-filter="unique">Unique Features (5)</button>
         </div>
       </div>
 
       <div class="prism-grid">
         <article class="pcard" data-tags="core">
           <div class="pcard-bar b-blue"></div>
+          <div class="pcard-head">
+            <h3>Live Workspace</h3>
+            <span class="pnum">01</span>
+          </div>
           <div class="pcard-shot">
             <img src="assets/v02_showcase/clip_01_workspace_zoom.gif" alt="Live Workspace Zoom and Quick Navigation" data-lightbox="01. Live Workspace — Streaming Zoom &amp; Navigation" />
           </div>
           <div class="pcard-body">
-            <h3>Live Workspace <span>01</span></h3>
             <p>Explore 2 GB files smoothly with live zoom controls, word-count status bar, and a compact Quick Navigation pad. Jump across pages cleanly without saturating browser RAM.</p>
           </div>
         </article>
 
         <article class="pcard" data-tags="core unique">
-          <div class="pcard-bar b-rose"></div>
+          <div class="pcard-bar b-blue"></div>
+          <div class="pcard-head">
+            <h3>Edit Text <span class="tag-unique">Unique Feature</span></h3>
+            <span class="pnum">02</span>
+          </div>
           <div class="pcard-shot">
-            <div class="tag-row"><span class="tag-unique">Unique Edge</span></div>
             <img src="assets/v02_showcase/clip_02_edit_text_merge.gif" alt="Edit Text Inline Reflow and Paragraph Merge" data-lightbox="02. Edit Text — Direct Inline Edit &amp; Backspace Merge" />
           </div>
           <div class="pcard-body">
-            <h3>Edit Text <span>02</span></h3>
-            <p>Click existing PDF sentences to type inline, auto-match fonts, and merge broken paragraphs cleanly via Backspace reflow. Revise documents in seconds without breaking page layout.</p>
+            <p>Click existing PDF sentences to type inline with span-level color &amp; style isolation, box-fenced editing, auto-matched fonts, and clean Backspace paragraph reflow.</p>
           </div>
         </article>
 
         <article class="pcard" data-tags="core">
           <div class="pcard-bar b-jade"></div>
+          <div class="pcard-head">
+            <h3>Digital Signing</h3>
+            <span class="pnum">03</span>
+          </div>
           <div class="pcard-shot">
             <img src="assets/v02_showcase/snap_03_cert_signing.png" alt="PAdES Digital Certificate Signing" data-lightbox="03. Digital Signing — PAdES Certificate &amp; Ink Signature" />
           </div>
           <div class="pcard-body">
-            <h3>Digital Signing <span>03</span></h3>
             <p>Sign approvals using PAdES X.509 certificates, handwritten ink graphics, SHA-256/512 hashing, and RFC 3161 timestamps. Protect private keys strictly inside volatile RAM.</p>
           </div>
         </article>
 
         <article class="pcard" data-tags="core">
           <div class="pcard-bar b-amber"></div>
+          <div class="pcard-head">
+            <h3>OCR &amp; Export</h3>
+            <span class="pnum">04</span>
+          </div>
           <div class="pcard-shot">
             <img src="assets/v02_showcase/snap_04_ocr_convert.png" alt="Offline OCR and Format Export" data-lightbox="04. OCR &amp; Export — Offline OCR &amp; Tables-Only Excel" />
           </div>
           <div class="pcard-body">
-            <h3>OCR &amp; Export <span>04</span></h3>
-            <p>Convert paper scans with offline OCR plus Accept/Reject preview and export targeted pages to Word, PowerPoint, styled Tables-Only Excel, or PDF/A-2b. Keep sensitive archives strictly off external clouds.</p>
+            <p>Convert paper scans with offline OCR plus editable Word reconstruction, and export targeted pages to DOCX, PowerPoint, styled Tables-Only Excel, or PDF/A-2b locally.</p>
           </div>
         </article>
 
         <article class="pcard" data-tags="core">
           <div class="pcard-bar b-violet"></div>
+          <div class="pcard-head">
+            <h3>Page Organizer</h3>
+            <span class="pnum">05</span>
+          </div>
           <div class="pcard-shot">
             <img src="assets/v02_showcase/snap_05_page_organizer.png" alt="Visual Page Matrix Organizer" data-lightbox="05. Page Organizer — Visual Drag-and-Drop Page Matrix" />
           </div>
           <div class="pcard-body">
-            <h3>Page Organizer <span>05</span></h3>
-            <p>Reorder, rotate, split, merge, insert pages, and apply batch headers, footers, or Bates numbers inside one thumbnail matrix. Assemble multi-document binders cleanly in seconds.</p>
+            <p>Reorder, rotate, split, merge, insert pages, and apply batch headers, footers, or Bates numbers inside one fast viewport-prioritized thumbnail matrix.</p>
           </div>
         </article>
 
         <article class="pcard" data-tags="core">
           <div class="pcard-bar b-rose"></div>
+          <div class="pcard-head">
+            <h3>True Redaction</h3>
+            <span class="pnum">06</span>
+          </div>
           <div class="pcard-shot">
             <img src="assets/v02_showcase/snap_06_security_redaction.png" alt="Permanent Redaction and AES-256 Security" data-lightbox="06. True Redaction — Permanent Stream Purge &amp; AES-256" />
           </div>
           <div class="pcard-body">
-            <h3>True Redaction <span>06</span></h3>
             <p>Permanently remove confidential PII from underlying PDF content streams with 0.00pt glyph accuracy alongside AES-256 locks. Share sensitive briefs with total certainty zero hidden text remains.</p>
           </div>
         </article>
 
         <article class="pcard" data-tags="unique">
           <div class="pcard-bar b-blue"></div>
+          <div class="pcard-head">
+            <h3>Select &amp; Move <span class="tag-unique">Unique Feature</span></h3>
+            <span class="pnum">07</span>
+          </div>
           <div class="pcard-shot">
-            <div class="tag-row"><span class="tag-unique">Unique Edge</span></div>
             <img src="assets/v02_showcase/clip_07_select_move.gif" alt="Select and Move Objects and Paragraphs" data-lightbox="07. Select &amp; Move — Drag Styled Cards &amp; Paragraphs" />
           </div>
           <div class="pcard-body">
-            <h3>Select &amp; Move <span>07</span></h3>
-            <p>Relocate paragraphs, embedded graphics, or entire styled callout boxes with smart background cleanup and paragraph append. Re-arrange document layouts smoothly with zero leftover boxes.</p>
+            <p>Relocate paragraphs, embedded graphics, or entire styled callout boxes with layered overlap isolation, smart background cleanup, and paragraph append.</p>
           </div>
         </article>
 
         <article class="pcard" data-tags="unique">
           <div class="pcard-bar b-jade"></div>
+          <div class="pcard-head">
+            <h3>Forms Studio <span class="tag-unique">Unique Feature</span></h3>
+            <span class="pnum">08</span>
+          </div>
           <div class="pcard-shot">
-            <div class="tag-row"><span class="tag-unique">Unique Edge</span></div>
             <img src="assets/v02_showcase/snap_08_forms_studio.png" alt="Forms Studio Auto-Scan and Brand Themes" data-lightbox="08. Forms Studio — Auto-Scan, Custom Logos &amp; Themes" />
           </div>
           <div class="pcard-body">
-            <h3>Forms Studio <span>08</span></h3>
             <p>Scan and convert static fields in one click, build interactive AcroForms, pick brand colors, and attach auto-trimmed company logos. Turn any static sheet into a fillable packet fast.</p>
           </div>
         </article>
 
         <article class="pcard" data-tags="unique">
           <div class="pcard-bar b-amber"></div>
+          <div class="pcard-head">
+            <h3>ISO Properties <span class="tag-unique">Unique Feature</span></h3>
+            <span class="pnum">09</span>
+          </div>
           <div class="pcard-shot">
-            <div class="tag-row"><span class="tag-unique">Unique Edge</span></div>
             <img src="assets/v02_showcase/snap_09_iso_properties.png" alt="ISO Document Properties and Forensic Compliance" data-lightbox="09. ISO Properties — Revision History &amp; Signature Compliance" />
           </div>
           <div class="pcard-body">
-            <h3>ISO Properties <span>09</span></h3>
             <p>Review ISO 32000-1 fields, XMP revision timelines, verified PAdES signatures, and print dimensions in one structured dialog. Deliver audit-grade transparency while enforcing email privacy.</p>
           </div>
         </article>
 
         <article class="pcard" data-tags="unique">
           <div class="pcard-bar b-violet"></div>
+          <div class="pcard-head">
+            <h3>Shapes &amp; Themes <span class="tag-unique">Unique Feature</span></h3>
+            <span class="pnum">10</span>
+          </div>
           <div class="pcard-shot">
-            <div class="tag-row"><span class="tag-unique">Unique Edge</span></div>
             <img src="assets/v02_showcase/clip_10_shapes_themes.gif" alt="18 Vector Shapes, Live Themes and Focus Mode" data-lightbox="10. Shapes &amp; Themes — 18 Shapes, 10 Themes &amp; Focus Mode" />
           </div>
           <div class="pcard-body">
-            <h3>Shapes &amp; Themes <span>10</span></h3>
             <p>Place 18 clean vector shapes, preview 10 curated light and dark themes live, and switch to edge-to-edge Focus Mode. Tailor the workspace to phones, laptops, or wide studio screens.</p>
           </div>
         </article>
@@ -576,9 +602,9 @@
           <p>Fastest start with Tesseract OCR and QPDF bundled for <code>amd64</code> &amp; <code>arm64</code>.</p>
           <div class="code-box">
             <div class="code-top"><span>Docker CLI</span><button class="copy-btn" type="button" data-copy>Copy</button></div>
-<pre>docker pull ghcr.io/rajeshprasad01/pdf-master-editor-pro:v0.2.1
+<pre>docker pull ghcr.io/rajeshprasad01/pdf-master-editor-pro:v0.2.2
 docker run -d --name pdf-master-editor-pro -p 8000:8000 \
-  ghcr.io/rajeshprasad01/pdf-master-editor-pro:v0.2.1</pre>
+  ghcr.io/rajeshprasad01/pdf-master-editor-pro:v0.2.2</pre>
           </div>
         </div>
 

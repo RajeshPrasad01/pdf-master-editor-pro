@@ -150,8 +150,7 @@
   async function applyMutatedPdf(updatedB64, prevBuffer, description, opts = {}) {
     const u8 = base64ToUint8Array(updatedB64);
     const newBuf = u8.buffer.slice(0);
-    // Clear stale promoted PDF image copies (and if Fabric overlays were baked into the PDF prior to
-    // Crop / Deskew / Flatten / Enhance, clear them from the live canvas so they are never doubled!)
+    // Clear stale promoted PDF image copies (and if Fabric overlays were
     if (typeof window.clearImageSelection === 'function') {
       try { window.clearImageSelection(); } catch (_) {}
     }
@@ -170,18 +169,18 @@
         }
       });
     }
+    const willStreamingResync = Boolean(
+      !(opts && opts.skipStreamingResync)
+      && window.StreamingMemoryManager
+      && typeof window.StreamingMemoryManager.isStreamingEnabled === 'function'
+      && window.StreamingMemoryManager.isStreamingEnabled()
+      && window.StreamingMemoryManager.activeServerDocId
+    );
     if (window.engine && typeof window.engine.applyNewPdfBytes === 'function') {
-      await window.engine.applyNewPdfBytes(newBuf);
+      await window.engine.applyNewPdfBytes(newBuf, undefined, null, { fromServerDelta: willStreamingResync });
     }
-    // Keep Phase 2/3 streaming server document synchronized so Edit Text, Reflow & Delta routes
-    // immediately read the newly OCR'd / Enhanced / Cropped PDF instead of stale pre-mutation bytes!
-    // (Skip re-sync when opts.skipStreamingResync is set, e.g. cryptographically signed PDFs whose
-    // exact /ByteRange bytes must never be altered by qpdf linearization or sanitizer rewrites.)
-    if (!(opts && opts.skipStreamingResync)
-        && window.StreamingMemoryManager
-        && typeof window.StreamingMemoryManager.isStreamingEnabled === 'function'
-        && window.StreamingMemoryManager.isStreamingEnabled()
-        && window.StreamingMemoryManager.activeServerDocId) {
+    // Keep Phase 2/3 streaming server document synchronized so Edit Text
+    if (willStreamingResync) {
       try {
         const resyncMeta = await window.StreamingMemoryManager.uploadDocumentChunked(newBuf, getDocFilename(), {
           purpose: 'base',
@@ -202,9 +201,12 @@
         }
       } catch (syncErr) {
         console.warn('[applyMutatedPdf] Streaming server re-sync notice:', syncErr);
+        if (window.StreamingMemoryManager && typeof window.StreamingMemoryManager.markClientDesynced === 'function') {
+          window.StreamingMemoryManager.markClientDesynced('applyMutatedPdf streaming re-sync failed');
+        }
       }
     }
-    // Refresh backend image bounding boxes to match the new cropped/deskewed page coordinates
+    // Refresh backend image bounding boxes to match the new
     if (window.engine && typeof window.engine.extractImageRects === 'function') {
       try { await window.engine.extractImageRects(newBuf); } catch (_) {}
     }
@@ -281,10 +283,7 @@
     });
   }
 
-  // ===========================================================================
   // CONTEXT-AWARE DYNAMIC FEATURE BAR CONTROLLER
-  // Pops up ONLY during active/detected contextual workflows; main menu is always backup.
-  // ===========================================================================
   let activeContextMode = null;
 
   function showContextBar(mode, badgeText, messageText, tintClass, buttons) {
@@ -329,9 +328,7 @@
     syncCommercialToolPillStates();
   }
 
-  // ===========================================================================
   // FEATURE 1: SCANNED DETECTION, OFFLINE OCR & TEXT EXTRACTION
-  // ===========================================================================
   let lastDetectInfo = null;
 
   async function detectDocumentIntelligence() {
@@ -453,7 +450,7 @@
         : `${pagesCount} page(s)`;
       const ocrDetail = `${wordsCount} words on ${pageNums}`;
 
-      // Hold result for user Accept / Reject review instead of blindly overwriting!
+      // Hold result for user Accept / Reject review instead of blindly
       pendingOcrResult = { data, buffer, ocrDetail };
 
       // Ensure OCR modal is open and expanded with plain-English review summary
@@ -625,9 +622,7 @@
     }
   }
 
-  // ===========================================================================
   // FEATURE 2: FILL & SIGN, SAVED SIGNATURE VAULT & INTERACTIVE ACROFORMS
-  // ===========================================================================
   let sigDrawInk = '#0f172a';
   let sigDrawDirty = false;
   let sigDrawnStrokes = []; // Vector strokes for Line-Width-linked scalable signatures
@@ -699,7 +694,7 @@
       isVectorSignature: true,
       linkedLineWidth: lw
     });
-    // Adjust inner strokeWidth inversely so visual thickness matches selected px cleanly
+    // Adjust inner strokeWidth inversely so visual thickness matches
     paths.forEach(pt => pt.set('strokeWidth', lw));
     grp.dirty = true;
     pageModel.fabricCanvas.add(grp);
@@ -906,7 +901,7 @@
     showContextBar('fill_sign', 'Fill & Sign', 'Thickness follows ribbon Line Width (px). Stamp marks or signatures onto any page.', 'cfb-mint', btns);
   }
 
-  // Build smooth midpoint Quadratic Bezier SVG path string (infinitely smooth & compact ~1-3 KB!)
+  // Build smooth midpoint Quadratic Bezier SVG path string
   function _pointsToSmoothSvgPath(pts) {
     if (!pts || pts.length === 0) return '';
     if (pts.length === 1) {
@@ -927,7 +922,7 @@
     return parts.join(' ');
   }
 
-  // Tightly auto-crop transparent PNG canvas to actual ink bounds (high sharpness + compact vault storage)
+  // Tightly auto-crop transparent PNG canvas to actual ink bounds
   function _cropCanvasToInkDataUrl(srcCanvas, pad = 10, maxOutW = 640) {
     try {
       const sw = srcCanvas.width;
@@ -967,7 +962,7 @@
   function initSignatureCreatorModal() {
     const canvas = document.getElementById('sig-draw-canvas');
     if (!canvas) return;
-    // Upgrade backing buffer to crisp 2x HiDPI (1040x320) while keeping clean 520x160 CSS display!
+    // Upgrade backing buffer to crisp 2x HiDPI (1040x320) while keeping
     const SIG_SCALE = 2;
     const CSS_W = 520;
     const CSS_H = 160;
@@ -1062,7 +1057,7 @@
     const moveDraw = (e) => {
       if (!drawing) return;
       e.preventDefault();
-      // Capture high-frequency coalesced events for silky-smooth uninterrupted pen/mouse curves!
+      // Capture high-frequency coalesced events for silky-smooth
       const events = (typeof e.getCoalescedEvents === 'function' && e.getCoalescedEvents().length > 0)
         ? e.getCoalescedEvents()
         : [e];
@@ -1143,7 +1138,7 @@
       reader.onload = () => {
         const img = new Image();
         img.onload = () => {
-          // High-DPI (960px) with smooth soft alpha matting (no jagged halo or broken thin ink!) + tight auto-crop
+          // High-DPI (960px) with smooth soft alpha matting (no jagged halo or
           const tmp = document.createElement('canvas');
           const maxW = 960;
           const sc = Math.min(1, maxW / Math.max(1, img.width));
@@ -1199,7 +1194,7 @@
           return null;
         }
         return {
-          // Tightly cropped crisp HiDPI thumbnail (~4-8 KB) + compact lossless Bezier vectorPaths (~1-3 KB)!
+          // Tightly cropped crisp HiDPI thumbnail (~4-8 KB) + compact lossless
           dataUrl: _cropCanvasToInkDataUrl(canvas, 14, 420),
           vectorPaths: [...sigDrawnStrokes],
           inkColor: sigDrawInk
@@ -1212,7 +1207,7 @@
           return null;
         }
         const lw = getActiveLineWidth();
-        // 2x Retina typed signature rendered & tightly auto-cropped!
+        // 2x Retina typed signature rendered & tightly auto-cropped
         const tc = document.createElement('canvas');
         tc.width = 1120;
         tc.height = 280;
@@ -1281,7 +1276,7 @@
       : '';
     const msg = `The interactive form${pageLabel} has already been filled and permanently locked (flattened), so its fields can no longer be edited.\n\nTo refill this form, please delete the locked form page (via Organize / Pages) and insert the original blank form PDF again using "+ PDF".`;
     toast(`Form${pageLabel} is locked and cannot be edited. Delete this page and insert the blank form again to refill.`, 'warning', 6000);
-    // Clean modal notice so user clearly sees the explanation without Sign & Stamp popping up
+    // Clean modal notice so user clearly sees the explanation without
     let ov = document.getElementById('modal-locked-form-notice');
     if (!ov) {
       ov = document.createElement('div');
@@ -1468,9 +1463,7 @@
     }
   }
 
-  // ===========================================================================
-  // FEATURE 3: HEADERS, FOOTERS & BATES NUMBERING (+ ISS-022 TOP-5 DOC COLORS)
-  // ===========================================================================
+  // FEATURE 3: HEADERS, FOOTERS & BATES NUMBERING (+ TOP-5 DOC COLORS)
   let lastFocusedHfSlot = null;
 
   async function populateDocumentColorsBar(containerId, colorInputId, onSelect) {
@@ -1625,9 +1618,7 @@
     updatePreview();
   }
 
-  // ===========================================================================
   // FEATURE 4: VISUAL PAGE CROPPING, AUTO-TRIM & AUTO-DESKEW
-  // ===========================================================================
   let visualCropState = null;
   let visualCropCleanup = null;
   let visualCropInFlight = false;
@@ -1762,7 +1753,7 @@
       ? btp.start(label, 'Preparing PDF document...')
       : null;
 
-    // Immediately dismiss the interactive overlay & modal so the screen never appears frozen
+    // Immediately dismiss the interactive overlay & modal so the screen
     const savedCropRect = opts && opts.cropRect ? opts.cropRect.slice() : null;
     const targetPageIdx = (opts && typeof opts.currentPageIndex === 'number')
       ? opts.currentPageIndex
@@ -1772,7 +1763,7 @@
     closeModal('modal-crop-deskew');
 
     try {
-      // Yield one animation frame so the live progress card paints before PDF byte preparation
+      // Yield one animation frame so the live progress card paints before
       await new Promise(resolve => window.requestAnimationFrame(() => resolve()));
       if (btp && taskId) btp.update(taskId, 18, 'Preparing PDF bytes...');
 
@@ -1835,9 +1826,7 @@
     }
   }
 
-  // ===========================================================================
-  // FEATURE 5: DYNAMIC RECTANGULAR & CIRCULAR STAMPS, CLICK-TO-POINT ARROW CALLOUTS & COMMENTS EXPORT
-  // ===========================================================================
+  // FEATURE 5: DYNAMIC RECTANGULAR & CIRCULAR STAMPS, CLICK-TO-POINT
   let activeStampTab = 'rect';
   let editingStampTarget = null; // { obj, pageIndex } when double-clicking / editing an existing stamp
   let calloutPlacementCleanup = null;
@@ -1946,7 +1935,7 @@
     const mainPx = Math.round(cfg.fontSize * scale);
     const metaPx = Math.max(20, Math.round(Math.min(26, cfg.fontSize * 0.48) * scale));
 
-    // Measure text so rectangular stamp fits wide labels cleanly without clipping
+    // Measure text so rectangular stamp fits wide labels cleanly without
     const measC = document.createElement('canvas');
     const mCtx = measC.getContext('2d');
     mCtx.font = `${fStyle}${mainPx}px ${cfg.fontFamily}`;
@@ -2015,8 +2004,7 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    // For Devanagari / Indic scripts, segment by whole words (preserving continuous shirorekha headline bar,
-    // matras, and conjunct ligatures); for Latin scripts, segment cleanly by grapheme/character!
+    // For Devanagari / Indic scripts, segment by whole words (preserving
     const hasIndic = /[\u0900-\u0D7F]/.test(text);
     let chars;
     if (hasIndic) {
@@ -2049,7 +2037,7 @@
         curAngle += charAngle;
       }
     } else {
-      // Bottom arc: left-to-right (right-side-up!) centered at +PI/2
+      // Bottom arc: left-to-right (right-side-up) centered at +PI/2
       let curAngle = Math.PI / 2 + totalAngle / 2;
       for (let i = 0; i < chars.length; i++) {
         const charAngle = (widths[i] / Math.max(20, radius)) * scaleA;
@@ -2125,7 +2113,7 @@
       ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Subtle decorative stars on left & right equator when top/bottom arc text exists
+      // Subtle decorative stars on left & right equator when top/bottom arc
       if (cfg.topText || cfg.bottomText || metaLine) {
         ctx.fillStyle = cfg.fontColor;
         ctx.font = `700 22px ${cfg.fontFamily}`;
@@ -2276,7 +2264,7 @@
     stampObj.stampType = nextCfg.stampType || stampObj.stampType || 'rect';
     const dataUrl = renderStampDataUrlFromConfig(nextCfg);
 
-    // Preserve visual bounding width/height & center/top-left across re-renders
+    // Preserve visual bounding width/height & center/top-left across
     const prevVisW = (stampObj.width || 180) * (stampObj.scaleX || 1);
     const prevVisH = (stampObj.height || 180) * (stampObj.scaleY || 1);
     const imgEl = new Image();
@@ -2461,7 +2449,7 @@
     const dy = ay - bCy;
     const dist = Math.hypot(dx, dy);
 
-    // Exact ray-rectangle intersection so arrow shaft starts cleanly at the callout frame edge
+    // Exact ray-rectangle intersection so arrow shaft starts cleanly at
     let sx = bCx;
     let sy = bCy;
     if (dist > 1) {
@@ -2474,7 +2462,7 @@
       sy = bCy + dy * t;
     }
 
-    // Strictly constant thin/chosen arrow strokeWidth — NEVER thickens when dragged far!
+    // Strictly constant thin/chosen arrow strokeWidth
     const fixedW = Math.max(1, Math.min(6, Number(cfg.arrowWidth) || 2));
     const headW = Math.max(7, Math.min(18, 5.5 + fixedW * 2.1));
     const headH = Math.max(9, Math.min(22, 7.5 + fixedW * 2.4));
@@ -2485,7 +2473,7 @@
     const ux = segDist > 0.5 ? segDx / segDist : 0;
     const uy = segDist > 0.5 ? segDy / segDist : 1;
 
-    // Pull shaft endpoint slightly back inside the triangle base so the tip is razor sharp at (ax, ay)
+    // Pull shaft endpoint slightly back inside the triangle base so the
     const shaftEndX = segDist > headH ? (ax - ux * (headH * 0.72)) : ax;
     const shaftEndY = segDist > headH ? (ay - uy * (headH * 0.72)) : ay;
     const headCenterX = ax - ux * (headH * 0.48);
@@ -2578,7 +2566,7 @@
       ]
     );
 
-    // Inject compact inline Arrow Width & Color controls right into the contextual bar
+    // Inject compact inline Arrow Width & Color controls right into the
     const actionsEl = document.getElementById('cfb-actions');
     if (actionsEl) {
       const stopAll = (ev) => { ev.stopPropagation(); };
@@ -2619,7 +2607,7 @@
       bgIn.addEventListener('input', (ev) => {
         ev.stopPropagation();
         updateCalloutStyle(fc, calloutId, { bgColor: bgIn.value, isTransparent: false });
-        // Update BG toggle button text in-place without destroying dropdown/color inputs
+        // Update BG toggle button text in-place without destroying
         const bgBtn = Array.from(actionsEl.querySelectorAll('button')).find(b => /BG:/i.test(b.textContent || ''));
         if (bgBtn) bgBtn.textContent = 'BG: Solid Fill';
       });
@@ -2639,7 +2627,7 @@
     const pw = pageModel.width || 595;
     const ph = pageModel.height || 842;
     const boxW = 175;
-    // Smartly place callout box near the clicked target point without ever clipping off page edges
+    // Smartly place callout box near the clicked target point without
     let boxLeft = anchorX + 58;
     if (boxLeft + boxW + 20 > pw) boxLeft = Math.max(16, anchorX - boxW - 58);
     let boxTop = anchorY - 56;
@@ -2724,7 +2712,7 @@
       calloutConfig: { ...cfg }
     });
 
-    // Live rubber-band arrow geometry binding: box drag/resize/edit OR anchor drag keeps arrow pinned & thin!
+    // Live rubber-band arrow geometry binding: box drag/resize/edit OR
     const onLiveSync = () => syncCalloutGeometry(fc, calloutId);
     box.on('moving', onLiveSync);
     box.on('scaling', onLiveSync);
@@ -2881,7 +2869,7 @@
       el.addEventListener('change', updateStampLivePreview);
     });
 
-    // Preset chips populate label & update preview (double-click places immediately!)
+    // Preset chips populate label & update preview
     document.querySelectorAll('.cf-stamp-preset').forEach(btn => {
       const presetColor = btn.dataset.stampColor || '#1d4ed8';
       btn.style.color = presetColor;
@@ -2906,7 +2894,7 @@
       });
     });
 
-    // Primary modal action button (Place Rect / Place Circular / Click-to-Point Callout / Update Existing)
+    // Primary modal action button
     document.getElementById('btn-place-custom-stamp')?.addEventListener('click', () => {
       if (activeStampTab === 'callout') {
         startArrowCalloutPlacementMode(readCalloutModalConfig());
@@ -3037,9 +3025,7 @@
     toast(`Exported executive Comments Review Summary (${all.length} comment(s), ${totalReplies} response(s))!`, 'success', 3400);
   }
 
-  // ===========================================================================
   // FEATURE 6: SPLIT/EXTRACT, WORD/EXCEL/IMAGES EXPORT & IMAGES-TO-PDF
-  // ===========================================================================
   function initSplitAndConvertModals() {
     const modeSel = document.getElementById('split-mode-select');
     const rangeGrp = document.getElementById('split-range-group');
@@ -3106,7 +3092,7 @@
     document.getElementById('btn-convert-docx')?.addEventListener('click', () => openExportRangeModal('docx'));
     document.getElementById('btn-convert-xlsx')?.addEventListener('click', () => openExportRangeModal('xlsx'));
 
-    // Auto-select "Custom pages" radio when user focuses or types into the custom range input
+    // Auto-select "Custom pages" radio when user focuses or types into
     const expCustomInp = document.getElementById('exp-range-custom-input');
     if (expCustomInp) {
       const checkCustomRadio = () => {
@@ -3226,7 +3212,7 @@
       }
     });
 
-    // Images to PDF (smartly preserves open PDF by inserting/replacing selected empty page + auto-deskew + OCR!)
+    // Images to PDF
     const imgInput = document.getElementById('img2pdf-file-input');
     const imgListEl = document.getElementById('img2pdf-file-list');
     const destGroup = document.getElementById('img2pdf-dest-group');
@@ -3239,7 +3225,7 @@
       if (docOpen && insertModeSel) {
         const pIdx = typeof window.getActivePageIndex === 'function' ? window.getActivePageIndex() : 0;
         const pm = window.engine && window.engine.pages ? window.engine.pages[pIdx] : null;
-        // Auto-select Replace Selected Empty Page when active page is blank/empty, else Insert After Current Page
+        // Auto-select Replace Selected Empty Page when active page is
         const isBlankish = !!(pm && (pm.isBlank || (!pm.sourcePdfBytes && !pm.pdfjsDoc && !pm.serverDocId) || (pm.pageElement && !pm.pageElement.querySelector('.textLayer span') && (!pm.fabricCanvas || pm.fabricCanvas.getObjects().length === 0))));
         const repOpt = insertModeSel.querySelector('option[value="replace_current"]');
         if (repOpt) repOpt.textContent = isBlankish ? `Replace Selected Empty Page (Page ${pIdx + 1})` : `Replace Current Page (Page ${pIdx + 1})`;
@@ -3387,9 +3373,7 @@
     });
   }
 
-  // ===========================================================================
   // FEATURE 7: VISUAL PDF COMPARE (SIDE-BY-SIDE DIFF)
-  // ===========================================================================
   let compareResultData = null;
   let activeChangeIdx = -1;
 
@@ -3455,7 +3439,7 @@
       const targetOld = document.getElementById(`cmp-old-page-${ch.pageIndex}`);
       const targetNew = document.getElementById(`cmp-new-page-${ch.pageIndex}`);
 
-      // Pause cross-pane sync briefly so BOTH panes smoothly roll to their exact change Y without fighting!
+      // Pause cross-pane sync briefly so BOTH panes smoothly roll to their
       compareJumpLockUntil = Date.now() + 650;
       document.querySelectorAll('.cf-diff-active-focus').forEach(el => el.remove());
 
@@ -3663,10 +3647,7 @@
     }
   }
 
-  // ===========================================================================
   // FEATURE 8: SEPARATE BOOKMARKS (USER-DRIVEN) & TABLE OF CONTENTS (TOC)
-  //            ISS-044, ISS-045, ISS-046
-  // ===========================================================================
   let bookmarksState = [];       // Structured Table of Contents (ToC -> PDF /Outlines + Printable ToC Page)
   let userBookmarksState = [];   // Strictly User-Driven Navigation Bookmarks (Never printed, no Auto!)
   let userBookmarksDirty = false; // Preserves unsaved local user bookmarks across background ToC/PDF refreshes
@@ -3918,7 +3899,7 @@
     });
   }
 
-  // Global dragover tracker while dragging a bookmark: shows red cross whenever pointer is outside permitted tree!
+  // Global dragover tracker while dragging a bookmark: shows red cross
   document.addEventListener('dragover', (e) => {
     if (!bmDragState) return;
     const listEl = document.getElementById('bookmarks-tree-list');
@@ -3966,7 +3947,7 @@
       return;
     }
 
-    // Determine whether any parent nodes exist (to show Expand/Collapse All bar cleanly)
+    // Determine whether any parent nodes exist
     let anyParent = false;
     for (let i = 0; i < bookmarksState.length; i++) {
       if (getBookmarkSubtreeEnd(i) > i + 1) { anyParent = true; break; }
@@ -3981,8 +3962,7 @@
 
     listEl.innerHTML = '';
 
-    // Walk bookmarks respecting hierarchical parent collapse state!
-    // If a parent at level L is collapsed, skip all descendants (> L) until the next node <= L.
+    // Walk bookmarks respecting hierarchical parent collapse state
     let collapsedBelowLevel = null;
 
     bookmarksState.forEach((bm, idx) => {
@@ -4012,7 +3992,7 @@
       dragGrip.title = 'Drag up or down to reorder Table of Contents entry';
       dragGrip.textContent = '⋮⋮';
 
-      // Hierarchical Expand / Collapse chevron for parents, aligned spacer for leaves
+      // Hierarchical Expand / Collapse chevron for parents, aligned spacer
       if (hasChildren) {
         const togBtn = document.createElement('button');
         togBtn.type = 'button';
@@ -4129,7 +4109,7 @@
         renderBookmarksList();
       });
 
-      // Drag-and-drop handlers (ISS-043 #3b)
+      // Drag-and-drop handlers
       row.addEventListener('dragstart', (e) => {
         if (e.target && e.target.tagName === 'INPUT') { e.preventDefault(); return; }
         const end = getBookmarkSubtreeEnd(idx);
@@ -4176,7 +4156,7 @@
         if (idx >= startIdx && idx < endIdx) return; // Forbidden drop ignored safely
         const rect = row.getBoundingClientRect();
         const placeAfter = (e.clientY - rect.top) > (rect.height * 0.5);
-        // When dropping after a collapsed parent, insert after its whole subtree!
+        // When dropping after a collapsed parent, insert after its whole subtree
         let targetInsertIdx = placeAfter ? getBookmarkSubtreeEnd(idx) : idx;
 
         const blockLen = endIdx - startIdx;
@@ -4219,7 +4199,7 @@
         const { base64 } = await getCurrentPdfBase64AndBuffer();
         data = await postJson('/api/bookmarks/get', { pdf_base64: base64, password: getDocPassword() });
       }
-      // Guard against stale async fetch clobbering newer user edits
+      // against stale async fetch clobbering newer user edits
       if (bookmarkMutationVersion !== startVer) return;
       bookmarksState = data.bookmarks || [];
       if (!userBookmarksDirty || (Array.isArray(data.userBookmarks) && data.userBookmarks.length > 0 && userBookmarksState.length === 0)) {
@@ -4371,7 +4351,7 @@
     }
   }
 
-  // ISS-028: Smart Auto-Bookmarks Generator & Conflict Resolution Modal
+  // Smart Auto-Bookmarks Generator & Conflict Resolution Modal
   let autoBookmarkCandidates = [];
   let autoBookmarkExistingCount = 0;
 
@@ -4583,8 +4563,7 @@
     document.querySelectorAll('.cf-link-overlay').forEach(el => el.remove());
   }
 
-  // Find the topmost linkable Fabric object under the centre of a drawn link rectangle and attach the link
-  // (stored in the object's local, un-rotated frame => follows move / scale / rotation).
+  // Find the topmost linkable Fabric object under the centre of a drawn
   function attachLinkToObjectUnderRect(pending, info) {
     try {
       const pm = window.engine && window.engine.pages && window.engine.pages[pending.pageIndex];
@@ -4607,7 +4586,7 @@
         relRect: [Math.min(...us), Math.min(...vs), Math.max(...us), Math.max(...vs)]
       };
       hit.hoverCursor = 'pointer';
-      // Item #17: Draw live rotated-aware hyperlink underline/outline on canvas so rotating an image rotates the link visually too!
+      // Draw live rotated-aware hyperlink underline/outline on canvas so
       if (!fc._linkIndicatorRenderBound) {
         fc._linkIndicatorRenderBound = true;
         fc.on('after:render', () => {
@@ -4778,8 +4757,7 @@
         return;
       }
       try {
-        // Attach the link to the object under the drawn box (image / text box / table / shape / emoji) so the
-        // clickable area follows the object when it is moved, resized or rotated.
+        // Attach the link to the object under the drawn box (image / text box
         const attachedObj = attachLinkToObjectUnderRect(pendingLinkRect, { type: linkType, target, drawUnderline: !!document.getElementById('link-draw-underline')?.checked });
         if (attachedObj) {
           const linkPageNo = (pendingLinkRect.pageIndex || 0) + 1;
@@ -4809,9 +4787,7 @@
     });
   }
 
-  // ===========================================================================
   // FEATURE 9: ONE-CLICK FLATTEN PDF & PRIVACY METADATA SANITIZER
-  // ===========================================================================
   async function openFlattenSanitizeModal() {
     if (!requireDoc()) return;
     openModal('modal-flatten-sanitize');
@@ -4869,9 +4845,7 @@
     });
   }
 
-  // ===========================================================================
   // FEATURE 10: FIND & REPLACE (Ctrl+F), PRO READING MODES & BATCH STUDIO
-  // ===========================================================================
   let searchHits = []; // [{ pageIndex, el, spanEl, occurrenceOnPage }]
   let activeHitIdx = -1;
 
@@ -4964,7 +4938,7 @@
     const matchCase = !!document.getElementById('fr-match-case')?.checked;
     const needle = matchCase ? q : q.toLowerCase();
 
-    // 1. Full-document server PyMuPDF search (finds text in dark cards/boxes, Form XObjects, tables, OCR layers & evicted pages!)
+    // 1. Full-document server PyMuPDF search
     let serverMatched = false;
     try {
       const { base64 } = await getCurrentPdfBase64AndBuffer();
@@ -4992,7 +4966,7 @@
       serverMatched = false;
     }
 
-    // 2. Also index any live Fabric text objects added in the current session (and fallback to DOM textLayer if server unreachable)
+    // 2. Also index any live Fabric text objects added in the current session
     (window.engine.pages || []).forEach((pm, pIdx) => {
       if (!pm || !pm.pageElement) return;
       const pageRect = pm.pageElement.getBoundingClientRect();
@@ -5138,7 +5112,7 @@
     document.getElementById('fr-replace-one-btn')?.addEventListener('click', () => runNativeSearchReplace(false));
     document.getElementById('fr-replace-all-btn')?.addEventListener('click', () => runNativeSearchReplace(true));
 
-    // Escape dismisses Find bar & active context bar (Ctrl+F / Ctrl+H handled in consolidated shortcut block below)
+    // Escape dismisses Find bar & active context bar
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         const bar = document.getElementById('find-replace-bar');
@@ -5152,7 +5126,7 @@
     const btnTwo = document.getElementById('btn-view-two-page');
     const btnComfort = document.getElementById('btn-view-comfort');
 
-    // Fit BOTH pages of the book spread inside the available viewport (never clipped on the left/right).
+    // Fit BOTH pages of the book spread inside the available viewport
     let preSpreadZoomPct = null;
     const fitSpreadZoom = () => {
       try {
@@ -5282,9 +5256,7 @@
     });
   }
 
-  // ===========================================================================
-  // FEATURE 11: ENHANCE QUALITY SUITE (ERRORS, FONT SMOOTHING, IMAGES, UNIFORMITY)
-  // ===========================================================================
+  // FEATURE 11: ENHANCE QUALITY SUITE
   let enhancePassCount = 0;
 
   function _resolveDocFontStackForUniformity(rawFont, cleanFont) {
@@ -5405,7 +5377,7 @@
       const idata = ctx.getImageData(0, 0, c.width, c.height);
       const d = idata.data;
       const [tr, tg, tb] = Array.isArray(pageBgRgb) && pageBgRgb.length === 3 ? pageBgRgb : [255, 255, 255];
-      // Gently white-balance near-white background pixels toward page tone + subtle contrast lift
+      // Gently white-balance near-white background pixels toward page tone
       for (let i = 0; i < d.length; i += 4) {
         if (d[i + 3] < 20) continue;
         const luma = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
@@ -5446,7 +5418,7 @@
     const domStrokeW = Math.max(0.75, Math.min(3.5, Number(profile.strokeWidth) || 1.25));
     const domStrokeCol = profile.strokeColor || '#334155';
 
-    // 1. Sync top ribbon default controls so future inserted text/shapes immediately match the document!
+    // 1. Sync top ribbon default controls so future inserted text/shapes
     const fontSel = document.getElementById('tool-font-family');
     if (fontSel) {
       const existing = Array.from(fontSel.options).find(o => o.value === domFontStack);
@@ -5469,7 +5441,7 @@
       sizeIn.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
-    // 2. Harmonize existing user-inserted overlay TextBoxes, Rectangles & Images (recording atomic Undo snapshots!)
+    // 2. Harmonize existing user-inserted overlay TextBoxes, Rectangles &
     const prevSnapshots = [];
     const newSnapshots = [];
     let textCount = 0;
@@ -5775,7 +5747,7 @@
           setProgress(8 + Math.round(((idx + 1) / totalSteps) * 82), `Completed ${st.label}`);
         }
 
-        // Apply updated PDF bytes into viewer first (without recording separate Undo yet — we record 1 atomic Undo below!)
+        // Apply updated PDF bytes into viewer first
         let newBufForUndo = prevBuffer ? prevBuffer.slice(0) : null;
         if (pdfMutated && workingB64) {
           setProgress(93, 'Rendering enhanced pages...');
@@ -5811,7 +5783,7 @@
           }
         }
 
-        // Apply Document Uniformity harmonization to overlay TextBoxes, Rectangles & Images
+        // Apply Document Uniformity harmonization to overlay TextBoxes
         let prevOverlaySnaps = [];
         let newOverlaySnaps = [];
         if (doUniformity && uniformityProfile) {
@@ -5849,7 +5821,7 @@
           overallPill.textContent = `${avgPct}% ${overallState === 'failed' ? 'Failed' : (overallState === 'partial' ? 'Partial' : 'Success')}`;
         }
 
-        // Record ONE atomic Undo/Redo entry covering both PDF byte upgrades and Uniformity overlay snapshots!
+        // Record ONE atomic Undo/Redo entry covering both PDF byte upgrades
         if ((pdfMutated || prevOverlaySnaps.length > 0) && typeof window.recordAction === 'function') {
           window.recordAction({
             type: 'PDF_BYTES_MUTATION',
@@ -5888,9 +5860,9 @@
     });
   }
 
-  // Universal Smooth Drag-and-Move for ALL Modal Dialogs & Floating Contextual Bar (Items #6 & #7)
+  // Universal Smooth Drag-and-Move for ALL Modal Dialogs & Floating
   function initDraggablePopups() {
-    // 1. Make every modal-card draggable by its header bar (.cf-modal-header / .modal-header)
+    // 1. Make every modal-card draggable by its header bar
     document.querySelectorAll('.modal-overlay .modal-card').forEach(card => {
       const header = card.querySelector('.cf-modal-header, .modal-header');
       if (!header || header._dragBound) return;
@@ -5903,7 +5875,7 @@
         if (e.target.closest('button, input, select, textarea, a, label')) return;
         e.preventDefault();
         const rect = card.getBoundingClientRect();
-        // Convert to viewport-fixed coordinates on first drag so it moves freely anywhere
+        // Convert to viewport-fixed coordinates on first drag so it moves
         card.style.position = 'fixed';
         card.style.margin = '0';
         card.style.left = `${Math.round(rect.left)}px`;
@@ -5934,13 +5906,12 @@
       });
     });
 
-    // 2. Make the Contextual Feature Bar (#contextual-feature-bar — Sign, Stamps, Callout, OCR, Crop)
-    //    freely draggable so it NEVER blocks document text (double-click badge to re-dock!)
+    // 2. Make the Contextual Feature Bar (#contextual-feature-bar
     const cfb = document.getElementById('contextual-feature-bar');
     if (cfb && !cfb._dragBound) {
       cfb._dragBound = true;
       cfb.title = 'Drag empty area or badge to move bar out of the way (double-click badge to re-dock)';
-      // Prevent clicks/selects inside contextual bar (e.g. Arrow Callout 2px dropdown) from dismissing selection/bar
+      // Prevent clicks/selects inside contextual bar (e.g
       cfb.addEventListener('click', (e) => e.stopPropagation());
       cfb.addEventListener('mousedown', (e) => {
         e.stopPropagation();
@@ -5989,10 +5960,7 @@
     }
   }
 
-  // ===========================================================================
-  // FEATURE 12: VECTOR SHAPES LIBRARY + INTERACTIVE DRAW-ON-PAGE,
-  //             PAGE BACKGROUND, FONT +/-, BULLETS, EMOJI, SHORTCUT KEYS, ETC.
-  // ===========================================================================
+  // FEATURE 12: DRAW.IO / WORD-STYLE SHAPES LIBRARY + INTERACTIVE
   const SHAPE_LABELS = {
     rect: 'Rectangle',
     roundrect: 'Rounded Rectangle',
@@ -6158,7 +6126,7 @@
   };
 
   function initProEnhancementsAndShortcuts() {
-    // 1. Vector Shapes Library (18 vector shapes + choose & drag-draw on page!)
+    // 1. Draw.io / MS Word-Style Shapes Library
     let preferredShapeFillMode = 'outline'; // 'outline' | 'filled'
     const shapesModalBody = document.getElementById('shapes-library-grid');
     const shapesSearchInput = document.getElementById('shapes-search-input');
@@ -6234,7 +6202,7 @@
       }
     });
 
-    // 2. Page Background Color Modal (Item #28 — Smart Page Swatches + Accent Row + Custom Palette)
+    // 2. Page Background Color Modal
     const pgBgScope = document.getElementById('page-bg-scope');
     const pgBgRange = document.getElementById('page-bg-range');
     const pgBgInput = document.getElementById('page-bg-color-input');
@@ -6315,7 +6283,7 @@
       ];
       const merged = [];
       const used = new Set();
-      // Keep up to 3 unique non-white colors detected from the active document first, then fill to 8 smart paper tones
+      // Keep up to 3 unique non-white colors detected from the active
       for (const d of detected) {
         if (d.hex !== '#FFFFFF' && merged.length < 3 && !used.has(d.hex)) {
           used.add(d.hex);
@@ -6425,9 +6393,9 @@
       }
     });
 
-    // 3. Increase / Decrease Font Size by 1pt (works for selected native PDF text, Edit Text, TextBox, Table & Comments!)
+    // 3. Increase / Decrease Font Size by 1pt
     const stepFontSize = (delta) => {
-      // If user selected native PDF text directly (without entering Edit Text mode), mutate its font size directly!
+      // If user selected native PDF text directly (without entering Edit
       if (typeof window.stepSelectedNativeTextFontSize === 'function' && window.stepSelectedNativeTextFontSize(delta)) {
         return;
       }
@@ -6440,13 +6408,13 @@
     };
     const btnFsUp = document.getElementById('btn-font-size-up');
     const btnFsDn = document.getElementById('btn-font-size-down');
-    // Prevent mousedown focus-steal from collapsing the user's selected PDF text before click fires!
+    // Prevent mousedown focus-steal from collapsing the user's selected
     btnFsUp?.addEventListener('mousedown', (e) => e.preventDefault());
     btnFsDn?.addEventListener('mousedown', (e) => e.preventDefault());
     btnFsUp?.addEventListener('click', () => stepFontSize(1));
     btnFsDn?.addEventListener('click', () => stepFontSize(-1));
 
-    // 4. Bullet Library (Item #27iii — None, •, ○, ■, ★, ➤, ✓ across TextBox, Edit Text, and Table cells)
+    // 4. Bullet Library
     const bulletSel = document.getElementById('bullet-library-select');
     const BULLET_STRIP_RE = /^\s*(?:[•○■★➤✓\-*]|\d+\.)\s+/;
     const applyBulletToText = (raw, sym) => {
@@ -6461,21 +6429,21 @@
       const sym = bulletSel.value;
       bulletSel.value = '';
       if (!sym) return;
-      // Case A: Active interactive table cell
+      // Active interactive table cell
       if (window.InteractiveTableOverlay && window.InteractiveTableOverlay.activeTable && window.InteractiveTableOverlay._activeFocusedCell) {
         const cell = window.InteractiveTableOverlay._activeFocusedCell;
         cell.innerText = applyBulletToText(cell.innerText || '', sym);
         toast(sym === 'none' ? 'Removed bullets from table cell' : `Applied "${sym}" bullets to table cell`, 'success', 1800);
         return;
       }
-      // Case B: Active inline text editor
+      // Active inline text editor
       if (window.InlineTextEditor && window.InlineTextEditor.activeEditor && window.InlineTextEditor.activeEditor.inputEl) {
         const el = window.InlineTextEditor.activeEditor.inputEl;
         el.innerText = applyBulletToText(el.innerText || '', sym);
         toast(sym === 'none' ? 'Removed bullets' : `Applied "${sym}" bullets`, 'success', 1800);
         return;
       }
-      // Case C: Active Fabric TextBox (or insert a new bulleted TextBox on current page)
+      // Active Fabric TextBox (or insert a new bulleted TextBox on current page)
       let activeTb = null;
       let activePm = null;
       if (window.engine && Array.isArray(window.engine.pages)) {
@@ -6528,7 +6496,7 @@
       }
     });
 
-    // 5. Tabbed Pro Emoji Dropdown Popover (Smileys, Gestures, Status, Office, Arrows — PDF-compatible)
+    // 5. Tabbed Pro Emoji Dropdown Popover
     const EMOJI_CATEGORIES = [
       {
         id: 'smileys',
@@ -6738,12 +6706,12 @@
       }
     });
 
-    // 7. Clickable Hyperlink & Printable ToC Internal Link Jump directly inside the PDF viewer (ISS-046)
+    // 7. Clickable Hyperlink & Printable ToC Internal Link Jump directly
     document.getElementById('pages-container')?.addEventListener('click', async (e) => {
       const isCtrlClick = Boolean(e.ctrlKey || e.metaKey);
       const isInlineEditing = Boolean(window.InlineTextEditor && (window.InlineTextEditor.isActive || window.InlineTextEditor.activeEditor));
       const hasBlockingTool = Boolean(window.activeTool && window.activeTool !== 'select' && window.activeTool !== 'hand');
-      // Allow plain click on internal LINK_GOTO links (e.g. Printable ToC page!) when not actively editing/drawing
+      // Allow plain click on internal LINK_GOTO links (e.g
       if (!isCtrlClick && (isInlineEditing || hasBlockingTool)) return;
       const wrap = e.target.closest('.page-wrapper');
       if (!wrap || !window.engine || !window.engine.pages) return;
@@ -6808,7 +6776,7 @@
       } catch (_) {}
     });
 
-    // 8. Complete Global Keyboard Shortcuts from Shortcut Keys/keys_v1.txt (deduplicated & modal-guarded)
+    // 8. Complete Global Keyboard Shortcuts from Shortcut Keys/keys_v1.txt
     document.addEventListener('keydown', (e) => {
       if (document.body.classList.contains('landing-active')) return;
       if (document.querySelector('.modal-overlay.active')) return;
@@ -6828,8 +6796,7 @@
         openFindReplaceBar(true);
         return;
       }
-      // Ctrl+N (New blank page), Ctrl+W (Close doc), Ctrl+G / Ctrl+Shift+N / Cmd+Opt+G (Go to page)
-      // Note: Ctrl+O, Ctrl+S, Ctrl+Shift+S are handled in app.js capture phase; Ctrl+P is handled in print-studio.js!
+      // Ctrl+N (New blank page), Ctrl+W (Close doc), Ctrl+G / Ctrl+Shift+N
       if (mod && key === 'n' && !e.shiftKey) {
         e.preventDefault();
         document.getElementById('btn-add-blank-page')?.click();
@@ -6898,7 +6865,7 @@
           return;
         }
       }
-      // Duplicate selected object: Ctrl+D (preserves custom props + Undo support)
+      // Duplicate selected object: Ctrl+D
       if (mod && key === 'd') {
         let activeObj = null, activePm = null;
         if (window.engine && Array.isArray(window.engine.pages)) {
@@ -6946,7 +6913,7 @@
           return;
         }
       }
-      // Arrow keys: Nudge selected object by 1px (Shift+Arrow = 10px) with Undo support
+      // Arrow keys: Nudge selected object by 1px (Shift+Arrow = 10px) with
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
         let activeObj = null, activePm = null;
         if (window.engine && Array.isArray(window.engine.pages)) {
@@ -6983,9 +6950,7 @@
     });
   }
 
-  // ===========================================================================
   // INITIALIZATION & MENU WIRING
-  // ===========================================================================
   document.addEventListener('DOMContentLoaded', () => {
     initDraggablePopups();
     // Left Rail / Sidebar tab switcher (clicking active tab collapses drawer)
@@ -7107,7 +7072,7 @@
       });
     });
 
-    // Feature 5: Stamps Studio (Rectangular + Circular), Dynamic Arrow Callout & Export Comments Summary
+    // Feature 5: Stamps Studio (Rectangular + Circular), Dynamic Arrow
     initStampsStudioModal();
 
     // Feature 6: Split/Extract, Export DOCX/XLSX/Images, Images-to-PDF
@@ -7121,7 +7086,7 @@
     initCompareModal();
     document.getElementById('btn-annotate-compare')?.addEventListener('click', () => { if (requireDoc()) openModal('modal-compare-pdfs'); });
 
-    // Feature 8: Separate Bookmarks & Table of Contents (ToC) + Printable ToC Page (ISS-044/045/046)
+    // Feature 8: Separate Bookmarks & Table of Contents (ToC) + Printable
     initLinksModal();
     initAutoBookmarksModal();
 
@@ -7185,7 +7150,7 @@
       const checked = Boolean(e.target && e.target.checked);
       if (checked) {
         if (!tocPageInfoState.inserted) {
-          // Keep unchecked until the user actually confirms insertion!
+          // Keep unchecked until the user actually confirms insertion
           e.target.checked = false;
           openInsertTocPageModal();
         }
@@ -7230,7 +7195,7 @@
     // Feature 11: Enhance Quality Suite
     initEnhanceQualityModal();
 
-    // Feature 12: Shapes Library, Page Background, Font +/-, Bullets, Emoji, Shortcuts & Two-Page Auto-Fit
+    // Feature 12: Shapes Library, Page Background, Font +/-, Bullets
     initProEnhancementsAndShortcuts();
   });
 
@@ -7306,12 +7271,12 @@
       }
     },
     onSelectionCleared() {
-      // Item #21: If focus just moved to a control inside #contextual-feature-bar (e.g. Arrow 2px dropdown), keep the bar open!
+      // If focus just moved to a control inside #contextual-feature-bar (e.g
       const cfbEl = document.getElementById('contextual-feature-bar');
       if (cfbEl && document.activeElement && cfbEl.contains(document.activeElement)) {
         return;
       }
-      // Fade callout anchor rings cleanly when deselected so document stays clean
+      // Fade callout anchor rings cleanly when deselected so document stays
       if (window.engine && Array.isArray(window.engine.pages)) {
         window.engine.pages.forEach(pm => {
           if (!pm || !pm.fabricCanvas) return;
