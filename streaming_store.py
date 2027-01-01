@@ -10,6 +10,8 @@ import contextlib
 import datetime
 import html as html_lib
 import json
+import logging
+import math
 import os
 import re
 import shutil
@@ -18,6 +20,12 @@ import threading
 import time
 import uuid
 import xml.etree.ElementTree as ET
+
+LOGGER = logging.getLogger(__name__)
+
+
+class StateMismatchError(ValueError):
+    """Raised when client expected page order/rotations disagree with server manifest."""
 
 try:
     import fcntl
@@ -440,7 +448,7 @@ def _now_with_tz_offset(tz_offset_minutes=None) -> datetime.datetime:
     """Returns current aware datetime using client JS getTimezoneOffset() (minutes west of UTC) or server local tz."""
     if tz_offset_minutes is not None:
         try:
-            # JS getTimezoneOffset() is negative for UTC+ zones (e.g. -330 for IST UTC+05:30)
+            # JS getTimezoneOffset() is negative for UTC+ zones (e.g
             off_min = -int(tz_offset_minutes)
             if -840 <= off_min <= 840:
                 tz = datetime.timezone(datetime.timedelta(minutes=off_min))
@@ -518,7 +526,7 @@ def parse_xmp_metadata(xmp_xml: str) -> dict:
         if ua_p:
             out['standards'].append(f"PDF/UA-{ua_p}")
 
-    # Parse xmpMM:History rdf:li stEvt:* entries cleanly via ElementTree (with regex fallback)
+    # Parse xmpMM:History rdf:li stEvt:* entries cleanly via ElementTree
     try:
         m_rdf = re.search(r'<rdf:RDF\b.*?</rdf:RDF>', raw, flags=re.DOTALL | re.IGNORECASE)
         if m_rdf:
@@ -686,7 +694,7 @@ def apply_iso_metadata_and_xmp(
     if mod_name:
         modifier_identity = f"{mod_name} <{mod_email}>" if (mod_email and not exclude_email) else mod_name
 
-    # Preserve original core Info fields (never wipe original Title/Author/CreationDate/Producer!)
+    # Preserve original core Info fields
     title = str(um.get('title') or bm.get('title') or '').strip()
     subject = str(um.get('subject') or bm.get('subject') or '').strip()
     keywords = str(um.get('keywords') or bm.get('keywords') or '').strip()
@@ -702,7 +710,7 @@ def apply_iso_metadata_and_xmp(
     creation_date = orig_creation_date or now_pdf
     mod_date = now_pdf
 
-    # Author merge: keep original author intact, append modifier identity without duplication
+    # Author merge: keep original author intact, append modifier identity
     orig_author = str(bm.get('author') or '').strip()
     author_segments = [s.strip() for s in orig_author.split(';') if s.strip()]
     if exclude_email and mod_email:
@@ -747,7 +755,7 @@ def apply_iso_metadata_and_xmp(
     }
     target_doc.set_metadata(new_meta)
 
-    # Store custom /LastModifiedBy (and conditionally /ContactEmail) on PDF Info dict
+    # Store custom /LastModifiedBy (and conditionally /ContactEmail) on
     try:
         info_ref = target_doc.xref_get_key(-1, 'Info')
         if info_ref and info_ref[0] == 'xref':
@@ -928,9 +936,7 @@ def _extract_doc_page_descriptors(pdf_path: str, source_tag: str, rel_source_fil
         doc.close()
 
 
-# ==============================================================================
-# 1. CHUNKED BINARY UPLOAD APIs (init -> upload-chunk -> finalize / merge-finalize)
-# ==============================================================================
+# 1. CHUNKED BINARY UPLOAD APIs
 
 def init_upload(session_id: str, filename: str = 'document.pdf', file_size: int = 0, purpose: str = 'base', doc_id: str = None) -> dict:
     file_size = int(file_size or 0)
@@ -1013,6 +1019,25 @@ def write_upload_chunk(session_id: str, doc_id: str, upload_id: str, chunk_index
         }
 
 
+def _validate_part_size_against_meta(part_path: str, meta_path: str) -> dict:
+    """Verify assembled .part byte length matches expectedSize recorded in .meta.json (ISS-114)."""
+    meta = {}
+    if os.path.isfile(meta_path):
+        with open(meta_path, 'r', encoding='utf-8') as f:
+            meta = json.load(f) or {}
+    expected = int(meta.get('expectedSize', 0) or 0)
+    actual = os.path.getsize(part_path)
+    if expected > 0 and actual != expected:
+        try:
+            os.remove(part_path)
+            if os.path.exists(meta_path):
+                os.remove(meta_path)
+        except OSError:
+            pass
+        raise ValueError(f'Incomplete upload: received {actual} bytes, expected {expected} bytes.')
+    return meta
+
+
 def finalize_upload(session_id: str, doc_id: str, upload_id: str, password: str = None) -> dict:
     doc_dir = get_doc_dir(session_id, doc_id, create=False)
     uid = _safe_id(upload_id, 'upload_id')
@@ -1021,6 +1046,7 @@ def finalize_upload(session_id: str, doc_id: str, upload_id: str, password: str 
     if not os.path.isfile(part_path):
         raise FileNotFoundError('Uploaded data file missing.')
 
+    meta_checked = _validate_part_size_against_meta(part_path, meta_path)
     valid, reason = validate_pdf_header_on_disk(part_path)
     if not valid:
         try:
@@ -1032,11 +1058,8 @@ def finalize_upload(session_id: str, doc_id: str, upload_id: str, password: str 
         raise ValueError(reason)
 
     with doc_lock(doc_dir):
-        filename = 'document.pdf'
+        filename = str(meta_checked.get('filename') or 'document.pdf')
         if os.path.isfile(meta_path):
-            with open(meta_path, 'r', encoding='utf-8') as f:
-                meta = json.load(f)
-                filename = meta.get('filename', filename)
             try:
                 os.remove(meta_path)
             except OSError:
@@ -1050,7 +1073,7 @@ def finalize_upload(session_id: str, doc_id: str, upload_id: str, password: str 
             except Exception:
                 pass
 
-        # Phase 4: Automatic bomb guard & active-script sanitization on ingest (/JavaScript, /OpenAction, /AA, /Launch, /RichMedia, exec /EmbeddedFiles)
+        # Automatic bomb guard & active-script sanitization on ingest
         security_report = {'scanned': False, 'threatsDetected': 0, 'threatsStripped': 0, 'categories': [], 'details': []}
         if AUTO_SANITIZE_ON_INGEST and pdf_sanitizer is not None:
             try:
@@ -1064,7 +1087,7 @@ def finalize_upload(session_id: str, doc_id: str, upload_id: str, password: str 
 
         pages, sec_info = _extract_doc_page_descriptors(base_path, 'base', 'base.pdf', password=password)
 
-        # Phase 3: Auto-linearize large unencrypted PDFs via qpdf for instant HTTP 206 Page 1 streaming
+        # Auto-linearize large unencrypted PDFs via qpdf for instant HTTP 206
         is_linearized = False
         if not sec_info.get('isEncrypted'):
             is_linearized = linearize_pdf_on_disk(base_path, force=False)
@@ -1123,6 +1146,7 @@ def finalize_merge_upload(session_id: str, doc_id: str, upload_id: str, insert_i
     if not os.path.isfile(part_path):
         raise FileNotFoundError('Uploaded merge PDF missing.')
 
+    _validate_part_size_against_meta(part_path, meta_path)
     valid, reason = validate_pdf_header_on_disk(part_path)
     if not valid:
         try:
@@ -1150,7 +1174,7 @@ def finalize_merge_upload(session_id: str, doc_id: str, upload_id: str, insert_i
             except Exception:
                 pass
 
-        # Phase 4: Auto-sanitize appended + PDF before attaching it to the document!
+        # Auto-sanitize appended + PDF before attaching it to the document
         security_report = {'scanned': False, 'threatsDetected': 0, 'threatsStripped': 0, 'categories': [], 'details': []}
         if AUTO_SANITIZE_ON_INGEST and pdf_sanitizer is not None:
             try:
@@ -1200,9 +1224,7 @@ def finalize_merge_upload(session_id: str, doc_id: str, upload_id: str, insert_i
         }
 
 
-# ==============================================================================
 # 2. SINGLE-PAGE & SLIDING-WINDOW ACCESSORS + DELTA OVERRIDE COMMITS
-# ==============================================================================
 
 def resolve_page_entry(manifest: dict, page_uid: str = None, page_index: int = None) -> tuple:
     pages = manifest.get('pages', [])
@@ -1262,17 +1284,27 @@ def _open_source_for_entry(doc_dir: str, entry: dict, password: str = None):
     return d, int(entry.get('sourcePageIndex', 0)), False
 
 
+def _apply_entry_rotation(page, entry: dict):
+    """Apply manifest rotation (including 0° reset AND overrideFile pages) cleanly (ISS-113)."""
+    if page is None or not isinstance(entry, dict):
+        return
+    if 'rotation' in entry and entry.get('rotation') is not None:
+        rot = int(entry['rotation']) % 360
+        if int((page.rotation or 0) % 360) != rot:
+            page.set_rotation(rot)
+
+
 def open_single_page_doc(doc_dir: str, entry: dict, password: str = None):
     """Returns a standalone 1-page PyMuPDF document for the given logical page entry."""
     src_doc, src_idx, is_already_single = _open_source_for_entry(doc_dir, entry, password=password)
     if is_already_single and len(src_doc) == 1:
+        _apply_entry_rotation(src_doc[0], entry)
         return src_doc
     try:
         one = pymupdf.open()
         one.insert_pdf(src_doc, from_page=src_idx, to_page=src_idx)
-        rot = int((entry.get('rotation', 0) or 0) % 360)
-        if rot and len(one) == 1 and int((one[0].rotation or 0) % 360) != rot:
-            one[0].set_rotation(rot)
+        if len(one) == 1:
+            _apply_entry_rotation(one[0], entry)
         return one
     finally:
         src_doc.close()
@@ -1300,11 +1332,13 @@ def open_page_window_doc(doc_dir: str, manifest: dict, page_indices: list, passw
                             if d.is_encrypted and password:
                                 d.authenticate(password)
                             work.insert_pdf(d, from_page=0, to_page=0)
+                            _apply_entry_rotation(work[-1], entry)
                         finally:
                             d.close()
                         continue
             if entry.get('source') == 'blank' or not entry.get('sourceFile'):
                 work.new_page(width=float(entry.get('width', 595.28)), height=float(entry.get('height', 841.89)))
+                _apply_entry_rotation(work[-1], entry)
                 continue
             src_abs = _safe_doc_child_path(doc_dir, entry['sourceFile'])
             if not src_abs:
@@ -1317,9 +1351,7 @@ def open_page_window_doc(doc_dir: str, manifest: dict, page_indices: list, passw
                 open_cache[src_abs] = src_doc
             s_idx = int(entry.get('sourcePageIndex', 0))
             work.insert_pdf(src_doc, from_page=s_idx, to_page=s_idx)
-            rot = int((entry.get('rotation', 0) or 0) % 360)
-            if rot and int((work[-1].rotation or 0) % 360) != rot:
-                work[-1].set_rotation(rot)
+            _apply_entry_rotation(work[-1], entry)
         return work
     finally:
         for d in open_cache.values():
@@ -1575,6 +1607,26 @@ def apply_structure_op(session_id: str, doc_id: str, op: str, params: dict) -> d
                 moved = pages.pop(from_idx)
                 pages.insert(to_idx, moved)
                 affected_uids.append(moved['pageUid'])
+        elif op == 'restore_page':
+            at_idx = int(params.get('atIndex', params.get('pageIndex', len(pages))))
+            at_idx = max(0, min(at_idx, len(pages)))
+            restored = params.get('pageEntry')
+            if not isinstance(restored, dict) or not restored.get('pageUid'):
+                # Look up deleted page entry by pageUid in history.jsonl so Undo
+                target_uid = params.get('pageUid')
+                for h_item in reversed(_read_history_lines(doc_dir)):
+                    for cand_p in (h_item.get('prevPages') or []):
+                        if target_uid and cand_p.get('pageUid') == target_uid:
+                            restored = dict(cand_p)
+                            break
+                    if restored:
+                        break
+            if not isinstance(restored, dict) or not restored.get('pageUid'):
+                raise ValueError('Cannot restore deleted page: original page descriptor not found.')
+            restored_entry = dict(restored)
+            restored_entry['rev'] = new_rev
+            pages.insert(at_idx, restored_entry)
+            affected_uids.append(restored_entry['pageUid'])
         elif op == 'add_blank':
             at_idx = int(params.get('atIndex', len(pages)))
             if at_idx < 0 or at_idx > len(pages):
@@ -1625,9 +1677,7 @@ def apply_structure_op(session_id: str, doc_id: str, op: str, params: dict) -> d
         }
 
 
-# ==============================================================================
 # 3. DISK-BACKED UNDO / REDO (< 5 ms POINTER FLIP IN manifest.json)
-# ==============================================================================
 
 def _apply_history_transition(manifest: dict, entry: dict, direction: str) -> tuple:
     """Applies one history.jsonl entry backward ('undo') or forward ('redo') to manifest."""
@@ -1724,9 +1774,114 @@ def step_history(session_id: str, doc_id: str, direction: str = 'undo') -> dict:
         }
 
 
-# ==============================================================================
 # 4. DISK ASSEMBLY & HTTP 206 BYTE-RANGE / X-ACCEL-REDIRECT SERVING
-# ==============================================================================
+
+def _build_base_page_remapping(pages: list) -> dict:
+    """Map 0-based original base.pdf page indices to their new 0-based positions in final pages (ISS-113)."""
+    mapping = {}
+    for new_idx, entry in enumerate(pages or []):
+        if entry.get('source') == 'base':
+            old_idx = int(entry.get('sourcePageIndex', -1))
+            if old_idx >= 0 and old_idx not in mapping:
+                mapping[old_idx] = new_idx
+    return mapping
+
+
+def _remap_single_toc_row(row, base_idx_map: dict, total_out_pages: int, prev_lvl: int):
+    if not isinstance(row, (list, tuple)) or len(row) < 3:
+        return None, prev_lvl
+    old_p1 = int(row[2])
+    new_idx0 = base_idx_map.get(old_p1 - 1) if old_p1 > 0 else None
+    if new_idx0 is None or not (0 <= new_idx0 < total_out_pages):
+        return None, prev_lvl
+    lvl = 1 if prev_lvl == 0 else min(max(1, int(row[0])), prev_lvl + 1)
+    new_row = list(row)
+    new_row[0] = lvl
+    new_row[2] = new_idx0 + 1
+    if len(new_row) >= 4 and isinstance(new_row[3], dict):
+        dest_d = dict(new_row[3])
+        if 'page' in dest_d:
+            dest_d['page'] = new_idx0
+        new_row[3] = dest_d
+    return new_row, lvl
+
+
+def _remap_toc_for_pages(raw_toc: list, base_idx_map: dict, total_out_pages: int) -> list:
+    """Remap bookmark target page numbers after delete/reorder/insert & keep hierarchy valid (ISS-113)."""
+    if not raw_toc or total_out_pages <= 0:
+        return []
+    remapped = []
+    prev_lvl = 0
+    for row in raw_toc:
+        mapped_row, prev_lvl = _remap_single_toc_row(row, base_idx_map, total_out_pages, prev_lvl)
+        if mapped_row is not None:
+            remapped.append(mapped_row)
+    return remapped
+
+
+def _extract_base_internal_links(base_doc) -> dict:
+    """Capture LINK_GOTO internal page-to-page links keyed by 0-based source page index (ISS-113)."""
+    links_by_page = {}
+    for pno in range(len(base_doc)):
+        try:
+            page_links = base_doc[pno].get_links() or []
+        except Exception:
+            continue
+        gotos = []
+        for lk in page_links:
+            if lk.get('kind') == pymupdf.LINK_GOTO and isinstance(lk.get('page'), int) and lk['page'] >= 0:
+                gotos.append({
+                    'from': pymupdf.Rect(lk['from']),
+                    'page': int(lk['page']),
+                    'to': lk.get('to'),
+                    'zoom': float(lk.get('zoom', 0.0) or 0.0),
+                })
+        if gotos:
+            links_by_page[pno] = gotos
+    return links_by_page
+
+
+def _link_already_on_page(existing: list, new_dst: int, r_from) -> bool:
+    return any(
+        ex.get('page') == new_dst
+        and abs(float(ex['from'].x0) - r_from.x0) < 2.0
+        and abs(float(ex['from'].y0) - r_from.y0) < 2.0
+        for ex in existing
+    )
+
+
+def _insert_remapped_links_on_page(pg, src_links: list, base_idx_map: dict, total_pages: int, page_num_1based: int):
+    try:
+        existing = [lk for lk in (pg.get_links() or []) if lk.get('kind') == pymupdf.LINK_GOTO]
+    except Exception:
+        existing = []
+    for lk in src_links:
+        new_dst = base_idx_map.get(lk['page'])
+        if new_dst is None or not (0 <= new_dst < total_pages) or _link_already_on_page(existing, new_dst, lk['from']):
+            continue
+        link_spec = {'kind': pymupdf.LINK_GOTO, 'from': lk['from'], 'page': new_dst}
+        if lk.get('to') is not None:
+            link_spec['to'] = lk['to']
+        if lk.get('zoom'):
+            link_spec['zoom'] = lk['zoom']
+        try:
+            pg.insert_link(link_spec)
+        except Exception as exc_lk:
+            LOGGER.warning('Could not restore internal link on page %d: %s', page_num_1based, exc_lk)
+
+
+def _restore_remapped_internal_links(out_doc, pages: list, base_links_by_page: dict, base_idx_map: dict):
+    """Re-attach internal LINK_GOTO links remapped to final page indices after full rebuild (ISS-113)."""
+    if not base_links_by_page or not base_idx_map:
+        return
+    total_pages = len(out_doc)
+    for new_src_idx, entry in enumerate(pages):
+        if entry.get('source') != 'base' or not (0 <= new_src_idx < total_pages):
+            continue
+        src_links = base_links_by_page.get(int(entry.get('sourcePageIndex', -1)))
+        if src_links:
+            _insert_remapped_links_on_page(out_doc[new_src_idx], src_links, base_idx_map, total_pages, new_src_idx + 1)
+
 
 def assemble_document_to_file(session_id: str, doc_id: str, password: str = None) -> tuple:
     """Assembles manifest page table + overrides + merged docs straight to disk without loading full doc into browser RAM."""
@@ -1737,7 +1892,7 @@ def assemble_document_to_file(session_id: str, doc_id: str, password: str = None
 
     with doc_lock(doc_dir):
         pages = manifest.get('pages', [])
-        # Fast path: zero overrides and zero structural edits -> return base.pdf directly!
+        # Fast path: zero overrides and zero structural edits -> return
         if (not manifest.get('hasStructuralEdits') and
                 all(p.get('source') == 'base' and not p.get('overrideFile') for p in pages)):
             base_abs = os.path.join(doc_dir, manifest.get('baseFile', 'base.pdf'))
@@ -1750,9 +1905,9 @@ def assemble_document_to_file(session_id: str, doc_id: str, password: str = None
         out_doc = pymupdf.open()
         open_cache = {}
         try:
-            # Preserve base document metadata, XMP XML, and bookmarks (TOC) during assembly
+            # Preserve base document metadata, XMP XML, bookmarks (TOC), and
             base_abs_a = os.path.join(doc_dir, manifest.get('baseFile', 'base.pdf'))
-            base_meta_a, base_xmp_a, base_toc_a = {}, '', []
+            base_meta_a, base_xmp_a, base_toc_a, base_links_a = {}, '', [], {}
             if os.path.isfile(base_abs_a):
                 try:
                     _bd_a = pymupdf.open(base_abs_a)
@@ -1761,9 +1916,10 @@ def assemble_document_to_file(session_id: str, doc_id: str, password: str = None
                     base_meta_a = dict(_bd_a.metadata or {})
                     base_xmp_a = _bd_a.get_xml_metadata() or ''
                     base_toc_a = _bd_a.get_toc(simple=False) or []
+                    base_links_a = _extract_base_internal_links(_bd_a)
                     _bd_a.close()
-                except Exception:
-                    pass
+                except Exception as exc_bm:
+                    LOGGER.warning('Failed reading base metadata/TOC/links during assemble: %s', exc_bm)
 
             for entry in pages:
                 if entry.get('overrideFile'):
@@ -1774,11 +1930,13 @@ def assemble_document_to_file(session_id: str, doc_id: str, password: str = None
                             if ov_doc.is_encrypted and password:
                                 ov_doc.authenticate(password)
                             out_doc.insert_pdf(ov_doc, from_page=0, to_page=0)
+                            _apply_entry_rotation(out_doc[-1], entry)
                         finally:
                             ov_doc.close()
                         continue
                 if entry.get('source') == 'blank' or not entry.get('sourceFile'):
                     out_doc.new_page(width=float(entry.get('width', 595.28)), height=float(entry.get('height', 841.89)))
+                    _apply_entry_rotation(out_doc[-1], entry)
                     continue
                 src_abs = os.path.join(doc_dir, entry['sourceFile'])
                 src_doc = open_cache.get(src_abs)
@@ -1789,9 +1947,10 @@ def assemble_document_to_file(session_id: str, doc_id: str, password: str = None
                     open_cache[src_abs] = src_doc
                 s_idx = int(entry.get('sourcePageIndex', 0))
                 out_doc.insert_pdf(src_doc, from_page=s_idx, to_page=s_idx)
-                rot = int((entry.get('rotation', 0) or 0) % 360)
-                if rot and int((out_doc[-1].rotation or 0) % 360) != rot:
-                    out_doc[-1].set_rotation(rot)
+                _apply_entry_rotation(out_doc[-1], entry)
+
+            base_idx_map_a = _build_base_page_remapping(pages)
+            _restore_remapped_internal_links(out_doc, pages, base_links_a, base_idx_map_a)
 
             if base_meta_a:
                 try:
@@ -1805,11 +1964,11 @@ def assemble_document_to_file(session_id: str, doc_id: str, password: str = None
                     pass
             if base_toc_a and len(out_doc) > 0:
                 try:
-                    safe_toc_a = [row for row in base_toc_a if len(row) >= 3 and 1 <= int(row[2]) <= len(out_doc)]
+                    safe_toc_a = _remap_toc_for_pages(base_toc_a, base_idx_map_a, len(out_doc))
                     if safe_toc_a:
                         out_doc.set_toc(safe_toc_a)
-                except Exception:
-                    pass
+                except Exception as exc_toc:
+                    LOGGER.warning('Failed setting remapped TOC during assemble: %s', exc_toc)
 
             tmp_abs = f"{out_abs}.{uuid.uuid4().hex[:8]}.tmp"
             save_gc = 3 if manifest.get('hasRedactions') else 0
@@ -1848,168 +2007,492 @@ def _parse_css_rgb(color_str, default=(0.0, 0.0, 0.0)):
     return default
 
 
-def _bake_overlay_objects_onto_page(page, overlay_objs: list, extra_redactions: list = None) -> int:
-    """
-    Phase 3 Native Vector Baking: draws 72-DPI PDF-point Fabric overlay JSON natively
-    onto a PyMuPDF page (crisp Bézier curves, Highlight/Underline/StrikeOut annotations,
-    vector shapes, images, text, and destructive stream redactions).
-    Returns number of physical redactions applied.
-    """
+def _rotate_point_deg(px: float, py: float, cx: float, cy: float, angle_deg: float) -> tuple:
+    if abs(angle_deg) < 1e-4:
+        return (px, py)
+    rad = math.radians(angle_deg)
+    cos_a = math.cos(rad)
+    sin_a = math.sin(rad)
+    dx = px - cx
+    dy = py - cy
+    return (cx + dx * cos_a - dy * sin_a, cy + dx * sin_a + dy * cos_a)
+
+
+def _origin_offset_scalar(origin_str: str, size: float) -> float:
+    if origin_str == 'center':
+        return 0.0
+    if origin_str in ('right', 'bottom'):
+        return -size / 2.0
+    return size / 2.0
+
+
+def _compute_fabric_object_frame(obj: dict) -> dict:
+    """Compute unrotated bounding frame (left, top, w, h, cx, cy, sx, sy, angle) for a Fabric JSON object."""
+    sx = float(obj.get('scaleX', 1.0) or 1.0)
+    sy = float(obj.get('scaleY', 1.0) or 1.0)
+    sx = -abs(sx) if obj.get('flipX') else sx
+    sy = -abs(sy) if obj.get('flipY') else sy
+    w = max(0.5, float(obj.get('width', 0.0) or 0.0) * abs(sx))
+    h = max(0.5, float(obj.get('height', 0.0) or 0.0) * abs(sy))
+    left = float(obj.get('left', 0.0) or 0.0)
+    top = float(obj.get('top', 0.0) or 0.0)
+    angle = float(obj.get('angle', 0.0) or 0.0)
+    off_x = _origin_offset_scalar(str(obj.get('originX', 'left') or 'left').lower(), w)
+    off_y = _origin_offset_scalar(str(obj.get('originY', 'top') or 'top').lower(), h)
+    cx, cy = _rotate_point_deg(left + off_x, top + off_y, left, top, angle)
+    ul_x = cx - w / 2.0
+    ul_y = cy - h / 2.0
+    return {
+        'left': ul_x, 'top': ul_y, 'w': w, 'h': h, 'cx': cx, 'cy': cy,
+        'sx': sx, 'sy': sy, 'angle': angle, 'rect': pymupdf.Rect(ul_x, ul_y, ul_x + w, ul_y + h),
+    }
+
+
+def _collect_path_seg_coords(seg, xs: list, ys: list):
+    if not isinstance(seg, list) or not seg:
+        return
+    cmd = str(seg[0]).upper()
+    pairs_by_cmd = {'M': (1,), 'L': (1,), 'Q': (1, 3), 'C': (1, 3, 5)}
+    for idx in pairs_by_cmd.get(cmd, ()):
+        if idx + 1 < len(seg):
+            xs.append(float(seg[idx]))
+            ys.append(float(seg[idx + 1]))
+
+
+def _infer_path_offset(path_cmds: list, explicit_offset) -> tuple:
+    """Resolve Fabric pathOffset, computing raw path bbox center fallback when omitted (ISS-111)."""
+    if isinstance(explicit_offset, dict):
+        ox = float(explicit_offset.get('x', 0.0) or 0.0)
+        oy = float(explicit_offset.get('y', 0.0) or 0.0)
+        if abs(ox) > 1e-4 or abs(oy) > 1e-4:
+            return (ox, oy)
+    xs, ys = [], []
+    for seg in path_cmds:
+        _collect_path_seg_coords(seg, xs, ys)
+    if xs and ys:
+        return (0.5 * (min(xs) + max(xs)), 0.5 * (min(ys) + max(ys)))
+    return (0.0, 0.0)
+
+
+def _base14_font_name(is_bold: bool, is_italic: bool) -> str:
+    return {
+        (True, True): 'hebi',
+        (True, False): 'hebo',
+        (False, True): 'heit',
+        (False, False): 'helv',
+    }[(bool(is_bold), bool(is_italic))]
+
+
+def _overlay_unicode_font_candidates(has_indic: bool, is_bold: bool, is_italic: bool) -> list:
+    candidates = []
+    if has_indic:
+        candidates.extend([
+            '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf' if is_bold else '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf',
+            '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf',
+            '/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf',
+            '/usr/share/fonts/truetype/freefont/FreeSans.ttf',
+            r'C:\Windows\Fonts\NirmalaB.ttf' if is_bold else r'C:\Windows\Fonts\Nirmala.ttc',
+            r'C:\Windows\Fonts\Nirmala.ttc',
+            r'C:\Windows\Fonts\mangal.ttf',
+        ])
+    fonts_dir = os.path.join(SCRIPT_DIR, 'fonts')
+    carlito_map = {
+        (True, True): 'Carlito-BoldItalic.ttf',
+        (True, False): 'Carlito-Bold.ttf',
+        (False, True): 'Carlito-Italic.ttf',
+        (False, False): 'Carlito-Regular.ttf',
+    }
+    candidates.extend([
+        os.path.join(fonts_dir, carlito_map[(bool(is_bold), bool(is_italic))]),
+        os.path.join(fonts_dir, 'Carlito-Regular.ttf'),
+        '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf' if is_bold else '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+        '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+        r'C:\Windows\Fonts\segoeui.ttf',
+        r'C:\Windows\Fonts\arial.ttf',
+    ])
+    return candidates
+
+
+def _font_covers_non_ascii(fp: str, non_ascii_chars: set) -> bool:
+    try:
+        fobj = pymupdf.Font(fontfile=fp)
+        return all(fobj.has_glyph(ord(ch)) for ch in non_ascii_chars)
+    except Exception:
+        return False
+
+
+def _find_overlay_unicode_font(text: str, is_bold: bool, is_italic: bool) -> tuple:
+    """Resolve a TTF font supporting Unicode (e.g. ₹, Hindi/Devanagari) for overlay text baking (ISS-113)."""
+    non_ascii = {ch for ch in text if ord(ch) > 255 and not ch.isspace()}
+    if not non_ascii:
+        return _base14_font_name(is_bold, is_italic), None, False
+    has_indic = any(0x0900 <= ord(ch) <= 0x097F for ch in non_ascii)
+    existing = [fp for fp in _overlay_unicode_font_candidates(has_indic, is_bold, is_italic) if fp and os.path.isfile(fp)]
+    chosen = next((fp for fp in existing if _font_covers_non_ascii(fp, non_ascii)), existing[0] if existing else None)
+    if chosen:
+        return f"ovf_{abs(hash((chosen, is_bold, is_italic))) % 1000000}", chosen, has_indic
+    return _base14_font_name(is_bold, is_italic), None, False
+
+
+def _draw_segment_or_dot(shp, cur, nxt, sw: float):
+    if abs(nxt.x - cur.x) < 0.05 and abs(nxt.y - cur.y) < 0.05:
+        shp.draw_circle(cur, max(0.5, sw * 0.5))
+    else:
+        shp.draw_line(cur, nxt)
+
+
+def _draw_quad_as_cubic(shp, cur, ctrl, nxt, sw: float):
+    is_tiny = (
+        abs(nxt.x - cur.x) < 0.05 and abs(nxt.y - cur.y) < 0.05
+        and abs(ctrl.x - cur.x) < 0.05 and abs(ctrl.y - cur.y) < 0.05
+    )
+    if is_tiny:
+        shp.draw_circle(cur, max(0.5, sw * 0.5))
+        return
+    c1 = pymupdf.Point(cur.x + (2.0 / 3.0) * (ctrl.x - cur.x), cur.y + (2.0 / 3.0) * (ctrl.y - cur.y))
+    c2 = pymupdf.Point(nxt.x + (2.0 / 3.0) * (ctrl.x - nxt.x), nxt.y + (2.0 / 3.0) * (ctrl.y - nxt.y))
+    shp.draw_bezier(cur, c1, c2, nxt)
+
+
+def _apply_path_command(shp, seg: list, pt_fn, state: dict, sw: float):
+    if not isinstance(seg, list) or not seg:
+        return
+    cmd = str(seg[0]).upper()
+    cur = state['cur']
+    if cmd == 'M' and len(seg) >= 3:
+        state['cur'] = state['start'] = pt_fn(seg[1], seg[2])
+    elif cmd == 'L' and len(seg) >= 3 and cur is not None:
+        nxt = pt_fn(seg[1], seg[2])
+        _draw_segment_or_dot(shp, cur, nxt, sw)
+        state['cur'], state['drew'] = nxt, True
+    elif cmd == 'Q' and len(seg) >= 5 and cur is not None:
+        nxt = pt_fn(seg[3], seg[4])
+        _draw_quad_as_cubic(shp, cur, pt_fn(seg[1], seg[2]), nxt, sw)
+        state['cur'], state['drew'] = nxt, True
+    elif cmd == 'C' and len(seg) >= 7 and cur is not None:
+        nxt = pt_fn(seg[5], seg[6])
+        shp.draw_bezier(cur, pt_fn(seg[1], seg[2]), pt_fn(seg[3], seg[4]), nxt)
+        state['cur'], state['drew'] = nxt, True
+    elif cmd == 'Z' and cur is not None and state['start'] is not None:
+        shp.draw_line(cur, state['start'])
+        state['cur'], state['drew'] = state['start'], True
+
+
+def _bake_path_object(page, obj: dict, frame: dict):
+    """Bake Fabric freehand/vector Path with exact quadratic->cubic Bezier conversion & pathOffset (ISS-111)."""
+    path_cmds = obj.get('path') or []
+    stroke_c = _parse_css_rgb(obj.get('stroke'), (0.0, 0.0, 0.0))
+    fill_c = _parse_css_rgb(obj.get('fill'), None)
+    sw = max(0.5, float(obj.get('strokeWidth', 2.0) or 2.0) * max(abs(frame['sx']), abs(frame['sy'])))
+    op = max(0.0, min(1.0, float(obj.get('opacity', 1.0) if obj.get('opacity') is not None else 1.0)))
+    ox, oy = _infer_path_offset(path_cmds, obj.get('pathOffset'))
+    cx, cy, sx, sy, ang = frame['cx'], frame['cy'], frame['sx'], frame['sy'], frame['angle']
+
+    def _pt(px, py):
+        rx, ry = _rotate_point_deg(cx + (float(px) - ox) * sx, cy + (float(py) - oy) * sy, cx, cy, ang)
+        return pymupdf.Point(rx, ry)
+
+    shp = page.new_shape()
+    state = {'cur': None, 'start': None, 'drew': False}
+    for seg in path_cmds:
+        _apply_path_command(shp, seg, _pt, state, sw)
+    if not state['drew'] and state['cur'] is not None:
+        shp.draw_circle(state['cur'], max(0.5, sw * 0.5))
+    shp.finish(color=stroke_c, fill=fill_c, width=sw, stroke_opacity=op, fill_opacity=op, lineCap=1, closePath=False)
+    shp.commit(overlay=True)
+
+
+def _draw_rect_or_oval(shp, otype: str, frame: dict) -> bool:
+    rect, cx, cy, ang = frame['rect'], frame['cx'], frame['cy'], frame['angle']
+    if otype == 'rect':
+        if abs(ang) > 1e-4:
+            pts = [pymupdf.Point(*_rotate_point_deg(px, py, cx, cy, ang))
+                   for (px, py) in ((rect.x0, rect.y0), (rect.x1, rect.y0), (rect.x1, rect.y1), (rect.x0, rect.y1))]
+            shp.draw_polyline(pts)
+            return True
+        shp.draw_rect(rect)
+        return False
+    if abs(ang) > 1e-4:
+        rx_r, ry_r = max(0.25, rect.width / 2.0), max(0.25, rect.height / 2.0)
+        pts = [pymupdf.Point(*_rotate_point_deg(cx + rx_r * math.cos(t), cy + ry_r * math.sin(t), cx, cy, ang))
+               for t in (2.0 * math.pi * k / 36.0 for k in range(36))]
+        shp.draw_polyline(pts)
+        return True
+    shp.draw_oval(rect)
+    return False
+
+
+def _draw_line_shape(shp, obj: dict, frame: dict) -> bool:
+    rect, cx, cy, ang = frame['rect'], frame['cx'], frame['cy'], frame['angle']
+    if all(obj.get(k) is not None for k in ('x1', 'y1', 'x2', 'y2')):
+        lx1, ly1, lx2, ly2 = float(obj['x1']), float(obj['y1']), float(obj['x2']), float(obj['y2'])
+        mx, my = 0.5 * (lx1 + lx2), 0.5 * (ly1 + ly2)
+        p1 = pymupdf.Point(*_rotate_point_deg(cx + (lx1 - mx) * frame['sx'], cy + (ly1 - my) * frame['sy'], cx, cy, ang))
+        p2 = pymupdf.Point(*_rotate_point_deg(cx + (lx2 - mx) * frame['sx'], cy + (ly2 - my) * frame['sy'], cx, cy, ang))
+    else:
+        p1 = pymupdf.Point(*_rotate_point_deg(rect.x0, rect.y0, cx, cy, ang))
+        p2 = pymupdf.Point(*_rotate_point_deg(rect.x1, rect.y1, cx, cy, ang))
+    shp.draw_line(p1, p2)
+    return False
+
+
+def _draw_poly_shape(shp, obj: dict, otype: str, frame: dict) -> bool:
+    rect, cx, cy, ang = frame['rect'], frame['cx'], frame['cy'], frame['angle']
+    if otype == 'triangle':
+        verts = [pymupdf.Point(*_rotate_point_deg(px, py, cx, cy, ang))
+                 for (px, py) in ((cx, rect.y0), (rect.x1, rect.y1), (rect.x0, rect.y1))]
+        shp.draw_polyline(verts)
+        return True
+    raw_pts = obj.get('points') or []
+    if len(raw_pts) < 2:
+        raise ValueError(f'{otype} has fewer than 2 points')
+    po = obj.get('pathOffset')
+    if isinstance(po, dict) and ('x' in po or 'y' in po):
+        ox, oy = float(po.get('x', 0.0) or 0.0), float(po.get('y', 0.0) or 0.0)
+    else:
+        pxs = [float(p.get('x', 0.0)) for p in raw_pts]
+        pys = [float(p.get('y', 0.0)) for p in raw_pts]
+        ox, oy = 0.5 * (min(pxs) + max(pxs)), 0.5 * (min(pys) + max(pys))
+    pts = [
+        pymupdf.Point(*_rotate_point_deg(cx + (float(p.get('x', 0.0)) - ox) * frame['sx'], cy + (float(p.get('y', 0.0)) - oy) * frame['sy'], cx, cy, ang))
+        for p in raw_pts
+    ]
+    shp.draw_polyline(pts)
+    return otype == 'polygon'
+
+
+def _bake_vector_shape_object(page, obj: dict, otype: str, frame: dict):
+    """Bake rect, ellipse, circle, line, triangle, polygon & polyline with angle and opacity (ISS-112)."""
+    stroke_c = _parse_css_rgb(obj.get('stroke'), None)
+    fill_c = _parse_css_rgb(obj.get('fill'), None)
+    sw = max(0.5, float(obj.get('strokeWidth', 1.5) or 1.5) * max(abs(frame['sx']), abs(frame['sy'])))
+    op = max(0.0, min(1.0, float(obj.get('opacity', 1.0) if obj.get('opacity') is not None else 1.0)))
+    shp = page.new_shape()
+    if otype in ('rect', 'ellipse', 'circle'):
+        close_p = _draw_rect_or_oval(shp, otype, frame)
+    elif otype == 'line':
+        close_p = _draw_line_shape(shp, obj, frame)
+    else:
+        close_p = _draw_poly_shape(shp, obj, otype, frame)
+    shp.finish(color=stroke_c, fill=fill_c, width=sw, stroke_opacity=op, fill_opacity=op, closePath=close_p)
+    shp.commit(overlay=True)
+
+
+def _try_insert_indic_htmlbox(page, txt: str, rect, fs: float, col: tuple, op: float, is_b: bool, font_path) -> bool:
+    if not hasattr(page, 'insert_htmlbox'):
+        return False
+    try:
+        r255, g255, b255 = int(round(col[0] * 255)), int(round(col[1] * 255)), int(round(col[2] * 255))
+        has_fp = bool(font_path and os.path.isfile(font_path))
+        face_css = f"@font-face {{ font-family: OvIndic; src: url('{os.path.basename(font_path)}'); }}" if has_fp else ''
+        fam_css = 'OvIndic, sans-serif' if has_fp else 'sans-serif'
+        arch = pymupdf.Archive(os.path.dirname(font_path)) if has_fp else None
+        css = (
+            f"{face_css} body {{ margin:0; padding:0; font-family:{fam_css}; font-size:{fs:.2f}pt; "
+            f"font-weight:{700 if is_b else 400}; color:rgba({r255},{g255},{b255},{op:.3f}); line-height:1.2; }}"
+        )
+        box = pymupdf.Rect(rect.x0, rect.y0, max(rect.x1 + 24.0, rect.x0 + fs * max(4, len(txt))), rect.y1 + fs * 1.5)
+        page.insert_htmlbox(box, html_lib.escape(txt).replace('\n', '<br/>'), css=css, archive=arch, overlay=True)
+        return True
+    except Exception as exc_hi:
+        LOGGER.warning('Indic HTMLBox overlay fallback to insert_textbox: %s', exc_hi)
+        return False
+
+
+def _insert_textbox_with_overflow_guard(page, box, rect, txt: str, fs: float, fn: str, col: tuple, align_val: int, morph, op: float):
+    rc = -1.0
+    for _ in range(4):
+        rc = page.insert_textbox(
+            box, txt, fontsize=fs, fontname=fn, color=col, align=align_val,
+            morph=morph, fill_opacity=op, stroke_opacity=op, overlay=True,
+        )
+        if rc >= 0:
+            return
+        box = pymupdf.Rect(box.x0, box.y0, box.x1 + max(36.0, box.width * 0.35), box.y1 + max(fs * 1.6, box.height * 0.5))
+    cur_y = rect.y0 + fs * 0.85
+    for ln_txt in txt.splitlines() or [txt]:
+        page.insert_text(
+            pymupdf.Point(rect.x0, cur_y), ln_txt, fontsize=fs, fontname=fn, color=col,
+            morph=morph, fill_opacity=op, stroke_opacity=op, overlay=True,
+        )
+        cur_y += fs * 1.2
+
+
+def _bake_text_object(page, obj: dict, frame: dict):
+    """Bake Text/IText/Textbox/Watermark with rotation angle, opacity, Unicode font & overflow guard (ISS-112/113)."""
+    txt = str(obj.get('text') or '')
+    if not txt:
+        return
+    fs = max(5.0, float(obj.get('fontSize', 14.0) or 14.0) * abs(frame['sy']))
+    col = _parse_css_rgb(obj.get('fill'), (0.0, 0.0, 0.0)) or (0.0, 0.0, 0.0)
+    op = max(0.0, min(1.0, float(obj.get('opacity', 1.0) if obj.get('opacity') is not None else 1.0)))
+    is_b = str(obj.get('fontWeight', '')).lower() in ('bold', '700', '800', '900')
+    is_i = str(obj.get('fontStyle', '')).lower() in ('italic', 'oblique')
+    rect = frame['rect']
+    morph = (pymupdf.Point(frame['cx'], frame['cy']), pymupdf.Matrix(-frame['angle'])) if abs(frame['angle']) > 1e-4 else None
+    fn, font_path, is_indic = _find_overlay_unicode_font(txt, is_b, is_i)
+    if font_path:
+        try:
+            page.insert_font(fontname=fn, fontfile=font_path, set_simple=False)
+        except Exception:
+            page.insert_font(fontname=fn, fontfile=font_path)
+    if is_indic and morph is None and _try_insert_indic_htmlbox(page, txt, rect, fs, col, op, is_b, font_path):
+        return
+    align_val = {'left': 0, 'center': 1, 'right': 2, 'justify': 3}.get(str(obj.get('textAlign', 'left') or 'left').lower(), 0)
+    box = pymupdf.Rect(rect.x0, rect.y0, rect.x1 + max(12.0, fs * 0.5), rect.y1 + fs * 0.65)
+    _insert_textbox_with_overflow_guard(page, box, rect, txt, fs, fn, col, align_val, morph, op)
+
+
+def _transform_group_child(child: dict, parent_frame: dict, parent_opacity: float) -> dict:
+    """Transform a Fabric Group child object from group-local coords into page space (ISS-112)."""
+    c = dict(child)
+    c_frame = _compute_fabric_object_frame(c)
+    gx, gy = parent_frame['cx'], parent_frame['cy']
+    psx, psy, pang = parent_frame['sx'], parent_frame['sy'], parent_frame['angle']
+    rx, ry = _rotate_point_deg(gx + c_frame['cx'] * psx, gy + c_frame['cy'] * psy, gx, gy, pang)
+    c['left'], c['top'] = rx, ry
+    c['originX'], c['originY'] = 'center', 'center'
+    c['scaleX'], c['scaleY'] = c_frame['sx'] * psx, c_frame['sy'] * psy
+    c['angle'] = c_frame['angle'] + pang
+    c_op = float(c.get('opacity', 1.0) if c.get('opacity') is not None else 1.0)
+    c['opacity'] = max(0.0, min(1.0, c_op * parent_opacity))
+    return c
+
+
+def _bake_markup_annotation(page, obj: dict, rect) -> bool:
+    if obj.get('isHighlightObject'):
+        hl_c = _parse_css_rgb(obj.get('highlightColor') or obj.get('fill'), (1.0, 1.0, 0.0)) or (1.0, 1.0, 0.0)
+        an = page.add_highlight_annot(rect)
+        an.set_colors(stroke=hl_c)
+        an.set_opacity(float(obj.get('opacity', 0.35) or 0.35))
+        an.update()
+        return True
+    if obj.get('isUnderlineObject') or obj.get('isStrikethroughObject'):
+        col = _parse_css_rgb(obj.get('stroke') or obj.get('underlineColor') or obj.get('strikethroughColor'), (0.0, 0.0, 0.0))
+        an = page.add_underline_annot(rect) if obj.get('isUnderlineObject') else page.add_strikeout_annot(rect)
+        if col:
+            an.set_colors(stroke=col)
+        an.update()
+        return True
+    return False
+
+
+def _bake_image_overlay_object(page, obj: dict, frame: dict) -> bool:
+    src = obj.get('src')
+    if not isinstance(src, str) or not src.startswith('data:image/'):
+        return False
+    _, b64_part = src.split(',', 1)
+    rot_i = int(round(frame['angle'])) % 360
+    page.insert_image(frame['rect'], stream=base64.b64decode(b64_part), rotate=(rot_i if rot_i in (0, 90, 180, 270) else 0), overlay=True)
+    return True
+
+
+def _bake_group_overlay_object(page, obj: dict, frame: dict, warnings_out: list) -> bool:
+    objs = obj.get('objects')
+    if not isinstance(objs, list):
+        return False
+    g_op = float(obj.get('opacity', 1.0) if obj.get('opacity') is not None else 1.0)
+    children = [_transform_group_child(ch, frame, g_op) for ch in objs if isinstance(ch, dict)]
+    _bake_overlay_objects_onto_page(page, children, warnings_out=warnings_out)
+    return True
+
+
+def _bake_typed_overlay_object(page, obj: dict, otype: str, frame: dict, warnings_out: list) -> bool:
+    if otype == 'group':
+        return _bake_group_overlay_object(page, obj, frame, warnings_out)
+    if otype == 'path' and isinstance(obj.get('path'), list) and obj['path']:
+        _bake_path_object(page, obj, frame)
+        return True
+    if otype in ('rect', 'ellipse', 'circle', 'line', 'triangle', 'polygon', 'polyline'):
+        _bake_vector_shape_object(page, obj, otype, frame)
+        return True
+    if otype in ('i-text', 'textbox', 'text') and obj.get('text'):
+        _bake_text_object(page, obj, frame)
+        return True
+    if otype == 'image':
+        return _bake_image_overlay_object(page, obj, frame)
+    return False
+
+
+def _bake_single_overlay_object(page, obj: dict, idx_obj: int, redactions_to_apply: list, warnings_out: list):
+    otype = str(obj.get('type') or '').lower()
+    frame = _compute_fabric_object_frame(obj)
+    rect = frame['rect']
+    if obj.get('isRedactionObject'):
+        fill_c = _parse_css_rgb(obj.get('fill'), (0.0, 0.0, 0.0)) or (0.0, 0.0, 0.0)
+        redactions_to_apply.append({'rect': [rect.x0, rect.y0, rect.x1, rect.y1], 'fill': fill_c})
+        return
+    if _bake_markup_annotation(page, obj, rect):
+        return
+    if _bake_typed_overlay_object(page, obj, otype, frame, warnings_out):
+        return
+    msg = f'Unsupported overlay object type "{otype or "unknown"}" (#{idx_obj}) could not be baked.'
+    LOGGER.warning('Overlay bake warning: %s', msg)
+    if isinstance(warnings_out, list):
+        warnings_out.append(msg)
+
+
+def _apply_page_redactions_list(page, redactions_to_apply: list) -> int:
+    redacted_count = 0
+    for rd in redactions_to_apply:
+        r_arr = rd.get('rect') or rd.get('bbox')
+        if not r_arr or len(r_arr) < 4:
+            continue
+        rc = pymupdf.Rect(float(r_arr[0]), float(r_arr[1]), float(r_arr[2]), float(r_arr[3]))
+        f_col = rd.get('fill', (0.0, 0.0, 0.0))
+        if isinstance(f_col, (list, tuple)) and len(f_col) >= 3 and any(v > 1.0 for v in f_col[:3]):
+            f_col = (f_col[0] / 255.0, f_col[1] / 255.0, f_col[2] / 255.0)
+        page.add_redact_annot(rc, fill=tuple(f_col[:3]) if isinstance(f_col, (list, tuple)) else (0.0, 0.0, 0.0))
+        redacted_count += 1
+    if redacted_count > 0:
+        page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_PIXELS)
+    return redacted_count
+
+
+def _bake_overlay_objects_onto_page(page, overlay_objs: list, extra_redactions: list = None, warnings_out: list = None) -> int:
+    """Phase 3 Native Vector Baking: draws Fabric overlay JSON natively onto a PyMuPDF page."""
     if not overlay_objs and not extra_redactions:
         return 0
     redactions_to_apply = list(extra_redactions or [])
-
-    for obj in (overlay_objs or []):
+    for idx_obj, obj in enumerate(overlay_objs or []):
         if not isinstance(obj, dict) or obj.get('visible') is False:
             continue
-        otype = str(obj.get('type') or '').lower()
-        sx = float(obj.get('scaleX', 1.0) or 1.0)
-        sy = float(obj.get('scaleY', 1.0) or 1.0)
-        left = float(obj.get('left', 0.0) or 0.0)
-        top = float(obj.get('top', 0.0) or 0.0)
-        w = max(0.5, float(obj.get('width', 0.0) or 0.0) * abs(sx))
-        h = max(0.5, float(obj.get('height', 0.0) or 0.0) * abs(sy))
-        if obj.get('originX') == 'center':
-            left -= w / 2.0
-        if obj.get('originY') == 'center':
-            top -= h / 2.0
-        rect = pymupdf.Rect(left, top, left + w, top + h)
+        try:
+            _bake_single_overlay_object(page, obj, idx_obj, redactions_to_apply, warnings_out)
+        except Exception as exc:
+            msg = f'Failed to bake {obj.get("type", "overlay")} #{idx_obj}: {exc}'
+            LOGGER.warning('Overlay bake warning: %s', msg)
+            if isinstance(warnings_out, list):
+                warnings_out.append(msg)
+    return _apply_page_redactions_list(page, redactions_to_apply)
 
-        # 1. Permanent Redaction Boxes (ALWAYS physically purged!)
-        if obj.get('isRedactionObject'):
-            fill_c = _parse_css_rgb(obj.get('fill'), (0.0, 0.0, 0.0)) or (0.0, 0.0, 0.0)
-            redactions_to_apply.append({'rect': [rect.x0, rect.y0, rect.x1, rect.y1], 'fill': fill_c})
-            continue
 
-        # 2. Native PDF Highlights / Underlines / Strikethroughs
-        if obj.get('isHighlightObject'):
-            try:
-                hl_c = _parse_css_rgb(obj.get('highlightColor') or obj.get('fill'), (1.0, 1.0, 0.0)) or (1.0, 1.0, 0.0)
-                an = page.add_highlight_annot(rect)
-                an.set_colors(stroke=hl_c)
-                an.set_opacity(float(obj.get('opacity', 0.35) or 0.35))
-                an.update()
-            except Exception:
-                pass
-            continue
+def _check_expected_page_entry(idx: int, exp: dict, cur: dict):
+    exp_uid = exp.get('pageUid')
+    if exp_uid and cur.get('pageUid') and exp_uid != cur.get('pageUid'):
+        raise StateMismatchError(
+            f'Page order mismatch at position {idx + 1}: editor has {exp_uid}, server has {cur.get("pageUid")}.'
+        )
+    if 'rotation' in exp and exp['rotation'] is not None:
+        exp_rot = int(exp['rotation']) % 360
+        cur_rot = int(cur.get('rotation', 0) or 0) % 360
+        if exp_rot != cur_rot:
+            raise StateMismatchError(
+                f'Page {idx + 1} rotation mismatch: editor has {exp_rot}°, server has {cur_rot}°.'
+            )
 
-        if obj.get('isUnderlineObject') or obj.get('isStrikethroughObject'):
-            try:
-                col = _parse_css_rgb(obj.get('stroke') or obj.get('underlineColor') or obj.get('strikethroughColor'), (0.0, 0.0, 0.0))
-                an = page.add_underline_annot(rect) if obj.get('isUnderlineObject') else page.add_strikeout_annot(rect)
-                if col:
-                    an.set_colors(stroke=col)
-                an.update()
-            except Exception:
-                pass
-            continue
 
-        # 3. Freehand Bézier Vector Paths (crisp native PDF vectors, never blurry raster!)
-        if otype == 'path' and isinstance(obj.get('path'), list) and len(obj['path']) > 0:
-            try:
-                stroke_c = _parse_css_rgb(obj.get('stroke'), (0.0, 0.0, 0.0))
-                fill_c = _parse_css_rgb(obj.get('fill'), None)
-                sw = max(0.5, float(obj.get('strokeWidth', 2.0) or 2.0) * max(abs(sx), abs(sy)))
-                op = float(obj.get('opacity', 1.0) or 1.0)
-                po = obj.get('pathOffset') or {'x': 0.0, 'y': 0.0}
-                ox = float(po.get('x', 0.0) or 0.0)
-                oy = float(po.get('y', 0.0) or 0.0)
-                # Fabric path coordinates are offset by pathOffset relative to object center
-                cx = left + w / 2.0
-                cy = top + h / 2.0
-
-                def _pt(px, py):
-                    return pymupdf.Point(cx + (float(px) - ox) * sx, cy + (float(py) - oy) * sy)
-
-                shp = page.new_shape()
-                cur = None
-                for seg in obj['path']:
-                    if not isinstance(seg, list) or not seg:
-                        continue
-                    cmd = str(seg[0]).upper()
-                    if cmd == 'M' and len(seg) >= 3:
-                        cur = _pt(seg[1], seg[2])
-                    elif cmd == 'L' and len(seg) >= 3 and cur is not None:
-                        nxt = _pt(seg[1], seg[2])
-                        shp.draw_line(cur, nxt)
-                        cur = nxt
-                    elif cmd == 'Q' and len(seg) >= 5 and cur is not None:
-                        ctrl = _pt(seg[1], seg[2])
-                        nxt = _pt(seg[3], seg[4])
-                        shp.draw_quad(cur, ctrl, nxt) if hasattr(shp, 'draw_quad') else shp.draw_bezier(cur, ctrl, ctrl, nxt)
-                        cur = nxt
-                    elif cmd == 'C' and len(seg) >= 7 and cur is not None:
-                        c1 = _pt(seg[1], seg[2])
-                        c2 = _pt(seg[3], seg[4])
-                        nxt = _pt(seg[5], seg[6])
-                        shp.draw_bezier(cur, c1, c2, nxt)
-                        cur = nxt
-                shp.finish(color=stroke_c, fill=fill_c, width=sw, stroke_opacity=op, fill_opacity=op, lineCap=1, lineJoin=1)
-                shp.commit(overlay=True)
-            except Exception:
-                pass
-            continue
-
-        # 4. Vector Shapes (Rect, Ellipse, Circle, Line)
-        if otype in ('rect', 'ellipse', 'circle', 'line'):
-            try:
-                stroke_c = _parse_css_rgb(obj.get('stroke'), None)
-                fill_c = _parse_css_rgb(obj.get('fill'), None)
-                sw = max(0.5, float(obj.get('strokeWidth', 1.5) or 1.5))
-                op = float(obj.get('opacity', 1.0) or 1.0)
-                shp = page.new_shape()
-                if otype == 'rect':
-                    shp.draw_rect(rect)
-                elif otype in ('ellipse', 'circle'):
-                    shp.draw_oval(rect)
-                elif otype == 'line':
-                    shp.draw_line(pymupdf.Point(rect.x0, rect.y0), pymupdf.Point(rect.x1, rect.y1))
-                shp.finish(color=stroke_c, fill=fill_c, width=sw, stroke_opacity=op, fill_opacity=op)
-                shp.commit(overlay=True)
-            except Exception:
-                pass
-            continue
-
-        # 5. Text Objects (IText / Textbox / Watermark)
-        if otype in ('i-text', 'textbox', 'text') and obj.get('text'):
-            try:
-                txt = str(obj.get('text') or '')
-                fs = max(5.0, float(obj.get('fontSize', 14.0) or 14.0) * abs(sy))
-                col = _parse_css_rgb(obj.get('fill'), (0.0, 0.0, 0.0)) or (0.0, 0.0, 0.0)
-                is_b = str(obj.get('fontWeight', '')).lower() in ('bold', '700', '800', '900')
-                is_i = str(obj.get('fontStyle', '')).lower() in ('italic', 'oblique')
-                fn = 'hebi' if (is_b and is_i) else ('hebo' if is_b else ('heit' if is_i else 'helv'))
-                page.insert_textbox(rect + (0, 0, 12, fs * 0.6), txt, fontsize=fs, fontname=fn, color=col, overlay=True)
-            except Exception:
-                pass
-            continue
-
-        # 6. Embedded Images / Stamps / Signatures (data URL)
-        if otype == 'image' and isinstance(obj.get('src'), str) and obj['src'].startswith('data:image/'):
-            try:
-                _, b64_part = obj['src'].split(',', 1)
-                img_bytes = base64.b64decode(b64_part)
-                page.insert_image(rect, stream=img_bytes, overlay=True)
-            except Exception:
-                pass
-
-    # Apply permanent destructive stream redactions (if any)
-    redacted_count = 0
-    if redactions_to_apply:
-        for rd in redactions_to_apply:
-            r_arr = rd.get('rect') or rd.get('bbox')
-            if not r_arr or len(r_arr) < 4:
-                continue
-            rc = pymupdf.Rect(float(r_arr[0]), float(r_arr[1]), float(r_arr[2]), float(r_arr[3]))
-            f_col = rd.get('fill', (0.0, 0.0, 0.0))
-            if isinstance(f_col, (list, tuple)) and len(f_col) >= 3 and any(v > 1.0 for v in f_col[:3]):
-                f_col = (f_col[0] / 255.0, f_col[1] / 255.0, f_col[2] / 255.0)
-            page.add_redact_annot(rc, fill=tuple(f_col[:3]) if isinstance(f_col, (list, tuple)) else (0.0, 0.0, 0.0))
-            redacted_count += 1
-        if redacted_count > 0:
-            page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_PIXELS)
-
-    return redacted_count
+def _verify_expected_page_state(pages: list, expected_pages: list):
+    """Reject save when client expected page order/rotations disagree with server manifest (ISS-110)."""
+    if not isinstance(expected_pages, list) or not expected_pages:
+        return
+    if len(expected_pages) != len(pages):
+        raise StateMismatchError(
+            f'Page count mismatch before save: editor has {len(expected_pages)} page(s), server has {len(pages)}.'
+        )
+    for idx, (exp, cur) in enumerate(zip(expected_pages, pages)):
+        if isinstance(exp, dict):
+            _check_expected_page_entry(idx, exp, cur)
 
 
 def save_document_smart(
@@ -2020,6 +2503,7 @@ def save_document_smart(
     metadata: dict = None,
     password: str = None,
     force_full_rebuild: bool = False,
+    expected_pages: list = None,
 ) -> dict:
     """
     Phase 3 Smart Dual-Path Save:
@@ -2031,6 +2515,9 @@ def save_document_smart(
     doc_dir, manifest = load_manifest(session_id, doc_id)
     with doc_lock(doc_dir):
         _, manifest = load_manifest(session_id, doc_id)
+        pages = manifest.get('pages', [])
+        _verify_expected_page_state(pages, expected_pages)
+
         if isinstance(overlays_override, dict):
             ov_map = manifest.setdefault('overlays', {})
             for k, v in overlays_override.items():
@@ -2040,7 +2527,6 @@ def save_document_smart(
                     ov_map.pop(k, None)
             _save_manifest(doc_dir, manifest)
 
-        pages = manifest.get('pages', [])
         overlays_map = manifest.get('overlays') or {}
         redactions_by_idx = {}
         for rd in (redactions or []):
@@ -2055,7 +2541,7 @@ def save_document_smart(
         has_structural = bool(manifest.get('hasStructuralEdits'))
         has_overrides = any(bool(p.get('overrideFile')) or p.get('source') != 'base' for p in pages)
 
-        # Security Rule: Permanent Redactions ALWAYS force Path B full rebuild!
+        # Rule: Permanent Redactions ALWAYS force Path B full rebuild
         use_incremental = (
             not force_full_rebuild
             and not has_any_redactions
@@ -2069,6 +2555,7 @@ def save_document_smart(
         out_abs = os.path.join(doc_dir, out_rel)
         os.makedirs(os.path.dirname(out_abs), exist_ok=True)
         total_redacted = 0
+        overlay_warnings = []
 
         all_hist_entries = _read_history_lines(doc_dir)
         hist_cursor = int(manifest.get('undoCursor', len(all_hist_entries)))
@@ -2076,7 +2563,7 @@ def save_document_smart(
         base_abs = os.path.join(doc_dir, manifest.get('baseFile', 'base.pdf'))
 
         if use_incremental:
-            # PATH A — True PDF Incremental Save (copies base.pdf, modifies ONLY dirty pages, appends XRef at EOF)
+            # PATH A — True PDF Incremental Save
             shutil.copyfile(base_abs, out_abs)
             doc = pymupdf.open(out_abs)
             try:
@@ -2085,7 +2572,7 @@ def save_document_smart(
                 for idx, entry in enumerate(pages):
                     ov_objs = (overlays_map.get(entry['pageUid']) or {}).get('objects') or []
                     if ov_objs:
-                        _bake_overlay_objects_onto_page(doc[idx], ov_objs)
+                        _bake_overlay_objects_onto_page(doc[idx], ov_objs, warnings_out=overlay_warnings)
                 apply_iso_metadata_and_xmp(
                     doc,
                     base_meta=orig_meta_a,
@@ -2108,8 +2595,8 @@ def save_document_smart(
                 if doc is not None:
                     doc.close()
         else:
-            # PATH B — Full Disk Assembly Save (bakes overlays & redactions 1 page at a time, purges redacted streams!)
-            base_meta_b, base_xmp_b, base_toc_b = {}, '', []
+            # PATH B — Full Disk Assembly Save
+            base_meta_b, base_xmp_b, base_toc_b, base_links_b = {}, '', [], {}
             if os.path.isfile(base_abs):
                 try:
                     _bd = pymupdf.open(base_abs)
@@ -2118,35 +2605,41 @@ def save_document_smart(
                     base_meta_b = dict(_bd.metadata or {})
                     base_xmp_b = _bd.get_xml_metadata() or ''
                     base_toc_b = _bd.get_toc(simple=False) or []
+                    base_links_b = _extract_base_internal_links(_bd)
                     _bd.close()
-                except Exception:
-                    pass
+                except Exception as exc_bm2:
+                    LOGGER.warning('Failed reading base metadata/TOC/links during full rebuild save: %s', exc_bm2)
 
             out_doc = pymupdf.open()
             open_cache = {}
             try:
                 for idx, entry in enumerate(pages):
-                    # Load 1 page into isolated single-page doc to bake overlays/redactions at <50 MB RAM
+                    # Load 1 page into isolated single-page doc to bake
                     one = open_single_page_doc(doc_dir, entry, password=password)
                     try:
                         ov_objs = (overlays_map.get(entry['pageUid']) or {}).get('objects') or []
                         extra_rds = redactions_by_idx.get(idx) or []
                         if ov_objs or extra_rds:
-                            total_redacted += _bake_overlay_objects_onto_page(one[0], ov_objs, extra_redactions=extra_rds)
+                            total_redacted += _bake_overlay_objects_onto_page(
+                                one[0], ov_objs, extra_redactions=extra_rds, warnings_out=overlay_warnings
+                            )
                         out_doc.insert_pdf(one, from_page=0, to_page=0)
                     finally:
                         one.close()
 
-                # Restore original bookmarks/outline safely clamped to final page count
+                base_idx_map_b = _build_base_page_remapping(pages)
+                _restore_remapped_internal_links(out_doc, pages, base_links_b, base_idx_map_b)
+
+                # Remap bookmarks/outline accurately after page deletes/reorders/inserts
                 if base_toc_b and len(out_doc) > 0:
                     try:
-                        safe_toc_b = [row for row in base_toc_b if len(row) >= 3 and 1 <= int(row[2]) <= len(out_doc)]
+                        safe_toc_b = _remap_toc_for_pages(base_toc_b, base_idx_map_b, len(out_doc))
                         if safe_toc_b:
                             out_doc.set_toc(safe_toc_b)
-                    except Exception:
-                        pass
+                    except Exception as exc_tb:
+                        LOGGER.warning('Failed restoring remapped TOC during save: %s', exc_tb)
 
-                # Preserve original CreationDate/Title/Author/Producer + write ModDate, LastModifiedBy & ISO XMP History!
+                # Preserve original CreationDate/Title/Author/Producer + write
                 apply_iso_metadata_and_xmp(
                     out_doc,
                     base_meta=base_meta_b,
@@ -2189,6 +2682,7 @@ def save_document_smart(
             'fileSize': os.path.getsize(out_abs),
             'filename': manifest.get('filename', 'document.pdf'),
             'redactedCount': total_redacted,
+            'overlayWarnings': overlay_warnings,
             'downloadUrl': f'/api/docs/{doc_id}/download?rev={rev}&saved=1',
         }
 
@@ -2297,9 +2791,7 @@ def serve_pdf_file_or_bytes(handler, session_id: str, doc_id: str, rel_path: str
                 remaining -= len(buf)
 
 
-# ==============================================================================
 # 5. IDLE JANITOR & SESSION CLEANUP
-# ==============================================================================
 
 def delete_session_store(session_id: str):
     try:

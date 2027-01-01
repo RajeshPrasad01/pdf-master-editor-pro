@@ -1,5 +1,4 @@
 import http.server
-import socketserver
 import webbrowser
 import os
 import sys
@@ -12,10 +11,8 @@ import threading
 import datetime
 import traceback
 import signal
-import subprocess
 import time
 import re
-import colorsys
 import html
 import math
 import tempfile
@@ -39,6 +36,137 @@ except ImportError:
     except ImportError:
         fitz = None
         pymupdf = None
+
+
+def _collect_card_edit_fences(page, page_idx: int, drawings: list) -> list:
+    fences = []
+    try:
+        import layout_container_engine as _lce_f
+        cinfo = _lce_f.detect_card_containers(page, drawings=drawings)
+    except Exception:
+        return fences
+    c_idx = 0
+    for row in (cinfo.get("rows") or []):
+        for cc in row:
+            cb = cc.get("bbox")
+            if cb and float(cb.width) >= 36.0 and float(cb.height) >= 18.0:
+                fences.append({
+                    "id": f"p{page_idx}_card_{c_idx}",
+                    "type": "card",
+                    "rect": [round(float(cb.x0), 2), round(float(cb.y0), 2), round(float(cb.x1), 2), round(float(cb.y1), 2)],
+                    "area": float(cb.width) * float(cb.height),
+                })
+                c_idx += 1
+    return fences
+
+
+def _collect_table_edit_fences(page, page_idx: int, drawings: list) -> list:
+    if not drawings or not hasattr(page, 'find_tables'):
+        return []
+    try:
+        tf = _safe_find_tables(page)
+    except Exception:
+        return []
+    fences = []
+    for ti, tb in enumerate(getattr(tf, 'tables', None) or []):
+        _append_table_cell_fences(fences, page_idx, ti, getattr(tb, 'cells', None) or [])
+    return fences
+
+
+def _append_table_cell_fences(fences: list, page_idx: int, ti: int, cells: list):
+    for ci, cb in enumerate(cells):
+        if not cb or len(cb) != 4:
+            continue
+        cr = pymupdf.Rect(cb)
+        if cr.width >= 18.0 and cr.height >= 12.0:
+            fences.append({
+                "id": f"p{page_idx}_t{ti}_c{ci}",
+                "type": "table_cell",
+                "rect": [round(float(cr.x0), 2), round(float(cr.y0), 2), round(float(cr.x1), 2), round(float(cr.y1), 2)],
+                "area": float(cr.width) * float(cr.height),
+            })
+
+
+def _build_page_edit_fences(page, page_idx: int) -> list:
+    """Compute card and table-cell fences so inline edits stay inside their container."""
+    try:
+        drawings = page.get_drawings() or []
+    except Exception:
+        drawings = []
+    fences = _collect_card_edit_fences(page, page_idx, drawings)
+    fences.extend(_collect_table_edit_fences(page, page_idx, drawings))
+    fences.sort(key=lambda f: f["area"])
+    return fences
+
+
+def _resolve_span_fence(s_bbox: list, fences: list, page_w: float, page_h: float, is_ocr_hidden: bool) -> tuple:
+    """Map a text span bbox to its enclosing container fence."""
+    cx = 0.5 * (float(s_bbox[0]) + float(s_bbox[2]))
+    cy = 0.5 * (float(s_bbox[1]) + float(s_bbox[3]))
+    for f in fences:
+        fx0, fy0, fx1, fy1 = f["rect"]
+        if (fx0 - 2.0) <= cx <= (fx1 + 2.0) and (fy0 - 2.0) <= cy <= (fy1 + 2.0):
+            return f["id"], f["type"], f["rect"]
+    if float(s_bbox[3]) <= page_h * 0.085:
+        return "header", "header", [0.0, 0.0, round(page_w, 2), round(page_h * 0.09, 2)]
+    if float(s_bbox[1]) >= page_h * 0.915:
+        return "footer", "footer", [0.0, round(page_h * 0.91, 2), round(page_w, 2), round(page_h, 2)]
+    if is_ocr_hidden:
+        return "ocr", "ocr", None
+    return "body", "body", None
+
+
+def _group_spans_into_visual_lines(sorted_spans: list) -> list:
+    vlines = []
+    for ms in sorted_spans:
+        yc = 0.5 * (float(ms['bbox'][1]) + float(ms['bbox'][3]))
+        mh = max(6.0, float(ms['bbox'][3]) - float(ms['bbox'][1]))
+        if vlines and abs(yc - vlines[-1]['yc']) <= max(4.0, mh * 0.55):
+            vlines[-1]['spans'].append(ms)
+        else:
+            vlines.append({'yc': yc, 'spans': [ms]})
+    return vlines
+
+
+def _join_visual_line_text(spans: list) -> str:
+    ordered = sorted(spans, key=lambda s: float(s['bbox'][0]))
+    out = ""
+    for idx_s, sp in enumerate(ordered):
+        txt = str(sp.get('text') or '')
+        if idx_s > 0:
+            gap = float(sp['bbox'][0]) - float(ordered[idx_s - 1]['bbox'][2])
+            if gap > max(1.5, float(sp.get('size') or 11.0) * 0.16) and not out.endswith(' ') and not txt.startswith(' '):
+                out += ' '
+        out += txt
+    return out.strip()
+
+
+def _build_layered_moved_text_payload(extracted_text_spans: list, union_r, tx0: float, ty0: float) -> dict:
+    """Build a top-layer text descriptor when moving text onto overlapping content."""
+    sorted_s = sorted(extracted_text_spans, key=lambda s: (round(float(s['bbox'][1]) / 4.0), float(s['bbox'][0])))
+    vlines = _group_spans_into_visual_lines(sorted_s)
+    line_strs = [t for t in (_join_visual_line_text(vl['spans']) for vl in vlines) if t]
+    dom = max(sorted_s, key=lambda s: len(str(s.get('text') or '')))
+    ci = int(dom.get('color') or 0)
+    r_v, g_v, b_v = (ci >> 16) & 255, (ci >> 8) & 255, ci & 255
+    flags = int(dom.get('flags') or 0)
+    fn_raw = str(dom.get('font') or 'Helvetica')
+    return {
+        'layerId': f"layer_{uuid.uuid4().hex[:10]}",
+        'text': '\n'.join(line_strs),
+        'bbox': [round(float(tx0), 2), round(float(ty0), 2), round(float(tx0 + max(24.0, union_r.width)), 2), round(float(ty0 + max(14.0, union_r.height)), 2)],
+        'fontSize': round(max(6.5, min(72.0, float(dom.get('size') or 12.0))), 2),
+        'fontFamily': fn_raw.split('+')[-1].split('-')[0].strip() or 'Helvetica',
+        'isBold': bool(flags & 16) or ('bold' in fn_raw.lower()),
+        'isItalic': bool(flags & 2) or ('italic' in fn_raw.lower()) or ('oblique' in fn_raw.lower()),
+        'color': f"#{r_v:02x}{g_v:02x}{b_v:02x}",
+    }
+
+
+def _safe_find_tables(page, **kwargs):
+    """Run page.find_tables() via shared layout helper."""
+    import layout_container_engine as _lce_t
+    return _lce_t.safe_find_tables(page, **kwargs)
 
 import compress_pdf
 try:
@@ -165,8 +293,7 @@ def _get_private_runtime_dir(subdir: str) -> str:
         return fallback
 
 
-# Shared cross-worker audit & recovery directory (MUST NOT live in /tmp under systemd PrivateTmp=true,
-# otherwise each of the 4 workers sees a different private /tmp and Audit Ledger Refresh jumps/loses entries!)
+# Shared cross-worker audit & recovery directory (MUST NOT live in
 def _resolve_shared_audit_dir() -> str:
     candidates = [
         os.environ.get('PDFEDITOR_AUDIT_DIR'),
@@ -232,15 +359,14 @@ interactive_table_overlay_logs = DailyLogPathProxy('interactive_table_overlay')
 server_logs = DailyLogPathProxy('server')
 pdf_editor_logs = DailyLogPathProxy('pdf_editor')
 
-# Stateless PDF processing architecture: ZERO server-side cross-request PDF byte buffers
-# (Eliminates cross-tenant memory leakage and horizontal multi-worker state drift)
+# Stateless PDF processing architecture: ZERO server-side
 _SERVABLE_FONT_MAP = {}
 _SERVABLE_FONT_LOCK = threading.Lock()
 _FONT_CACHE_INDEX = None
 _FONT_CACHE_LOCK = threading.Lock()
 _FONT_DOWNLOAD_LOCK = threading.Lock()
 
-# Allowed static public assets served by HTTP GET (explicit allowlist preventing source/log/backup disclosure)
+# Allowed static public assets served by HTTP GET
 PUBLIC_STATIC_FILES = {'/', '/index.html', '/favicon.ico'}
 PUBLIC_STATIC_PREFIXES = ('/css/', '/js/', '/images/')
 PUBLIC_IMAGE_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.ico')
@@ -375,9 +501,7 @@ def log_diagnostic_exception(action_context: str, function_name: str, exc: Excep
     log_server_exception(action_context, function_name, exc, exc_info=False)
 
 
-# ==============================================================================
-# ENTERPRISE TELEMETRY, SESSION STATE, ANTI-BOT, CONCURRENCY & RATE LIMITING
-# ==============================================================================
+# ENTERPRISE TELEMETRY, SESSION STATE, ANTI-BOT, CONCURRENCY & RATE
 def _load_or_create_shared_session_secret() -> str:
     """
     Loads shared HMAC signing secret across multi-worker processes.
@@ -421,7 +545,7 @@ SESSION_REGISTRY = {}
 SESSION_LOCK = threading.Lock()
 GLOBAL_SHUTDOWN_IN_PROGRESS = False
 
-# Heavy CPU/RAM job concurrency guard (protects 50 concurrent LAN users from OCR/Compress exhaustion)
+# Heavy CPU/RAM job concurrency guard
 _DEFAULT_MAX_HEAVY = max(2, min(6, (os.cpu_count() or 4) - 1))
 HEAVY_JOB_MAX_CONCURRENCY = max(1, int(os.environ.get('PDFEDITOR_MAX_HEAVY_JOBS', _DEFAULT_MAX_HEAVY)))
 HEAVY_JOB_SEMAPHORE = threading.BoundedSemaphore(HEAVY_JOB_MAX_CONCURRENCY)
@@ -451,7 +575,7 @@ HEAVY_ROUTES = {
     '/api/image/transform',
 }
 
-# Sliding-window per-IP rate limiter (mitigates DoS / brute-force while remaining smooth for normal editing)
+# Sliding-window per-IP rate limiter
 RATE_LIMIT_LOCK = threading.Lock()
 _RATE_GENERAL_HITS = {}
 _RATE_HEAVY_HITS = {}
@@ -526,7 +650,7 @@ def _load_blocked_subnets() -> list:
     return nets
 
 
-# Optional blocked CIDR subnets (configured via PDFEDITOR_BLOCKED_CIDRS env var)
+# Optional blocked CIDR subnets
 KNOWN_TOR_EXIT_SUBNETS = _load_blocked_subnets()
 
 _SAFE_DISPLAY_NAME_RE = re.compile(r'[^A-Za-z0-9 ._\-@()+]')
@@ -616,7 +740,7 @@ def parse_client_environment(user_agent: str, client_meta: dict = None, client_i
     meta = client_meta if isinstance(client_meta, dict) else {}
     low = ua.lower()
 
-    # 1. Detect Device & OS (handles iPadOS 13+ desktop-class UA via client maxTouchPoints hint)
+    # 1. Detect Device & OS
     max_tp = int(meta.get('maxTouchPoints') or 0)
     plat = str(meta.get('platform') or '').lower()
     hint_dev = str(meta.get('deviceType') or '').strip()
@@ -647,7 +771,7 @@ def parse_client_environment(user_agent: str, client_meta: dict = None, client_i
     else:
         device, os_name = (hint_dev or 'Unknown Device'), 'Unknown OS'
 
-    # 2. Detect Browser & major version (order matters: Edge/Samsung/Opera/Firefox before Chrome before Safari)
+    # 2. Detect Browser & major version
     def _ver(pat):
         m = re.search(pat, ua, re.I)
         return m.group(1) if m else ''
@@ -669,7 +793,7 @@ def parse_client_environment(user_agent: str, client_meta: dict = None, client_i
     else:
         browser = 'Unknown Browser'
 
-    # 3. Captured User Name (explicit client display name -> header -> local OS user on loopback -> 'User')
+    # 3. Captured User Name
     raw_user = str(meta.get('userName') or meta.get('displayName') or header_user or '').strip()
     raw_user = re.sub(r'[\x00-\x1f\x7f<>"]+', '', raw_user)[:64].strip()
     if not raw_user or raw_user.lower() == 'user':
@@ -742,7 +866,6 @@ def ensure_session_metadata(session_id: str, client_ip: str = 'unknown', user_ag
                 'last_interaction': now,
                 'uncommitted_count': 0,
                 # Do NOT synthesize a per-worker SESSION_INITIALIZED event here;
-                # the single canonical SESSION_INITIALIZED is persisted to shared JSONL on /api/session/init.
                 'history': []
             }
             SESSION_REGISTRY[session_id] = sess
@@ -886,7 +1009,7 @@ def get_merged_session_history(session_id: str, sess: dict = None) -> tuple:
             for ev in list(sess.get('history', [])):
                 _absorb(ev)
 
-    # Strictly deterministic total ordering: (epoch_ts, timestamp_str, id) so Refresh NEVER re-orders or flips rows!
+    # Strictly deterministic total ordering: (epoch_ts, timestamp_str
     ordered.sort(key=lambda e: (float(e.get('_ts', 0.0) or 0.0), str(e.get('timestamp', '')), str(e.get('id', ''))))
     if len(ordered) > 1000:
         ordered = ordered[-1000:]
@@ -1156,7 +1279,7 @@ def apply_destructive_redactions(doc, redactions):
                 fill_norm = (0.0, 0.0, 0.0)
 
             rect = pymupdf.Rect(norm_x0, norm_y0, norm_x1, norm_y1)
-            # Permanently remove any overlapping interactive links, form widgets, or annotations under the redaction box
+            # Permanently remove any overlapping interactive links, form widgets
             try:
                 for lnk in list(page.get_links() or []):
                     l_rect = lnk.get('from')
@@ -1191,8 +1314,7 @@ def apply_destructive_redactions(doc, redactions):
             redact_count += 1
 
     if redact_count > 0:
-        # Pixel-level image redaction + covered vector/line-art removal so redacted text, images,
-        # shapes, and inserted overlays are permanently destroyed without wiping surrounding page content
+        # Pixel-level image redaction + covered vector/line-art removal so
         img_mode = getattr(pymupdf, 'PDF_REDACT_IMAGE_PIXELS', pymupdf.PDF_REDACT_IMAGE_NONE)
         gfx_mode = getattr(pymupdf, 'PDF_REDACT_LINE_ART_REMOVE_IF_COVERED', None)
         for page in doc:
@@ -1638,7 +1760,7 @@ def ensure_standard_font_resources(doc):
     dr_xref = doc.get_new_xref()
     doc.update_object(dr_xref, f"<< /Font << {font_subdict} >> >>")
 
-    # Preserve existing /AcroForm fields instead of overwriting the dictionary!
+    # Preserve existing /AcroForm fields instead of overwriting the dictionary
     if acro_info[0] == 'xref':
         acro_xref = int(acro_info[1].split()[0])
         doc.xref_set_key(acro_xref, 'DR', f"{dr_xref} 0 R")
@@ -1848,7 +1970,7 @@ def _resolve_embedded_font_identity(doc, f_xref: int, raw_basefont: str, slot_na
     font_weight = 400
     resolved_from_binary = False
 
-    # Tier 1 + Tier 2: Inspect embedded font binary via FreeType & OpenType 'name' table
+    # Tier 1 + Tier 2: Inspect embedded font binary via FreeType &
     if buf and len(buf) > 32:
         sfnt_names = _parse_sfnt_name_table(buf)
         ft_name = ""
@@ -1864,7 +1986,7 @@ def _resolve_embedded_font_identity(doc, f_xref: int, raw_basefont: str, slot_na
         except Exception:
             ft_name = ""
 
-        # Typographic Family (16) -> Family (1) -> FullName (4) -> FreeType name -> PostScript (6)
+        # Typographic Family (16) -> Family (1) -> FullName (4) -> FreeType
         sfnt_fam = sfnt_names.get(16) or sfnt_names.get(1) or ""
         sfnt_sub = sfnt_names.get(17) or sfnt_names.get(2) or ""
         sfnt_full = sfnt_names.get(4) or ""
@@ -1911,7 +2033,7 @@ def _resolve_embedded_font_identity(doc, f_xref: int, raw_basefont: str, slot_na
         is_serif = is_serif or desc_meta["isSerif"]
         is_mono = is_mono or desc_meta["isMono"]
 
-    # Clean up resolved family (strip trailing 'Regular' / 'Rg' / style suffixes without truncating 'Times New Roman')
+    # Clean up resolved family
     if res_family:
         clean_fam = res_family.strip()
         _fam_suffixes = ('bolditalic', 'boldoblique', 'regular', 'normal', 'oblique', 'italic', 'bold', 'rg', 'bd', 'it')
@@ -1935,7 +2057,7 @@ def _resolve_embedded_font_identity(doc, f_xref: int, raw_basefont: str, slot_na
         is_bold = is_bold or inf_b
         is_italic = is_italic or inf_i
 
-    # Build style-carrying fontName when resolved from a synthetic basefont (e.g. "Arial-Bold", "Arial-Italic", "Calibri")
+    # Build style-carrying fontName when resolved from a synthetic basefont
     if is_synth and res_family:
         if is_bold and is_italic:
             res_name = f"{res_family}-BoldItalic"
@@ -2126,8 +2248,7 @@ def extract_page_text_spans(doc, page, page_idx):
     lines_list = []
     blocks_list = []
 
-    # Detect invisible OCR text spans (render_mode == 3) via get_texttrace() so Edit Text knows
-    # whether old letters live in the vector stream (fill=False) vs baked into a scanned photo!
+    # Detect invisible OCR text spans (render_mode == 3) via
     hidden_ocr_rects = []
     try:
         for tr in page.get_texttrace():
@@ -2136,14 +2257,18 @@ def extract_page_text_spans(doc, page, page_idx):
     except Exception:
         hidden_ocr_rects = []
 
-    # Cache ONE lightweight page raster when invisible OCR text is present so MuPDF's default #000000
-    # fill color on render_mode=3 spans can be upgraded to true sampled ink (e.g. white text on red banners).
+    # Cache ONE lightweight page raster when invisible OCR text is
     ocr_color_pix = None
     if hidden_ocr_rects:
         try:
             ocr_color_pix = page.get_pixmap(dpi=96, alpha=False)
         except Exception:
             ocr_color_pix = None
+
+    # Compute smart container fences (cards/boxes, table cells
+    page_edit_fences = _build_page_edit_fences(page, page_idx)
+    page_w_pt = max(1.0, float(page.rect.width))
+    page_h_pt = max(1.0, float(page.rect.height))
     
     for b_idx, block in enumerate(text_dict.get("blocks", [])):
         if block.get("type", 0) != 0:
@@ -2207,7 +2332,7 @@ def extract_page_text_spans(doc, page, page_idx):
                 font_lower = font_str.lower()
                 flags = span.get("flags", 0)
 
-                # Check bitmask, embedded TTF metadata, and name tokens for exact numeric font weight (100 - 900)
+                # Check bitmask, embedded TTF metadata, and name tokens for exact
                 font_weight = 400
                 if any(tok in font_lower for tok in ['black', 'heavy']):
                     font_weight = 900
@@ -2225,13 +2350,13 @@ def extract_page_text_spans(doc, page, page_idx):
                     font_weight = max(700, int(font_alias.get("fontWeight", 700)) if font_alias else 700)
 
                 is_bold = font_weight >= 600
-                # PyMuPDF span flags: 1<<0=superscript, 1<<1=italic, 1<<2=serifed, 1<<3=monospaced, 1<<4=bold
+                # PyMuPDF span flags: 1<<0=superscript, 1<<1=italic, 1<<2=serifed
                 is_italic = bool(flags & (1 << 1)) or ('italic' in font_lower or 'oblique' in font_lower) or bool(font_alias and font_alias.get("isItalic"))
                 font_style = 'italic' if is_italic else 'normal'
                 is_serif = bool(flags & (1 << 2)) or ('times' in font_lower or 'serif' in font_lower or 'georgia' in font_lower or 'cambria' in font_lower or 'garamond' in font_lower) or bool(font_alias and font_alias.get("isSerif") and 'arial' not in font_lower and 'calibri' not in font_lower and 'sans' not in font_lower)
                 is_mono = bool(flags & (1 << 3)) or ('courier' in font_lower or 'mono' in font_lower or 'consola' in font_lower) or bool(font_alias and font_alias.get("isMono"))
 
-                # Never expose raw synthetic PDF font slot IDs (F1, F2, F12, CIDFont+F2) when no embedded name exists
+                # Never expose raw synthetic PDF font slot IDs (F1, F2, F12
                 if _is_synthetic_pdf_font_name(font_str):
                     if is_mono:
                         font_str = "Courier New"
@@ -2284,7 +2409,7 @@ def extract_page_text_spans(doc, page, page_idx):
                     elif is_serif:
                         f_lookup = 'tiro'
                     
-                    # Compute un-tracked intrinsic layout width for each word block independently
+                    # Compute un-tracked intrinsic layout width for each word block
                     word_lengths = []
                     for w in words:
                         try:
@@ -2330,7 +2455,7 @@ def extract_page_text_spans(doc, page, page_idx):
                                 t_c = sum(intra_deltas) / len(intra_deltas)
                             t_w = (delta_w - ((n_chars - 1) * t_c)) / space_count
                         else:
-                            # Span level: allocate expansion delta primarily to word spacing if inter-word
+                            # Span level: allocate expansion delta primarily to word spacing if
                             if abs(delta_w) > 0.1:
                                 t_w = delta_w / space_count
                                 t_c = 0.0
@@ -2347,7 +2472,7 @@ def extract_page_text_spans(doc, page, page_idx):
                     # Noise filtering and extreme metric distortion protection
                     if abs(t_c) < 0.04 or abs(t_c) > (f_size * 0.4):
                         t_c = 0.0
-                    # If word spacing is negative or excessively large, it is a font metric mismatch artifact
+                    # If word spacing is negative or excessively large, it is a font
                     if t_w < -1.5 or t_w > (f_size * 0.5):
                         t_w = 0.0
                     elif abs(t_w) < 0.05:
@@ -2372,8 +2497,7 @@ def extract_page_text_spans(doc, page, page_idx):
                         is_ocr_hidden = _compute_ocr_hidden_overlap(sr, hidden_ocr_rects, min_ratio=0.25)
                     except Exception:
                         is_ocr_hidden = False
-                # MuPDF always reports fill color #000000 for render_mode=3 OCR spans regardless of RG/rg;
-                # sample the real foreground ink color from the cached raster pixmap so dark banners report crisp white!
+                # MuPDF always reports fill color #000000 for render_mode=3 OCR spans
                 if is_ocr_hidden and s_col == 0 and ocr_color_pix is not None:
                     try:
                         _, sampled_ink = _sample_pix_bg_and_ink_rgb(ocr_color_pix, page.rect, pymupdf.Rect(s_bbox))
@@ -2383,12 +2507,16 @@ def extract_page_text_spans(doc, page, page_idx):
                         hex_col = f"#{r_val:02x}{g_val:02x}{b_val:02x}"
                     except Exception:
                         pass
+                c_id, c_type, c_rect = _resolve_span_fence(s_bbox, page_edit_fences, page_w_pt, page_h_pt, is_ocr_hidden)
                 span_record = {
                     "spanId": structural_path_id,
                     "structuralPathId": structural_path_id,
                     "blockId": f"p{page_idx}_b{b_idx}",
                     "lineId": f"p{page_idx}_b{b_idx}_l{l_idx}",
                     "pageIndex": page_idx,
+                    "containerId": c_id,
+                    "containerType": c_type,
+                    "containerRect": c_rect,
                     "text": text_content,
                     "bbox": s_bbox,
                     "origin": s_origin,
@@ -2418,7 +2546,7 @@ def extract_page_text_spans(doc, page, page_idx):
                 line_spans.append(span_record)
 
             if line_spans:
-                # Concatenate spans cleanly without injecting artificial spaces when spans already include whitespace or abut tightly
+                # Concatenate spans cleanly without injecting artificial spaces when
                 joined_line = ""
                 for idx_sp, sp_rec in enumerate(line_spans):
                     part_t = sp_rec["text"]
@@ -2641,13 +2769,13 @@ def _normalize_pdf_font_name(raw_font_name: str):
     inf_bold = any(tok in low_full for tok in ('bold', 'semibold', 'demibold', 'extrabold', 'black', 'heavy'))
     inf_italic = any(tok in low_full for tok in ('italic', 'oblique'))
 
-    # Strip trailing PostScript / style suffixes cleanly (preserve 'Times New Roman' & 'Book Antiqua')
+    # Strip trailing PostScript / style suffixes cleanly
     fam = clean
     fam = re.sub(r'[-_,]?(BoldItalic|BoldOblique|SemiBoldItalic|ExtraBoldItalic|MediumItalic|LightItalic|Regular|Bold|Italic|Oblique|SemiBold|DemiBold|ExtraBold|Medium|Light|Thin|Black|Heavy)\b', '', fam, flags=re.IGNORECASE)
     fam = re.sub(r'[-_,](Roman|Book)\b', '', fam, flags=re.IGNORECASE)
     fam = re.sub(r'(PSMT|PS|MT|Std|Pro)$', '', fam)
     fam = fam.replace('-', ' ').replace('_', ' ').replace(',', ' ')
-    # Split CamelCase & letter-to-digit boundaries: OpenSans -> Open Sans, Exo2 -> Exo 2, SourceSans3 -> Source Sans 3
+    # Split CamelCase & letter-to-digit boundaries: OpenSans -> Open
     fam = re.sub(r'([a-z])([A-Z])', r'\1 \2', fam)
     fam = re.sub(r'(?<=[A-Z])(?=[A-Z][a-z])', ' ', fam)
     fam = re.sub(r'([A-Za-z])(\d)', r'\1 \2', fam)
@@ -2795,7 +2923,7 @@ def find_nearest_available_font_file(font_name_in: str, is_bold: bool = False, i
     it = bool(is_italic)
     f_class = _font_class_from_name(font_name_in)
 
-    # Ordered family preference list: exact metric twin first, then closest class peers in cache / Ubuntu apt / Windows
+    # Ordered family preference list: exact metric twin first, then
     class_peers = {
         'devanagari': ['notosansdevanagari', 'lohitdevanagari', 'nirmala', 'mangal', 'gargi'],
         'mono': ['cousine', 'liberationmono', 'dejavusansmono', 'inconsolata', 'consola', 'cour', 'couriernew', 'ubuntumono', 'notosansmono'],
@@ -2835,7 +2963,7 @@ def find_nearest_available_font_file(font_name_in: str, is_bold: bool = False, i
         is_weight_var = any(tok in suffix for tok in ('light', 'thin', 'narrow', 'cond', 'semi', 'black', 'heavy', 'ultralight')) or suffix in ('l', 'sl', 'n', 'nb', 'ni', 'nbi', 'k')
         in_cache = _is_path_in_fonts_cache(full_p)
 
-        # Higher score = closer font!
+        # Higher score = closer font
         score = (1000 - fam_rank * 40)
         if cand_b == b and cand_i == it:
             score += 300
@@ -2996,7 +3124,7 @@ def find_local_font_file(family_name: str, is_bold: bool = False, is_italic: boo
         'ibmplexmono': ['ibmplexmono'],
         # Google Fonts with digit suffixes
         'exo2': ['exo2'],
-        # LaTeX / TeX / Academic Computer Modern & Math symbol fonts (Ubuntu fonts-cmu, fonts-lmodern, fonts-stix)
+        # LaTeX / TeX / Academic Computer Modern & Math symbol fonts
         'cmsy': ['cmunrm', 'stixtwomath', 'stix', 'lmroman', 'standardsymbols', 'dejavusans'],
         'cmmi': ['cmunti', 'cmunrm', 'stixtwomath', 'lmroman', 'dejavuserif'],
         'cmex': ['cmunrm', 'stixtwomath', 'lmroman', 'dejavusans'],
@@ -3008,7 +3136,7 @@ def find_local_font_file(family_name: str, is_bold: bool = False, is_italic: boo
         'stix': ['stixtwotext', 'stixtwomath', 'stix', 'tinos'],
         'symbol': ['standardsymbols', 'stixtwomath', 'cmunrm', 'dejavusans'],
         'dingbats': ['d050000l', 'dingbats', 'dejavusans'],
-        # Hindi / Devanagari font families (Ubuntu fonts-noto-core / fonts-lohit-deva + Windows Nirmala/Mangal)
+        # Hindi / Devanagari font families
         'notosansdevanagari': ['notosansdevanagari', 'lohitdevanagari', 'nirmala', 'mangal', 'gargi'],
         'notoserifdevanagari': ['notoserifdevanagari', 'notosansdevanagari', 'lohitdevanagari', 'nirmala', 'mangal'],
         'lohitdevanagari': ['lohitdevanagari', 'notosansdevanagari', 'nirmala', 'mangal'],
@@ -3027,7 +3155,7 @@ def find_local_font_file(family_name: str, is_bold: bool = False, is_italic: boo
             target_patterns = vals
             break
     if not target_patterns:
-        # Reject short generic PDF subset names (e.g. 'f1', 'tt0', 'c0', 't1') to prevent hijacking arbitrary system fonts
+        # Reject short generic PDF subset names (e.g
         if len(clean_fam) < 3 or re.fullmatch(r'[a-z]{1,2}\d+', clean_fam):
             return None
         target_patterns = [clean_fam[:12]]
@@ -3036,20 +3164,20 @@ def find_local_font_file(family_name: str, is_bold: bool = False, is_italic: boo
     best_fallback = None
     best_fallback_score = -1
 
-    # Pass 1: Strict exact Bold + Italic match across primary & alias patterns (lazily inspects font metadata)
+    # Pass 1: Strict exact Bold + Italic match across primary & alias patterns
     for pat_idx, pat in enumerate(target_patterns):
         exact_candidates = []
         for stem, fn_lower, full_p in entries:
             if stem == pat or stem.startswith(pat):
                 is_b, is_i = _get_font_style_flags(full_p, fn_lower)
-                # Prefer canonical regular face over Light/Thin/Semilight/Narrow/Condensed/Black variants
+                # Prefer canonical regular face over
                 suffix = stem[len(pat):]
                 is_weight_variant = any(tok in suffix for tok in ('light', 'thin', 'narrow', 'cond', 'semi', 'black', 'heavy', 'ultralight')) or suffix in ('l', 'sl', 'n', 'nb', 'ni', 'nbi', 'k')
                 if is_b == is_bold and is_i == is_italic:
                     rank = (0 if not is_weight_variant else 1, len(suffix), full_p)
                     exact_candidates.append((rank, full_p))
                 elif not is_italic and is_b == is_bold:
-                    # Never silently substitute a bold font when regular (non-bold) text was requested!
+                    # Never silently substitute a bold font when regular (non-bold) text
                     score = 10 + (5 if not is_weight_variant else 0) - pat_idx
                     if score > best_fallback_score:
                         best_fallback_score = score
@@ -3058,8 +3186,7 @@ def find_local_font_file(family_name: str, is_bold: bool = False, is_italic: boo
             exact_candidates.sort(key=lambda x: x[0])
             return exact_candidates[0][1]
 
-    # Pass 2: If italic was requested and no exact family/alias italic existed, return None so
-    # resolve_document_font falls back cleanly to standard italic PostScript font (Helvetica-Oblique / Times-Italic)
+    # Pass 2: If italic was requested and no exact family/alias italic
     if is_italic:
         return None
     return best_fallback
@@ -3094,7 +3221,7 @@ def download_font_with_status(family_name: str, is_bold: bool = False, is_italic
             'reason': 'Embedded subset font ID cannot be resolved from online font library',
         }
 
-    # Check persistent negative cache first so unknown/custom fonts never stall repeated opens
+    # Check persistent negative cache first so unknown/custom fonts never
     neg_hit = _check_negative_font_cache(slug, b, it)
     if neg_hit is not None:
         return {
@@ -3185,7 +3312,7 @@ def download_font_with_status(family_name: str, is_bold: bool = False, is_italic
             except Exception as ex_sig:
                 log_diagnostic_exception("Checking cached font header", "download_font_with_status", ex_sig)
 
-        # Query Google Fonts CSS2 API (exact weight/italic first, then base family fallback for single-weight fonts)
+        # Query Google Fonts CSS2 API
         fam_query = quote(cand_title).replace('%20', '+')
         css_urls = [
             f"https://fonts.googleapis.com/css2?family={fam_query}:ital,wght@{italic},{weight}&display=swap",
@@ -3234,7 +3361,7 @@ def download_font_with_status(family_name: str, is_bold: bool = False, is_italic
                 log_diagnostic_exception("Google Fonts download attempt", "download_font_with_status", ex_gf)
                 break  # Avoid stalling on second URL if offline/DNS failed
 
-    # Record in persistent negative cache (24h for not-found, 2min for transient network failure)
+    # Record in persistent negative cache
     ttl = _NEGATIVE_FONT_CACHE_TTL_NETWORK if saw_network_err else _NEGATIVE_FONT_CACHE_TTL_NOT_FOUND
     _record_negative_font_cache(slug, b, it, last_reason, ttl_sec=ttl)
     write_to_log_file(
@@ -3319,7 +3446,7 @@ def handle_check_font(font_req: str, size_req, is_bold: bool, is_italic: bool) -
     3. If available or downloaded, returns available=True with fontUrl.
     4. If not available and download fails, returns available=False with closest available cache/system fallback.
     """
-    # Defensive guard: never look up or prompt synthetic PDF slot IDs like 'F 2', 'F12', 'CIDFont+F2'
+    # Defensive guard: never look up or prompt synthetic PDF slot IDs
     if _is_synthetic_pdf_font_name(font_req):
         fb_path, fb_disp, fb_src = find_nearest_available_font_file("Arial", bool(is_bold), bool(is_italic))
         if fb_path and os.path.isfile(fb_path):
@@ -3343,7 +3470,7 @@ def handle_check_font(font_req: str, size_req, is_bold: bool, is_italic: bool) -
     clean_name = raw_name.split(',')[0].strip('\'" ').split('+')[-1]
     clean_family = disp_fam or clean_name
 
-    # Respect explicit boolean is_bold / is_italic flags strictly (never re-force bold from font name when is_bold=False!)
+    # Respect explicit boolean is_bold / is_italic flags strictly
     b = bool(is_bold)
     it = bool(is_italic)
 
@@ -3446,7 +3573,7 @@ def resolve_document_font(doc, page, font_name_in: str, is_bold: bool, is_italic
         first_token = first_token[9:]
     clean_name = first_token.split('+')[-1]
 
-    # Respect explicit boolean is_bold / is_italic flags strictly (never re-force bold from font name when is_bold=False!)
+    # Respect explicit boolean is_bold / is_italic flags strictly
     b = bool(is_bold)
     it = bool(is_italic)
 
@@ -3466,7 +3593,7 @@ def resolve_document_font(doc, page, font_name_in: str, is_bold: bool, is_italic
             chosen_font_path = None
 
     if not chosen_font_path:
-        # Closest available fallback across fonts_cache/ and Ubuntu/Windows system fonts before Base-14
+        # Closest available fallback across fonts_cache/ and Ubuntu/Windows
         fb_path, _, _ = find_nearest_available_font_file(raw_name, b, it)
         if fb_path and os.path.exists(fb_path):
             chosen_font_path = fb_path
@@ -3478,7 +3605,7 @@ def resolve_document_font(doc, page, font_name_in: str, is_bold: bool, is_italic
         try:
             f_obj = pymupdf.Font(fontfile=chosen_font_path)
             if embed_on_page and page is not None:
-                # set_simple=False embeds as CID/Identity-H font preserving full Unicode (€, ₹, —, “”, Hindi/CJK/Arabic)
+                # set_simple=False embeds as CID/Identity-H font preserving full Unicode
                 page.insert_font(fontname=alias, fontfile=chosen_font_path, set_simple=False)
             return alias, f_obj, chosen_font_path
         except Exception as ex_ins1:
@@ -3571,8 +3698,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
             continue
         page = doc[p_idx]
 
-        # Snapshot natural page text margins & table cells BEFORE redactions so long wrapped edits
-        # follow the document's true left/right margins and never spill into right comment gutters!
+        # Snapshot natural page text margins & table cells BEFORE redactions
         page_body_left_x = None
         page_body_right_x = None
         page_line_metrics = []
@@ -3580,7 +3706,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
         try:
             _pr = page.rect
             _eff_right = float(_pr.x1)
-            # Detect right-side comment gutter (pages widened past standard A4/Letter for margin comments)
+            # Detect right-side comment gutter
             try:
                 _drws = page.get_drawings() or []
                 _h_lines = []
@@ -3589,12 +3715,11 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                     _rc = _dr.get('rect')
                     if not _rc:
                         continue
-                    # Only treat STROKED lines/borders (color is not None) as table grid walls!
-                    # Borderless shaded callout/NOTE background fills (color=None) are NOT fixed table cells.
+                    # Only treat STROKED lines/borders (color is not None) as table grid walls
                     if _dr.get('color') is None:
                         continue
                     if _rc.width >= 18 and _rc.height >= 10:
-                        # Collect stroked rectangle edges as horizontal & vertical grid lines (handles outer table borders!)
+                        # Collect stroked rectangle edges as horizontal & vertical grid lines
                         if _rc.width >= 40 and _rc.height >= 16 and _rc.width < _pr.width * 0.96 and _rc.height < _pr.height * 0.92:
                             _h_lines.append((float(_rc.y0), float(_rc.x0), float(_rc.x1)))
                             _h_lines.append((float(_rc.y1), float(_rc.x0), float(_rc.x1)))
@@ -3605,12 +3730,10 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                     elif _rc.height >= 16 and _rc.width <= 2.5:
                         _v_lines.append((0.5 * (float(_rc.x0) + float(_rc.x1)), float(_rc.y0), float(_rc.y1)))
 
-                # PyMuPDF native table cell detection — ONLY genuine multi-column tables with >=2 substantial
-                # side-by-side cells (width>=18pt, height>=12pt, distinct X columns >=2) backed by actual stroked
-                # lines! Eliminates borderless gray NOTE/callout boxes that find_tables() otherwise mistakes for tables.
+                # PyMuPDF native table cell detection
                 if hasattr(page, 'find_tables') and (len(_h_lines) >= 2 or len(_v_lines) >= 2):
                     try:
-                        _tf = page.find_tables()
+                        _tf = _safe_find_tables(page)
                         for _tb in (getattr(_tf, 'tables', None) or []):
                             _tb_cells = getattr(_tb, 'cells', None) or []
                             _real_cells = []
@@ -3619,7 +3742,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                                     _cr = pymupdf.Rect(_cb)
                                     if _cr.width >= 18.0 and _cr.height >= 12.0:
                                         _real_cells.append(_cr)
-                            # Require >=2 distinct columns of substantial cells (not stacked 1-column callout boxes!)
+                            # Require >=2 distinct columns of substantial cells
                             _col_xs = []
                             for _rc_x in sorted(_c.x0 for _c in _real_cells):
                                 if not _col_xs or abs(_rc_x - _col_xs[-1]) >= 15.0:
@@ -3629,8 +3752,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                     except Exception:
                         pass
 
-                # Grid-line intersection reconstruction — require >=2 substantial (>=18x12pt) cells
-                # so single-box callouts/borders with thin decorative accent bars are never treated as tables!
+                # Grid-line intersection reconstruction
                 if len(_h_lines) >= 2 and len(_v_lines) >= 2:
                     def _cluster_coords(vals, tol=2.5):
                         sv = sorted(vals)
@@ -3660,7 +3782,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                                     _grid_cells.append(pymupdf.Rect(_cx0, _cy0, _cx1, _cy1))
                         if len(_grid_cells) >= 2:
                             page_cell_rects.extend(_grid_cells)
-                # If page has wide right margin (>650pt) and comment-gutter text/box on far right, cap effective width
+                # If page has wide right margin (>650pt) and comment-gutter text/box
                 if _pr.width > 660.0:
                     _cand_r = []
                     for _blk in (page.get_text("dict") or {}).get("blocks", []):
@@ -3695,7 +3817,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                         _x1s.append(_x1)
             if _x0s:
                 _x0s.sort()
-                # Prefer the lower quartile left margin (typical body paragraph margin, ignoring centered headings)
+                # Prefer the lower quartile left margin
                 page_body_left_x = _x0s[max(0, int(len(_x0s) * 0.25))]
             _sym_left = max(36.0, min(96.0, page_body_left_x if page_body_left_x is not None else 54.0))
             _sym_right = max(_pr.x0 + 260.0, _eff_right - _sym_left)
@@ -3709,7 +3831,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
             page_body_left_x = None
             page_body_right_x = float(page.rect.x1) - 36.0
 
-        # Identify invisible OCR text regions (render_mode == 3) on this page once before applying redactions
+        # Identify invisible OCR text regions (render_mode == 3) on this page
         page_hidden_ocr_rects = []
         try:
             for tr in page.get_texttrace():
@@ -3755,7 +3877,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
             except Exception:
                 return ((1.0, 1.0, 1.0), (0.0, 0.0, 0.0))
 
-        # Collect non-ghost raster image rects once so OCR edits over a photo/banner stay cleanly bounded inside it
+        # Collect non-ghost raster image rects once so OCR edits over a
         page_raster_img_rects = []
         try:
             _pg_area_te = max(1.0, float(page.rect.width * page.rect.height))
@@ -3781,8 +3903,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
             exact_neighbor_left_x = None
             exact_neighbor_right_x = None
 
-            # Refine sub-span bbox & exact PostScript baseline directly from PyMuPDF rawdict character boxes
-            # so browser canvas font-measurement drift can NEVER clip neighboring letters or leave ghost slivers!
+            # Refine sub-span bbox & exact PostScript baseline directly from
             parent_bbox = u.get('parentSpanBbox')
             char_start = u.get('charStart')
             char_end = u.get('charEnd')
@@ -3866,7 +3987,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
 
             span_h = max(4.0, float(orig_bbox[3] - orig_bbox[1]))
 
-            # Determine if this edit targets invisible OCR text sitting on a scanned raster photo/banner
+            # Determine if this edit targets invisible OCR text sitting on a
             is_ocr_hidden = bool(u.get('isOcrHidden', False))
             probe_r = pymupdf.Rect(float(orig_bbox[0]), float(orig_bbox[1]), float(orig_bbox[2]), float(orig_bbox[3]))
             if not is_ocr_hidden and page_hidden_ocr_rects:
@@ -3877,7 +3998,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
 
             u['_is_ocr_hidden_resolved'] = is_ocr_hidden
             if is_ocr_hidden:
-                # Find enclosing raster image box (if any) so redaction mask & text wrap stay cleanly inside it
+                # Find enclosing raster image box (if any) so redaction mask & text
                 host_ir = None
                 for _ir_c in page_raster_img_rects:
                     _ov = _ir_c & probe_r
@@ -3885,91 +4006,97 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                         if host_ir is None or _ir_c.get_area() < host_ir.get_area():
                             host_ir = _ir_c
                 u['_ocr_host_img_rect'] = host_ir
-
-                # Sample background & ink first, then snap vertical mask edges strictly to the clean
-                # pure-background gap rows above & below this OCR line so adjacent lines are NEVER clipped!
-                pad_x = 1.4
-                mx0 = max(page.rect.x0, float(orig_bbox[0]) - pad_x)
-                mx1 = min(page.rect.x1, float(orig_bbox[2]) + pad_x)
-                my0 = max(page.rect.y0, float(orig_bbox[1]))
-                my1 = min(page.rect.y1, float(orig_bbox[3]))
-                if host_ir is not None:
+                if host_ir is None:
+                    # Non-destructive guard: OCR hidden text with NO enclosing raster image
+                    r = pymupdf.Rect(
+                        float(orig_bbox[0]) - 0.15,
+                        float(orig_bbox[1]) + 0.25,
+                        float(orig_bbox[2]) + 0.15,
+                        float(orig_bbox[3]) - 0.25,
+                    )
+                    page.add_redact_annot(r, fill=False)
+                else:
+                    # Sample background & ink first, then snap vertical mask edges
+                    pad_x = 1.4
+                    mx0 = max(page.rect.x0, float(orig_bbox[0]) - pad_x)
+                    mx1 = min(page.rect.x1, float(orig_bbox[2]) + pad_x)
+                    my0 = max(page.rect.y0, float(orig_bbox[1]))
+                    my1 = min(page.rect.y1, float(orig_bbox[3]))
                     mx0 = max(mx0, float(host_ir.x0) + 1.0)
                     my0 = max(my0, float(host_ir.y0) + 1.0)
                     mx1 = min(mx1, float(host_ir.x1) - 1.0)
                     my1 = min(my1, float(host_ir.y1) - 1.0)
-                base_r = pymupdf.Rect(mx0, my0, max(mx0 + 1.0, mx1), max(my0 + 1.0, my1))
-                bg_rgb, ink_rgb = _sample_true_doc_bg_and_ink_rgb(base_r)
+                    base_r = pymupdf.Rect(mx0, my0, max(mx0 + 1.0, mx1), max(my0 + 1.0, my1))
+                    bg_rgb, ink_rgb = _sample_true_doc_bg_and_ink_rgb(base_r)
 
-                # Pixel-accurate vertical row scan: locate exact ink extent inside base_r and stop strictly
-                # at the clean background trough between adjacent lines (zero clipping of line above/below!)
-                try:
-                    _scan_clip = pymupdf.Rect(
-                        max(page.rect.x0, mx0),
-                        max(page.rect.y0, my0 - 1.5),
-                        min(page.rect.x1, mx1),
-                        min(page.rect.y1, my1 + 1.5),
-                    )
-                    if _scan_clip.width >= 4.0 and _scan_clip.height >= 4.0:
-                        _spix = page.get_pixmap(clip=_scan_clip, dpi=144, alpha=False)
-                        _sw, _sh = int(_spix.width), int(_spix.height)
-                        if _sw >= 4 and _sh >= 6:
-                            _br, _bg, _bb = bg_rgb[0] * 255.0, bg_rgb[1] * 255.0, bg_rgb[2] * 255.0
-                            _step_x = max(1, _sw // 120)
-                            _row_has_ink = []
-                            for _yy in range(_sh):
-                                _ink_px = 0
-                                for _xx in range(0, _sw, _step_x):
-                                    _pr, _pg, _pb = _spix.pixel(_xx, _yy)[:3]
-                                    if ((_pr - _br) ** 2 + (_pg - _bg) ** 2 + (_pb - _bb) ** 2) >= 2400.0:
-                                        _ink_px += 1
-                                        if _ink_px >= 2:
+                    # Pixel-accurate vertical row scan: locate exact ink extent inside
+                    try:
+                        _scan_clip = pymupdf.Rect(
+                            max(page.rect.x0, mx0),
+                            max(page.rect.y0, my0 - 1.5),
+                            min(page.rect.x1, mx1),
+                            min(page.rect.y1, my1 + 1.5),
+                        )
+                        if _scan_clip.width >= 4.0 and _scan_clip.height >= 4.0:
+                            _spix = page.get_pixmap(clip=_scan_clip, dpi=144, alpha=False)
+                            _sw, _sh = int(_spix.width), int(_spix.height)
+                            if _sw >= 4 and _sh >= 6:
+                                _br, _bg, _bb = bg_rgb[0] * 255.0, bg_rgb[1] * 255.0, bg_rgb[2] * 255.0
+                                _step_x = max(1, _sw // 120)
+                                _row_has_ink = []
+                                for _yy in range(_sh):
+                                    _ink_px = 0
+                                    for _xx in range(0, _sw, _step_x):
+                                        _pr, _pg, _pb = _spix.pixel(_xx, _yy)[:3]
+                                        if ((_pr - _br) ** 2 + (_pg - _bg) ** 2 + (_pb - _bb) ** 2) >= 2400.0:
+                                            _ink_px += 1
+                                            if _ink_px >= 2:
+                                                break
+                                    _row_has_ink.append(_ink_px >= 2)
+                                _mid_y = _sh // 2
+                                # Find the ink band containing _mid_y
+                                _seed_y = _mid_y
+                                if not _row_has_ink[_seed_y]:
+                                    for _d in range(1, max(2, _sh // 3)):
+                                        if _mid_y - _d >= 0 and _row_has_ink[_mid_y - _d]:
+                                            _seed_y = _mid_y - _d
                                             break
-                                _row_has_ink.append(_ink_px >= 2)
-                            _mid_y = _sh // 2
-                            # Find the ink band containing _mid_y (walk up/down to first clean background row)
-                            _seed_y = _mid_y
-                            if not _row_has_ink[_seed_y]:
-                                for _d in range(1, max(2, _sh // 3)):
-                                    if _mid_y - _d >= 0 and _row_has_ink[_mid_y - _d]:
-                                        _seed_y = _mid_y - _d
-                                        break
-                                    if _mid_y + _d < _sh and _row_has_ink[_mid_y + _d]:
-                                        _seed_y = _mid_y + _d
-                                        break
-                            if _row_has_ink[_seed_y]:
-                                _top_r = _seed_y
-                                while _top_r > 0 and _row_has_ink[_top_r - 1]:
-                                    _top_r -= 1
-                                _bot_r = _seed_y
-                                while _bot_r < _sh - 1 and _row_has_ink[_bot_r + 1]:
-                                    _bot_r += 1
-                                # Include 1px safety cushion only if that neighbor row is clean background
-                                if _top_r > 0 and not _row_has_ink[_top_r - 1]:
-                                    _top_r -= 1
-                                if _bot_r < _sh - 1 and not _row_has_ink[_bot_r + 1]:
-                                    _bot_r += 1
-                                _pt_per_px = float(_scan_clip.height) / float(_sh)
-                                my0 = float(_scan_clip.y0) + _top_r * _pt_per_px
-                                my1 = float(_scan_clip.y0) + (_bot_r + 1) * _pt_per_px
-                except Exception:
-                    pass
+                                        if _mid_y + _d < _sh and _row_has_ink[_mid_y + _d]:
+                                            _seed_y = _mid_y + _d
+                                            break
+                                if _row_has_ink[_seed_y]:
+                                    _top_r = _seed_y
+                                    while _top_r > 0 and _row_has_ink[_top_r - 1]:
+                                        _top_r -= 1
+                                    _bot_r = _seed_y
+                                    while _bot_r < _sh - 1 and _row_has_ink[_bot_r + 1]:
+                                        _bot_r += 1
+                                    # Include 1px safety cushion only if that neighbor row is clean background
+                                    if _top_r > 0 and not _row_has_ink[_top_r - 1]:
+                                        _top_r -= 1
+                                    if _bot_r < _sh - 1 and not _row_has_ink[_bot_r + 1]:
+                                        _bot_r += 1
+                                    _pt_per_px = float(_scan_clip.height) / float(_sh)
+                                    my0 = float(_scan_clip.y0) + _top_r * _pt_per_px
+                                    my1 = float(_scan_clip.y0) + (_bot_r + 1) * _pt_per_px
+                    except Exception:
+                        pass
 
-                r = pymupdf.Rect(mx0, my0, max(mx0 + 1.0, mx1), max(my0 + 1.0, my1))
-                u['_ocr_bg_rgb'] = bg_rgb
-                u['_ocr_ink_rgb'] = ink_rgb
-                page.add_redact_annot(r, fill=bg_rgb)
+                    r = pymupdf.Rect(mx0, my0, max(mx0 + 1.0, mx1), max(my0 + 1.0, my1))
+                    u['_ocr_bg_rgb'] = bg_rgb
+                    u['_ocr_ink_rgb'] = ink_rgb
+                    page.add_redact_annot(r, fill=bg_rgb)
             else:
                 if is_block:
                     safe_y0 = float(orig_bbox[1]) + 1.0
                     safe_y1 = float(orig_bbox[3]) - 1.0
                 else:
-                    # Tight vertical inset to remove all characters of target span/word without touching adjacent lines
+                    # Tight vertical inset to remove all characters of target span/word
                     inset_y = max(0.25, min(1.2, span_h * 0.05))
                     safe_y0 = float(orig_bbox[1]) + inset_y
                     safe_y1 = float(orig_bbox[3]) - inset_y
 
-                # Tight horizontal bounds clamped safely away from adjacent neighbor characters!
+                # Tight horizontal bounds clamped safely away from adjacent neighbor
                 pad_x = 0.12 if is_subspan else 0.15
                 rx0 = float(orig_bbox[0]) - pad_x
                 rx1 = float(orig_bbox[2]) + pad_x
@@ -3982,7 +4109,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                     rx1 = float(orig_bbox[2])
                 r = pymupdf.Rect(rx0, safe_y0, rx1, safe_y1)
 
-                # Only expand slightly for whole-block edits; NEVER expand single-word/span edits into unrelated neighbor words
+                # Only expand slightly for whole-block edits
                 if is_block and not is_subspan:
                     try:
                         page_words = page.get_text("words")
@@ -3994,8 +4121,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                     except Exception as ex_wov:
                         log_diagnostic_exception("Expanding block bbox with word overlap", "surgical_update_page_text_spans", ex_wov)
 
-                # Normal digital text: fill=False removes ONLY the text glyphs and draws ZERO background box,
-                # preserving the exact true document background (colors, shading, table cells, gradients, graphics)!
+                # Normal digital text: fill=False removes ONLY the text glyphs and
                 explicit_rbboxes = u.get('redactBboxes')
                 if is_block and isinstance(explicit_rbboxes, list) and len(explicit_rbboxes) > 1:
                     for _rb in explicit_rbboxes:
@@ -4021,8 +4147,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
             new_text = str(u.get('newText', ''))
             runs = u.get('runs') or u.get('chunks')
             if not new_text and not runs:
-                # Hybrid Option 2 (Backspace/Delete emptying a whole line): if no other visible text
-                # remains on this line in the active column (and not inside a table cell), pull lines below up!
+                # Hybrid Option 2 (Backspace/Delete emptying a whole line): if no
                 orig_bbox_empty = u.get('originalBbox') or u.get('bbox')
                 if orig_bbox_empty and len(orig_bbox_empty) >= 4 and bool(u.get('pullUpOnEmpty', True)):
                     try:
@@ -4031,7 +4156,16 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                             _cr.x0 - 3.0 <= _er.x0 and _cr.x1 + 3.0 >= _er.x1 and _cr.y0 - 3.0 <= _er.y0 and _cr.y1 + 3.0 >= _er.y1
                             for _cr in page_cell_rects
                         )
+                        # Never band-shift across bordered card/box containers on text delete
+                        _in_box = False
                         if not _in_tbl:
+                            try:
+                                import layout_container_engine as _lce_del
+                                _del_ctx = _lce_del.inspect_edit_container(page, orig_bbox_empty, _drws if '_drws' in locals() else None)
+                                _in_box = (_del_ctx.get('type') in ('box', 'table_row'))
+                            except Exception:
+                                _in_box = False
+                        if not _in_tbl and not _in_box:
                             _cm = _detect_page_columns_and_margins(page, orig_bbox_empty)
                             _ac = _cm.get('active_col') if _cm.get('is_multi_column') else None
                             _cx0 = _ac[0] if _ac else 0.0
@@ -4091,9 +4225,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
             except Exception:
                 pt = pymupdf.Point(r.x0, r.y1 - (r.height * 0.2))
 
-            # Determine true document paragraph left/right margins for natural multi-line wrapping:
-            # 1) Inspect Phase B/C layout containers (modern zebra/ruled table cell OR card/box container)
-            # 2) Fallback to native stroked table cell, then page paragraph margins!
+            # Determine true document paragraph left/right margins for natural
             container_ctx = {'type': 'none'}
             try:
                 import layout_container_engine as _lce
@@ -4116,13 +4248,13 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                 wrap_left_x = max(float(enclosing_cell.x0) + _c_pad_l, min(float(orig_bbox[0]), float(enclosing_cell.x0) + _c_pad_l + 6.0))
                 wrap_right_x = min(float(enclosing_cell.x1) - _c_pad_r, float(page.rect.x1) - 12.0)
             elif container_ctx.get('type') == 'box' and container_ctx.get('boxBbox'):
-                # Clamp wrapping strictly inside the enclosing box/card padding so text never overflows box edges!
+                # Clamp wrapping strictly inside the enclosing box/card padding so
                 _box_wl = float(container_ctx.get('wrapLeft', float(orig_bbox[0])))
                 _box_wr = float(container_ctx.get('wrapRight', float(orig_bbox[2]) + 40.0))
                 wrap_left_x = max(_box_wl - 2.0, min(float(orig_bbox[0]), _box_wl + 10.0))
                 wrap_right_x = max(wrap_left_x + 40.0, _box_wr)
             else:
-                # Find leftmost span on the SAME horizontal line so mid-line edits wrap back to line start!
+                # Find leftmost span on the SAME horizontal line so mid-line edits
                 same_line_x0s = [
                     lm[0] for lm in page_line_metrics
                     if abs(lm[1] - float(orig_bbox[1])) <= max(5.0, r.height * 0.65) and lm[0] <= float(orig_bbox[0]) + 4.0
@@ -4149,10 +4281,6 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
             max_wrap_x = wrap_right_x
 
             # Same-line right-hand sibling auto-flow guard:
-            # If the edited span has contiguous un-edited text spans immediately to its right on the SAME
-            # horizontal line (e.g. a code/bold span followed by regular sentence text) and the edit changes
-            # horizontal width or wraps, absorb those right-hand siblings with their exact original typography
-            # so edited text NEVER collides with or overlaps text to its right on the same line!
             if enclosing_cell is None and not is_block and not bool(u.get('hasMoved', False)):
                 try:
                     _u_sz = float(u.get('origSize') or u.get('size') or 12.0)
@@ -4193,7 +4321,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                             or len(_new_plain) * _u_sz * 0.52 > (r.width + 2.0)
                         )
                         if _likely_changed_w:
-                            # Redact absorbed right siblings cleanly (masking raster pixels too when editing OCR text!)
+                            # Redact absorbed right siblings cleanly
                             _sib_is_ocr = bool(u.get('_is_ocr_hidden_resolved'))
                             _sib_bg_rgb = u.get('_ocr_bg_rgb')
                             for _sp, _ in _absorbed:
@@ -4214,7 +4342,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                             _no_gfx_sib = getattr(pymupdf, 'PDF_REDACT_LINE_ART_NONE', 0)
                             page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=_no_gfx_sib)
 
-                            # Convert single-string edit into runs so absorbed siblings keep their exact native font/color!
+                            # Convert single-string edit into runs so absorbed siblings keep
                             if not (runs and isinstance(runs, list) and len(runs) > 0):
                                 runs = [{
                                     'text': new_text,
@@ -4266,9 +4394,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                 except Exception as ex_sib:
                     log_diagnostic_exception("Absorbing same-line right siblings", "surgical_update_page_text_spans", ex_sib)
 
-            # Per-page post-reflow embedded font cache: fonts are ONLY embedded AFTER all redactions &
-            # _push_page_content_down_recursive() complete, using a guaranteed collision-free fresh alias!
-            # This 100% eliminates the PyMuPDF apply_redactions() font-purge gibberish bug.
+            # Per-page post-reflow embedded font cache: fonts are ONLY embedded
             _post_reflow_font_aliases = {}
 
             def _ensure_post_reflow_font_alias(p_obj, f_path_in, is_b_in, is_i_in):
@@ -4300,8 +4426,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                     return True
                 inserted = False
 
-                # Complex Indic / Hindi (Devanagari) shaping via PyMuPDF's built-in HarfBuzz HTMLBox engine!
-                # Standard insert_text() does not run OpenType GSUB/GPOS shaping (matras & conjuncts break).
+                # Complex Indic / Hindi (Devanagari) shaping via PyMuPDF's built-in
                 if _is_indic_text(text_to_ins) and hasattr(p_obj, "insert_htmlbox"):
                     try:
                         deva_path = f_path if (f_path and os.path.exists(f_path) and _is_devanagari_font_path(f_path)) else find_devanagari_font_file(is_b)
@@ -4343,8 +4468,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                     except Exception as ex_indic:
                         log_diagnostic_exception("HarfBuzz Indic insert_htmlbox fallback", "surgical_update_page_text_spans", ex_indic)
 
-                # Item #4: Never pass an embedded/subsetted CID font name without a genuine TTF fontfile
-                # (subset PDF fonts lack newly typed glyphs and cause gibberish output!)
+                # Never pass an embedded/subsetted CID font name without a genuine
                 base14_safe = {'helv', 'hebo', 'heit', 'hebi', 'tiro', 'tibo', 'tiit', 'tibi', 'cour', 'cobo', 'coit', 'cobi', 'Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'}
                 if not (f_path and os.path.exists(f_path)) and (fn not in base14_safe):
                     fb_p, _, _ = find_nearest_available_font_file(fn, is_b, is_i)
@@ -4353,7 +4477,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                     else:
                         fn = 'hebi' if (is_b and is_i) else ('hebo' if is_b else ('heit' if is_i else 'helv'))
 
-                # If italic is requested and the chosen TrueType font lacks an italic flag, apply synthetic oblique slant
+                # If italic is requested and the chosen TrueType font lacks an italic
                 morph_arg = None
                 if is_i and f_path and os.path.exists(f_path):
                     try:
@@ -4364,7 +4488,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                         pass
                 try:
                     if f_path and os.path.exists(f_path):
-                        # Register fresh collision-free Identity-H alias AFTER all redactions/reflows!
+                        # Register fresh collision-free Identity-H alias AFTER all
                         active_fn = _ensure_post_reflow_font_alias(p_obj, f_path, is_b, is_i)
                         ins_kwargs = {"fontname": active_fn, "fontsize": sz, "color": col, "render_mode": 0}
                     else:
@@ -4412,8 +4536,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                         log_diagnostic_exception("Drawing text run strikethrough", "surgical_update_page_text_spans", ex_st)
                 return inserted
 
-            # Plan all wrapped text runs first so we know exact final height and can push content below down
-            # BEFORE writing new lines (zero overlap with existing paragraphs, lists, tables, or images!)
+            # Plan all wrapped text runs first so we know exact final height and
             planned_draws = []  # (x, y, text_str, fn, sz, col_tuple, is_b, is_i, is_u, w_meas, f_path, is_s)
             max_line_h_seen = max(10.0, float(u.get('size', 12) or 12) * 1.25)
 
@@ -4462,7 +4585,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
 
                     col_val = ch.get('color', u.get('color', '#000000'))
                     r_c, g_c, b_c = parse_color(col_val)
-                    # Rescue OCR render_mode=3 default #000000 over dark raster banners using pre-redaction sampled ink
+                    # Rescue OCR render_mode=3 default #000000 over dark raster banners
                     if u.get('_is_ocr_hidden_resolved') and u.get('_ocr_ink_rgb') is not None and not u.get('colorExplicit'):
                         if r_c <= 0.05 and g_c <= 0.05 and b_c <= 0.05:
                             _obg = u.get('_ocr_bg_rgb') or (1.0, 1.0, 1.0)
@@ -4641,8 +4764,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                         planned_draws.append((cur_x, cur_y, sub_line_str, f_name, font_size, (r_c, g_c, b_c), is_bold, is_italic, is_underline, line_buffer_width, f_path, is_strike))
                         cur_x += line_buffer_width
 
-            # For single-line OCR edits inside a raster image box (e.g. bolding a line inside a red banner),
-            # if wider bold metrics caused trailing words to wrap or crowd the right edge, fit cleanly on 1 line!
+            # For single-line OCR edits inside a raster image box (e.g
             if u.get('_is_ocr_hidden_resolved') and u.get('_ocr_host_img_rect') is not None and not is_block and planned_draws:
                 _plain_chk = "".join(str(c.get('text', '')) for c in runs) if (runs and isinstance(runs, list)) else new_text
                 _distinct_ys_ocr = sorted({round(item[1], 1) for item in planned_draws})
@@ -4669,15 +4791,13 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                         _rx += _nw
                     planned_draws = _refit
 
-            # If wrapped edited text genuinely grew onto extra lines (or enlarged significantly in font size),
-            # automatically push content below down while preserving 100% of background/cover/header/footer images!
-            # Single-line same-size edits NEVER falsely trigger downward reflow.
+            # If wrapped edited text genuinely grew onto extra lines (or enlarged
             col_meta = _detect_page_columns_and_margins(page, orig_bbox)
             edit_active_col = col_meta.get('active_col') if col_meta.get('is_multi_column') else None
             edit_top_m = float(col_meta.get('top_margin', 42.0))
             edit_bot_m = float(col_meta.get('bottom_margin', 42.0))
 
-            # Phase B & C: Dynamic Table Row expansion & Dynamic Box/Card 9-slice redraw with 2/3-box symmetry lock!
+            # Phase B & C: Dynamic Table Row expansion & Dynamic Box/Card 9-slice
             container_handled_reflow = False
             allow_auto_grow = bool(u.get('autoGrowContainer', True))
             if allow_auto_grow and planned_draws and container_ctx.get('type') == 'table_row':
@@ -4732,7 +4852,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                 if did_grow_vertically and new_bottom_y > orig_bottom_y + 1.5:
                     split_y = orig_bottom_y + 0.6
                     target_clear_y = new_bottom_y + max(4.0, max_line_h_seen * 0.28)
-                    # Check line-level text and non-full-page embedded images/diagrams below (scoped to active column!)
+                    # Check line-level text and non-full-page embedded images/diagrams below
                     pg_area_chk = max(1.0, float(page.rect.width * page.rect.height))
                     c_x0 = edit_active_col[0] if edit_active_col else 0.0
                     c_x1 = edit_active_col[1] if edit_active_col else float(page.rect.width)
@@ -4782,7 +4902,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                         except Exception as ex_push:
                             log_diagnostic_exception("Auto push-down reflow during Edit Text", "surgical_update_page_text_spans", ex_push)
                 elif (orig_h_est - new_h_est) >= max(10.0, max_line_h_seen * 0.72) and (orig_bottom_y - new_bottom_y) >= 8.0:
-                    # Hybrid Option 2 (Backspace/Delete shrinking multi-line paragraph): pull content below up cleanly!
+                    # Hybrid Option 2 (Backspace/Delete shrinking multi-line paragraph)
                     try:
                         pull_target = new_bottom_y + max(3.5, max_line_h_seen * 0.25)
                         _pull_page_content_up_recursive(
@@ -4800,8 +4920,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                     except Exception as ex_pull:
                         log_diagnostic_exception("Auto pull-up reflow on text shrink", "surgical_update_page_text_spans", ex_pull)
             elif (not planned_draws) and enclosing_cell is None and bool(u.get('pullUpOnEmpty', True)):
-                # Hybrid Option 2: User backspaced/deleted the entire text of a line; if no other text remains
-                # on that line in the active column, close the vacated vertical line space automatically!
+                # Hybrid Option 2: User backspaced/deleted the entire text of a line
                 try:
                     c_x0 = edit_active_col[0] if edit_active_col else 0.0
                     c_x1 = edit_active_col[1] if edit_active_col else float(page.rect.width)
@@ -4838,7 +4957,7 @@ def surgical_update_page_text_spans(doc, updates, reflow_stats_out=None):
                 except Exception as ex_pull_empty:
                     log_diagnostic_exception("Auto pull-up reflow on emptied line", "surgical_update_page_text_spans", ex_pull_empty)
 
-            # Render all planned draws cleanly (flowing any lines past page bottom onto next page automatically)
+            # Render all planned draws cleanly
             page_bottom_limit = float(page.rect.y1) - max(36.0, edit_bot_m - 4.0)
             overflow_draws = []
             for (dx, dy, dtxt, dfn, dsz, dcol, db, di, du, dw, dfp, ds) in planned_draws:
@@ -4958,8 +5077,7 @@ def add_vector_page_borders(doc, payload):
         page = doc[pno]
         page_rect = page.rect
 
-        # Query visible page dimensions and draw directly in visual page coordinates
-        # (PyMuPDF Shape.draw_rect applies the page's derotation automatically!)
+        # Query visible page dimensions and draw directly in visual page
         vis_w = page_rect.width
         vis_h = page_rect.height
         m = float(margin)
@@ -5018,8 +5136,7 @@ def _detect_page_columns_and_margins(page, ref_bbox=None):
     sizes.sort()
     body_median_size = sizes[len(sizes) // 2] if sizes else 11.0
 
-    # Detect running header / footer zones generically using horizontal separator rules,
-    # colored header/footer banners or page-number badges, small header/footer logos, AND top/bottom text bands!
+    # Detect running header / footer zones generically using horizontal
     top_margin = 42.0
     bottom_margin = 42.0
     hdr_zone_y = min(84.0, ph * 0.11)
@@ -5048,7 +5165,7 @@ def _detect_page_columns_and_margins(page, ref_bbox=None):
             footer_y0 = min(footer_y0, ftr_min_y0 - 2.0)
             bottom_margin = max(bottom_margin, min(88.0, (ph - ftr_min_y0) + 4.0))
 
-    # Include header/footer rules, banners, and page-number badges strictly outside body text
+    # Include header/footer rules, banners, and page-number badges
     try:
         for _d in (page.get_drawings() or []):
             _dr = _d.get("rect")
@@ -5068,7 +5185,7 @@ def _detect_page_columns_and_margins(page, ref_bbox=None):
     except Exception:
         pass
 
-    # Include small header/footer logos (skipping full-page cover images and 1x1 deleted ghosts)
+    # Include small header/footer logos
     try:
         _pg_area_hf = max(1.0, pw * ph)
         for _im in (page.get_image_info(xrefs=True) or []):
@@ -5089,7 +5206,7 @@ def _detect_page_columns_and_margins(page, ref_bbox=None):
     except Exception:
         pass
 
-    # Keep header_y1/footer_y0 cleanly bounded away from body text & re-filter body_cands with final margins
+    # Keep header_y1/footer_y0 cleanly bounded away from body text &
     if body_min_y0 is not None and header_y1 > 0.0:
         header_y1 = min(header_y1, max(0.0, body_min_y0 - 1.5))
         top_margin = min(top_margin, max(42.0, body_min_y0))
@@ -5101,7 +5218,7 @@ def _detect_page_columns_and_margins(page, ref_bbox=None):
         if it[1] >= max(header_y1 - 0.5, 0.0) and it[3] <= min(footer_y0 + 0.5, ph)
     ]
 
-    # Dominant body horizontal margins (symmetric right margin on single-column pages so Center/Right align cleanly to page!)
+    # Dominant body horizontal margins
     if body_cands:
         xs0 = sorted(it[0] for it in body_cands)
         xs1 = sorted(it[2] for it in body_cands)
@@ -5126,14 +5243,14 @@ def _detect_page_columns_and_margins(page, ref_bbox=None):
         'align_right': body_right,
     }
 
-    # Trap 1: Multi-column / side-by-side floating object detection around ref_bbox
+    # Trap 1: Multi-column / side-by-side floating object detection
     if ref_bbox and len(ref_bbox) >= 4:
         rx0, ry0, rx1, ry1 = float(ref_bbox[0]), float(ref_bbox[1]), float(ref_bbox[2]), float(ref_bbox[3])
         ref_w = max(1.0, rx1 - rx0)
         printable_w = max(80.0, body_right - body_left)
         # Full-width spans (>= 62% of body width) belong to the full page flow
         if ref_w < printable_w * 0.62:
-            # Look for side-by-side text or non-cover images overlapping vertically with [ry0 - 24, ry1 + 120]
+            # Look for side-by-side text or non-cover images overlapping
             side_left_x1 = None
             side_right_x0 = None
             gutter_min = 14.0
@@ -5145,7 +5262,7 @@ def _detect_page_columns_and_margins(page, ref_bbox=None):
                 elif lx0 >= rx1 + gutter_min:
                     side_right_x0 = lx0 if side_right_x0 is None else min(side_right_x0, lx0)
 
-            # Also check side-by-side body images (e.g. floating sidebar / diagram beside text)
+            # Also check side-by-side body images (e.g
             try:
                 pg_area = max(1.0, pw * ph)
                 for im in (page.get_image_info(xrefs=True) or []):
@@ -5305,7 +5422,7 @@ def _collect_scoped_vertical_bands(page, min_y=0.0, max_y=None, split_at_y=None,
     except Exception:
         pass
 
-    # 3. Non-full-page vector boxes/cards (ensures Backspace pull & push-down NEVER slice rounded top/bottom card borders!)
+    # 3. Non-full-page vector boxes/cards
     card_rects = []
     try:
         for d in (page.get_drawings() or []):
@@ -5361,7 +5478,7 @@ def _collect_scoped_vertical_bands(page, min_y=0.0, max_y=None, split_at_y=None,
             if (prev_cy < sy <= cur_cy) or (prev['y1'] <= sy + 2.0 and it['y0'] >= sy - 2.0):
                 crosses_split = True
 
-        # Atomic card containment: any text/drawing enclosed inside or horizontally paired with a card merges into ONE intact vertical band!
+        # Atomic card containment: any text/drawing enclosed inside or
         involves_card = bool(prev.get('is_card') or it.get('is_card'))
         overlaps_y = (it['y0'] <= prev['y1'] + 1.5)
         same_role = (
@@ -5392,14 +5509,6 @@ def _collect_scoped_vertical_bands(page, min_y=0.0, max_y=None, split_at_y=None,
     return merged
 
 
-def _collect_atomic_vertical_bands(page, min_y=0.0, max_y=None):
-    """
-    Backward-compatible wrapper returning [[y0, y1], ...] horizontal bands for callers expecting pairs.
-    """
-    bands = _collect_scoped_vertical_bands(page, min_y=min_y, max_y=max_y)
-    return [[b['y0'], b['y1']] for b in bands]
-
-
 def _stamp_vertical_band_1to1(dst_page, snap_doc, src_page_idx, src_y0, src_y1, dst_y0, clip_x0=None, clip_x1=None, dst_x0=None, text_only=False):
     """
     Copies an exact 1:1 rectangular region [clip_x0..clip_x1, src_y0..src_y1] from snap_doc[src_page_idx]
@@ -5426,8 +5535,7 @@ def _stamp_vertical_band_1to1(dst_page, snap_doc, src_page_idx, src_y0, src_y1, 
         clip_doc.insert_pdf(snap_doc, from_page=src_page_idx, to_page=src_page_idx)
         cp = clip_doc[0]
 
-        # Delete images that are full-page cover/background (>=50% page area), out-of-band,
-        # OR ALL images when text_only=True (Item 8 horizontal text alignment over backgrounds/images).
+        # Delete images that are full-page cover/background (>=50% page
         try:
             exclude_xrefs = set()
             for im in (cp.get_image_info(xrefs=True) or []):
@@ -5458,8 +5566,7 @@ def _stamp_vertical_band_1to1(dst_page, snap_doc, src_page_idx, src_y0, src_y1, 
         except Exception:
             pass
 
-        # When text_only=True (Item 8 horizontal align), strip all background vector graphics/fills
-        # while keeping 100% of vector text intact using PDF_REDACT_TEXT_NONE!
+        # When text_only=True, strip all background vector graphics/fills
         if text_only:
             txt_none = getattr(pymupdf, 'PDF_REDACT_TEXT_NONE', None)
             gfx_touch = getattr(pymupdf, 'PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED', None)
@@ -5474,8 +5581,7 @@ def _stamp_vertical_band_1to1(dst_page, snap_doc, src_page_idx, src_y0, src_y1, 
                 except Exception:
                     pass
 
-        # Strip ONLY off-band text (and off-band vector graphics when text_only=False)
-        # Keep 0.35pt outward pad around [x0, y0, x1, y1] so target glyphs' ascenders/descenders are never clipped!
+        # Strip ONLY off-band text
         gfx_mode = (
             getattr(pymupdf, 'PDF_REDACT_LINE_ART_NONE', 0)
             if text_only
@@ -5572,7 +5678,7 @@ def _increment_page_number_text(raw_text: str, prev_page_num=None, prev_total_pa
             new_n2 = n2 + 1 if ((prev_total_pages is not None and n2 == prev_total_pages) or new_n1 > n2) else n2
             return (f"{m_bare_of.group(1)}{_fmt_same_pad(m_bare_of.group(2), new_n1)}{m_bare_of.group(3)}{_fmt_same_pad(m_bare_of.group(4), new_n2)}{m_bare_of.group(5)}", True)
 
-    # 3. Explicit labeled page number: "Page 5", "Pg. 5", "p. 5" (even alongside header/footer title)
+    # 3. Explicit labeled page number: "Page 5", "Pg. 5", "p. 5"
     m_lbl = re.search(r'\b(page|pg\.?|p\.)([ \t]{0,4})(\d{1,4})\b', s, flags=re.IGNORECASE)
     if m_lbl:
         n1 = int(m_lbl.group(3))
@@ -5580,7 +5686,7 @@ def _increment_page_number_text(raw_text: str, prev_page_num=None, prev_total_pa
             repl = f"{m_lbl.group(1)}{m_lbl.group(2)}{_fmt_same_pad(m_lbl.group(3), n1 + 1)}"
             return (s[:m_lbl.start()] + repl + s[m_lbl.end():], True)
 
-    # 4. Standalone or decorated Arabic integer: "5", "05", "- 5 -", "| 5 |", "(5)", "[5]", "5."
+    # 4. Standalone or decorated Arabic integer: "5", "05", "- 5 -", "| 5
     m_solo = re.match(r'^([-–—|•(\[\s]{0,12})(\d{1,4})([-–—|•)\].\s]{0,12})$', s)
     if m_solo:
         n1 = int(m_solo.group(2))
@@ -5615,7 +5721,7 @@ def _create_continuation_page_with_chrome(doc, template_page_idx, stats=None, lo
     pw = float(src_page.rect.width)
     ph = float(src_page.rect.height)
 
-    # Detect header/footer chrome zones and resolve embedded font aliases BEFORE mutating doc
+    # Detect header/footer chrome zones and resolve embedded font aliases
     meta = _detect_page_columns_and_margins(src_page)
     hdr_y1 = float(meta.get('header_y1', 0.0) or 0.0)
     ftr_y0 = float(meta.get('footer_y0', ph) or ph)
@@ -5628,7 +5734,7 @@ def _create_continuation_page_with_chrome(doc, template_page_idx, stats=None, lo
     prev_pnum = int(logical_prev_page_num) if logical_prev_page_num is not None else (tpl_idx + 1 + page_num_offset)
     prev_total = int(logical_total_pages) if logical_total_pages is not None else int((stats or {}).get('logicalTotalPages') or len(doc))
 
-    # Extract lightweight 1-page snapshot of template page (never serializes the full PDF!)
+    # Extract lightweight 1-page snapshot of template page
     tpl_doc = None
     if hdr_y1 > 2.0 or ftr_y0 < ph - 2.0:
         try:
@@ -5652,7 +5758,7 @@ def _create_continuation_page_with_chrome(doc, template_page_idx, stats=None, lo
         if ftr_y0 < ph - 2.0:
             _stamp_vertical_band_1to1(new_page, tpl_doc, 0, ftr_y0, ph, ftr_y0)
 
-        # Collect small filled vector boxes/badges in header/footer zones so incremented numbers stay centered inside badges
+        # Collect small filled vector boxes/badges in header/footer zones so
         chrome_badges = []
         try:
             for _d in (new_page.get_drawings() or []):
@@ -5666,7 +5772,7 @@ def _create_continuation_page_with_chrome(doc, template_page_idx, stats=None, lo
         except Exception:
             chrome_badges = []
 
-        # Scan cloned header & footer text lines for page numbers and prepare surgical text-only updates
+        # Scan cloned header & footer text lines for page numbers and prepare
         pnum_updates = []
         try:
             td = new_page.get_text("dict") or {}
@@ -5690,7 +5796,7 @@ def _create_continuation_page_with_chrome(doc, template_page_idx, stats=None, lo
                         continue
                     # Pick dominant non-whitespace span for style
                     dom_sp = max(vis_spans, key=lambda sp: len(str(sp.get("text", "")).strip()))
-                    # Tight bbox covering only non-whitespace spans so trailing empty space doesn't skew centering
+                    # Tight bbox covering only non-whitespace spans so trailing empty
                     sx0 = min(float(sp["bbox"][0]) for sp in vis_spans if sp.get("bbox"))
                     sy0 = min(float(sp["bbox"][1]) for sp in vis_spans if sp.get("bbox"))
                     sx1 = max(float(sp["bbox"][2]) for sp in vis_spans if sp.get("bbox"))
@@ -5743,14 +5849,14 @@ def _create_continuation_page_with_chrome(doc, template_page_idx, stats=None, lo
                 except Exception:
                     new_w = len(pu['text']) * pu['size'] * 0.55
 
-                # Keep incremented number neatly aligned (centered inside badge, or preserving right/center/left alignment)
+                # Keep incremented number neatly aligned
                 enclosing_badge = None
                 for br in chrome_badges:
                     if br.contains(pymupdf.Point(0.5 * (rb.x0 + rb.x1), 0.5 * (rb.y0 + rb.y1))):
                         enclosing_badge = br
                         break
                 if enclosing_badge is not None:
-                    # Preserve badge internal alignment while preventing right-edge overflow when digits grow (e.g. 9 -> 10)
+                    # Preserve badge internal alignment while preventing right-edge
                     right_pad = max(2.0, enclosing_badge.x1 - rb.x1)
                     if right_pad <= 10.0 and (enclosing_badge.x1 - right_pad - new_w) >= enclosing_badge.x0 + 2.0:
                         draw_x = enclosing_badge.x1 - right_pad - new_w
@@ -5816,21 +5922,20 @@ def _push_page_content_down_recursive(doc, page_idx, split_y, target_clear_y, to
     erase_x0 = max(0.0, float(active_col[0])) if col_narrow else 0.0
     erase_x1 = min(pw, float(active_col[1])) if col_narrow else pw
 
-    # Collect scoped indivisible visual bands with Trap 1 X-scoping & Trap 2 mid-paragraph split!
+    # Collect scoped indivisible visual bands with Trap 1 X-scoping &
     all_bands = _collect_scoped_vertical_bands(
         page, min_y=0.0, max_y=max_y + 2.0, split_at_y=split_y, active_col=(erase_x0, erase_x1) if col_narrow else None
     )
     if not all_bands:
         return stats
 
-    # Split into untouched bands strictly above split_y vs candidate moving bands at/below split_y
+    # Split into untouched bands strictly above split_y vs candidate
     above_bands = [b for b in all_bands if (0.5 * (b['y0'] + b['y1'])) < split_y and b['y1'] <= split_y + 2.0]
     moving_bands = [b for b in all_bands if b not in above_bands]
     if not moving_bands:
         return stats
 
-    # Trap 1 barrier: If scoped to a narrow column and we hit a full-width barrier below,
-    # check if our shift would collide with it; if so, widen to full width from the barrier downward (handled cleanly by separating!).
+    # Trap 1 barrier: If scoped to a narrow column and we hit a
     barrier_band = None
     if col_narrow:
         col_only_moving = []
@@ -5845,7 +5950,7 @@ def _push_page_content_down_recursive(doc, page_idx, split_y, target_clear_y, to
 
     first_moving_y0 = moving_bands[0]['y0']
     if first_moving_y0 >= target_clear_y - 0.5:
-        # Already enough blank vertical space on this page — stop recursion here!
+        # Already enough blank vertical space on this page — stop recursion here
         return stats
 
     shift_dy = float(target_clear_y) - float(first_moving_y0)
@@ -5855,7 +5960,7 @@ def _push_page_content_down_recursive(doc, page_idx, split_y, target_clear_y, to
     # Effective page/column floor for stay_bands
     eff_max_y = min(max_y, barrier_band['y0'] - 4.0) if barrier_band else max_y
 
-    # Partition moving_bands cleanly into bands that still fit vs bands that overflow
+    # Partition moving_bands cleanly into bands that still fit vs bands
     stay_bands = []
     overflow_bands = []
     for b in moving_bands:
@@ -5864,8 +5969,7 @@ def _push_page_content_down_recursive(doc, page_idx, split_y, target_clear_y, to
         else:
             overflow_bands.append(b)
 
-    # Item 5: Keep-With-Next Heading Protection!
-    # Never leave a heading stranded at the bottom of stay_bands when its following paragraph overflows to Page N+1!
+    # Keep-With-Next Heading Protection
     if keep_with_next and overflow_bands and stay_bands and not barrier_band:
         while stay_bands and stay_bands[-1].get('is_heading') and (len(stay_bands) > 1 or above_bands):
             orphan_hdr = stay_bands.pop()
@@ -5877,7 +5981,7 @@ def _push_page_content_down_recursive(doc, page_idx, split_y, target_clear_y, to
     snap_doc = pymupdf.open(stream=snap_bytes, filetype="pdf")
     try:
         above_floor = (above_bands[-1]['y1'] + 0.5) if above_bands else 0.0
-        # Trap 3: Inset top edge safely so we NEVER clip descenders of the line immediately above!
+        # Trap 3: Inset top edge safely so we NEVER clip descenders of the
         erase_y0 = max(above_floor, first_moving_y0 - 0.6)
         # Never clip into barrier_band or running footer
         erase_y1_cap = (barrier_band['y0'] - 0.6) if barrier_band else (max_y + 6.0)
@@ -5904,8 +6008,7 @@ def _push_page_content_down_recursive(doc, page_idx, split_y, target_clear_y, to
         except Exception:
             pass
 
-        # Identify strictly in-band moving body images BEFORE redacting, while protecting ALL full-page
-        # covers, letterheads, header logos, footers, adjacent columns, and tall sidebar graphics!
+        # Identify strictly in-band moving body images BEFORE redacting
         pg_area_p = max(1.0, pw * ph)
         static_img_xrefs = set()
         moving_img_xrefs = set()
@@ -5935,7 +6038,7 @@ def _push_page_content_down_recursive(doc, page_idx, split_y, target_clear_y, to
         except Exception:
             moving_img_xrefs = set()
 
-        # Erase ONLY moving text & covered vector graphics within [erase_x0, erase_y0, erase_x1, erase_y1]
+        # Erase ONLY moving text & covered vector graphics within [erase_x0
         erase_rect = pymupdf.Rect(erase_x0, erase_y0, erase_x1, erase_y1)
         page.add_redact_annot(erase_rect, fill=None)
         gfx_mode = (
@@ -5948,7 +6051,7 @@ def _push_page_content_down_recursive(doc, page_idx, split_y, target_clear_y, to
         else:
             page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE)
 
-        # Remove ONLY the strictly moving body images from their old positions so they don't duplicate
+        # Remove ONLY the strictly moving body images from their old
         for m_xr in moving_img_xrefs:
             try:
                 page.delete_image(m_xr)
@@ -5979,8 +6082,7 @@ def _push_page_content_down_recursive(doc, page_idx, split_y, target_clear_y, to
             stats['pagesShifted'].append(page_idx + 1)
         stats['bandsMoved'] += len(moving_bands)
 
-        # If a narrow column overflowed into a full-width barrier on the SAME page, push the barrier down first
-        # and then stamp the column overflow cleanly above the shifted barrier!
+        # If a narrow column overflowed into a full-width barrier on the SAME
         if overflow_bands and barrier_band:
             ov_h = (overflow_bands[-1]['y1'] - overflow_bands[0]['y0']) + 6.0
             ov_target_clear = (stay_bands[-1]['y1'] + shift_dy + ov_h + 6.0) if stay_bands else (target_clear_y + ov_h + 4.0)
@@ -6001,7 +6103,7 @@ def _push_page_content_down_recursive(doc, page_idx, split_y, target_clear_y, to
                 clip_x0=erase_x0, clip_x1=erase_x1, dst_x0=erase_x0
             )
         elif overflow_bands:
-            # Recursively push overflow_bands onto page_idx + 1 (chunking if taller than 1 full body height!)
+            # Recursively push overflow_bands onto page_idx + 1
             max_body_h = max(60.0, max_y - top_margin)
             ov_groups = []
             cur_g = [overflow_bands[0]]
@@ -6205,7 +6307,7 @@ def _pull_page_content_up_recursive(doc, page_idx, from_y, target_y, top_margin=
         else:
             new_last_y1 = moving_bands[-1]['y1']
 
-    # Cross-page pull-up: if room opened at bottom of page_idx, pull fitting top bands from page_idx + 1
+    # Cross-page pull-up: if room opened at bottom of page_idx, pull
     if cross_page and (not barrier_band) and (page_idx + 1) < len(doc):
         next_page = doc[page_idx + 1]
         next_meta = _detect_page_columns_and_margins(next_page)
@@ -6243,7 +6345,7 @@ def _pull_page_content_up_recursive(doc, page_idx, from_y, target_y, top_margin=
                         pull_subset.append(nb)
                     else:
                         break
-                # Item 5 Keep-With-Next guard: NEVER pull a heading onto bottom of page_idx without its content!
+                # Keep-With-Next guard: NEVER pull a heading onto bottom of page_idx
                 while pull_subset and pull_subset[-1].get('is_heading') and len(pull_subset) < len(next_bands):
                     pull_subset.pop()
 
@@ -6307,7 +6409,7 @@ def _pull_page_content_up_recursive(doc, page_idx, from_y, target_y, top_margin=
                     finally:
                         snap_d2.close()
 
-                    # Recursively close the gap left at top of page_idx + 1!
+                    # Recursively close the gap left at top of page_idx + 1
                     _pull_page_content_up_recursive(
                         doc, page_idx + 1,
                         from_y=p_y1 + 0.5,
@@ -6338,10 +6440,10 @@ def _reflow_push_down(doc, page_idx, split_y, delta_y=16.0, line_bbox=None, stat
     bot_m = float(meta['bottom_margin'])
     active_col = meta['active_col'] if meta['is_multi_column'] else None
     gap = max(4.0, min(400.0, float(delta_y or 16.0)))
-    # Clamp split_y below running header zone so pushing near top of body NEVER slices header logos/rules
+    # Clamp split_y below running header zone so pushing near top of body
     sy = max(top_m - 0.5, float(split_y))
 
-    # Find exact top of the first band at/below sy so we shift by exactly +gap points!
+    # Find exact top of the first band at/below sy so we shift by exactly
     bands = _collect_scoped_vertical_bands(
         page, min_y=0.0, max_y=float(page.rect.height) - bot_m + 2.0,
         split_at_y=sy, active_col=active_col, body_median_size=meta['body_median_size']
@@ -6392,7 +6494,7 @@ def _reflow_delete_line(doc, page_idx, line_bbox, pull_up=True, cross_page=False
     else:
         rx0, rx1 = max(0.0, min(lx0 - 1.0, meta['body_left'] - 4.0)), min(pw, max(lx1 + 1.0, meta['body_right'] + 4.0))
 
-    # Redact ONLY text on that exact line (protecting images, borders, background fills, and adjacent lines!)
+    # Redact ONLY text on that exact line
     redact_r = pymupdf.Rect(rx0, ly0 + v_inset, rx1, max(ly0 + v_inset + 0.5, ly1 - v_inset))
     page.add_redact_annot(redact_r, fill=None)
     page.apply_redactions(
@@ -6460,7 +6562,7 @@ def _reflow_close_gap(doc, page_idx, target_y, line_bbox=None, cross_page=True, 
     above = [b for b in bands if b['y1'] <= ty + 2.0 and (0.5 * (b['y0'] + b['y1'])) < ty]
     below = [b for b in bands if b not in above]
 
-    # Case 1: Target band exists on this page with vacant space directly above it
+    # Target band exists on this page with vacant space directly above it
     if below:
         first_below = below[0]
         std_gap = max(4.0, float(meta['body_median_size']) * 0.45)
@@ -6478,8 +6580,7 @@ def _reflow_close_gap(doc, page_idx, target_y, line_bbox=None, cross_page=True, 
                 cross_page=cross_page,
                 stats=stats,
             )
-        # If there's no big gap right above first_below, check if there's an obvious gap right BELOW it
-        # (e.g. user clicked a heading that has a large empty gap before its body paragraph!)
+        # If there's no big gap right above first_below, check if there's an
         if len(below) >= 2:
             b0, b1 = below[0], below[1]
             std_gap2 = max(4.0, float(meta['body_median_size']) * 0.55)
@@ -6497,7 +6598,7 @@ def _reflow_close_gap(doc, page_idx, target_y, line_bbox=None, cross_page=True, 
                     stats=stats,
                 )
 
-    # Case 2: Trailing blank space on page_idx (or orphaned heading at bottom of page_idx!) -> pull from Page N+1
+    # Trailing blank space on page_idx (or orphaned heading at bottom of
     if cross_page and (page_idx + 1) < len(doc):
         tail_y = above[-1]['y1'] if above else (below[-1]['y1'] if below else top_m)
         return _pull_page_content_up_recursive(
@@ -6541,7 +6642,7 @@ def _reflow_join_prev_line(doc, page_idx, line_bbox, stats=None):
     lx0, ly0, lx1, ly1 = [float(v) for v in line_bbox[:4]]
     lcy = 0.5 * (ly0 + ly1)
 
-    # Collect visual text lines within the active column (excluding headers/footers)
+    # Collect visual text lines within the active column
     raw_lines = []
     for blk in (page.get_text("dict") or {}).get("blocks", []):
         if blk.get("type") != 0:
@@ -6596,7 +6697,7 @@ def _reflow_join_prev_line(doc, page_idx, line_bbox, stats=None):
     if cur_idx is None:
         return stats
 
-    # If there is no preceding paragraph line, nudge line left cleanly without overlapping any left text
+    # If there is no preceding paragraph line, nudge line left cleanly
     if cur_idx == 0:
         _reflow_align_horizontal(doc, page_idx, line_bbox=vis_lines[cur_idx]['bbox'], mode='indent_left', step_pt=18.0, scope='line', stats=stats)
         return stats
@@ -6606,11 +6707,11 @@ def _reflow_join_prev_line(doc, page_idx, line_bbox, stats=None):
     v_gap = cur_ln['bbox'][1] - prev_ln['bbox'][3]
     max_join_gap = max(36.0, body_sz * 3.4)
     if v_gap > max_join_gap:
-        # Large vertical gap -> pull line up cleanly instead of forcing across unrelated sections
+        # Large vertical gap -> pull line up cleanly instead of forcing
         _reflow_close_gap(doc, page_idx, target_y=cur_ln['bbox'][1], line_bbox=cur_ln['bbox'], cross_page=False, stats=stats)
         return stats
 
-    # Collect contiguous paragraph lines from prev_ln onward so re-wrapping fixes the entire broken tail cleanly
+    # Collect contiguous paragraph lines from prev_ln onward so
     para_lines = [prev_ln, cur_ln]
     # Estimate normal line-to-line step from nearby lines
     step_samples = []
@@ -6637,7 +6738,7 @@ def _reflow_join_prev_line(doc, page_idx, line_bbox, stats=None):
         # Stop if an image intersects between prev_tail and nxt
         para_lines.append(nxt)
 
-    # Determine safe left & right margins for the paragraph (using column/body margins so wrapping matches surrounding lines)
+    # Determine safe left & right margins for the paragraph
     if active_col:
         para_left = max(active_col[0], min(ln['bbox'][0] for ln in para_lines))
         para_right = min(active_col[1], max(float(meta.get('body_right') or active_col[1]), max(ln['bbox'][2] for ln in para_lines)))
@@ -6646,7 +6747,7 @@ def _reflow_join_prev_line(doc, page_idx, line_bbox, stats=None):
         para_right = max(float(meta.get('body_right') or (pw - 36.0)), max(ln['bbox'][2] for ln in para_lines))
     max_width = max(80.0, para_right - para_left)
 
-    # Tokenize every line in para_lines into styled word tokens (preserving per-word font, size, color, bold, italic)
+    # Tokenize every line in para_lines into styled word tokens
     def _int_to_rgb(c_int):
         try:
             ci = int(c_int or 0)
@@ -6669,7 +6770,7 @@ def _reflow_join_prev_line(doc, page_idx, line_bbox, stats=None):
             col_rgb = _int_to_rgb(sp.get('color', 0))
             parts = [w for w in re.split(r'\s+', raw_t.strip()) if w]
             for w in parts:
-                # Re-join hyphenated line-break word cleanly if previous line ended with hyphen
+                # Re-join hyphenated line-break word cleanly if previous line ended
                 if (
                     word_tokens
                     and li_idx > 0
@@ -6694,7 +6795,7 @@ def _reflow_join_prev_line(doc, page_idx, line_bbox, stats=None):
     if not word_tokens:
         return stats
 
-    # Pre-resolve fonts (embed_on_page=False BEFORE redactions so we measure exact widths without losing font resources!)
+    # Pre-resolve fonts
     font_plan_cache = {}
     def _plan_font(tok):
         key = (tok['font'], tok['is_bold'], tok['is_italic'])
@@ -6715,7 +6816,7 @@ def _reflow_join_prev_line(doc, page_idx, line_bbox, stats=None):
         except Exception:
             return len(txt_s) * tok['size'] * 0.52
 
-    # Greedily pack tokens into wrapped lines (guaranteed zero horizontal overlap!)
+    # Greedily pack tokens into wrapped lines
     wrapped_lines = []
     cur_wline = []
     cur_x_used = 0.0
@@ -6732,7 +6833,7 @@ def _reflow_join_prev_line(doc, page_idx, line_bbox, stats=None):
     if cur_wline:
         wrapped_lines.append(cur_wline)
 
-    # Redact ONLY the old paragraph lines using Trap 3 vertical inset (protecting images, graphics, adjacent lines)
+    # Redact ONLY the old paragraph lines using Trap 3 vertical inset
     old_last_y1 = para_lines[-1]['bbox'][3]
     for pl in para_lines:
         px0, py0, px1, py1 = pl['bbox']
@@ -6744,7 +6845,7 @@ def _reflow_join_prev_line(doc, page_idx, line_bbox, stats=None):
         graphics=getattr(pymupdf, 'PDF_REDACT_LINE_ART_NONE', 0),
     )
 
-    # Embed needed fonts AFTER apply_redactions so /Resources /Font stays 100% intact
+    # Embed needed fonts AFTER apply_redactions so /Resources /Font stays
     embedded_aliases = {}
     for key, (alias, f_obj, f_path) in font_plan_cache.items():
         if f_path and os.path.exists(f_path):
@@ -6771,7 +6872,7 @@ def _reflow_join_prev_line(doc, page_idx, line_bbox, stats=None):
     for row_i, wline in enumerate(wrapped_lines):
         baseline_y = first_origin + row_i * line_step
         cur_x = para_left
-        # Group consecutive tokens with identical style into contiguous strings for crisp kerning
+        # Group consecutive tokens with identical style into contiguous
         merged_runs = []
         for tok in wline:
             st_key = (tok['font'], round(tok['size'], 2), tok['color'], tok['is_bold'], tok['is_italic'])
@@ -6812,7 +6913,7 @@ def _reflow_join_prev_line(doc, page_idx, line_bbox, stats=None):
     if (page_idx + 1) not in stats['pagesShifted']:
         stats['pagesShifted'].append(page_idx + 1)
 
-    # Pull subsequent page content UP smoothly when joining saved 1+ lines!
+    # Pull subsequent page content UP smoothly when joining saved 1+ lines
     if lines_saved > 0 and (old_last_y1 - last_drawn_y1) > 2.5:
         _pull_page_content_up_recursive(
             doc, page_idx,
@@ -6825,7 +6926,7 @@ def _reflow_join_prev_line(doc, page_idx, line_bbox, stats=None):
             stats=stats,
         )
     elif lines_saved < 0 and (last_drawn_y1 - old_last_y1) > 2.5:
-        # Rarely if font metrics expanded by a line, push content below down safely to prevent overlap!
+        # Rarely if font metrics expanded by a line, push content below down
         _reflow_push_down(
             doc, page_idx,
             split_y=old_last_y1 + 0.5,
@@ -6870,8 +6971,7 @@ def _reflow_align_headings(doc, page_idx, line_bbox=None, stats=None):
     if not bands:
         return stats
 
-    # Step 1: Close unnatural top-of-page vacant gap above the first band (if > 18pt below top_margin
-    # and not a cover page with a large top banner/cover image)
+    # Close unnatural top-of-page vacant gap above the first band (if >
     has_cover = False
     try:
         pg_area = max(1.0, pw * ph)
@@ -6902,12 +7002,11 @@ def _reflow_align_headings(doc, page_idx, line_bbox=None, stats=None):
             active_col=active_col, body_median_size=meta['body_median_size']
         )
 
-    # Step 2: Check for orphaned heading at the bottom of page_idx (either the explicitly clicked line
-    # or the last band on page_idx)
+    # Check for orphaned heading at the bottom of page_idx (either the
     if bands and bands[-1].get('is_heading'):
         orphan_hdr = bands[-1]
         if (page_idx + 1) >= len(doc):
-            # Signal to Option A single-page caller that we need the multi-page doc to check Page N+1!
+            # Signal to Option A single-page caller that we need the multi-page
             stats['needsNextPage'] = True
             return stats
 
@@ -6923,7 +7022,7 @@ def _reflow_align_headings(doc, page_idx, line_bbox=None, stats=None):
             first_next_h = next_bands[0]['y1'] - next_bands[0]['y0']
             avail_below_hdr = max_y - (orphan_hdr['y1'] + 6.0)
             if first_next_h <= avail_below_hdr - 4.0:
-                # Fits! Pull first paragraph(s) from Page N+1 up under the heading on Page N!
+                # Fits Pull first paragraph(s) from Page N+1 up under the heading on
                 _pull_page_content_up_recursive(
                     doc, page_idx,
                     from_y=orphan_hdr['y1'] + 1.0,
@@ -6936,7 +7035,7 @@ def _reflow_align_headings(doc, page_idx, line_bbox=None, stats=None):
                 )
                 stats['headingsFixed'] += 1
             else:
-                # Doesn't fit on Page N — push the orphaned heading cleanly down to top of Page N+1 right above its body!
+                # Doesn't fit on Page N
                 _push_page_content_down_recursive(
                     doc, page_idx,
                     split_y=orphan_hdr['y0'] - 0.5,
@@ -6976,7 +7075,7 @@ def _reflow_align_horizontal(doc, page_idx, line_bbox, mode='left', step_pt=18.0
     lx0, ly0, lx1, ly1 = [float(v) for v in line_bbox[:4]]
     lcy = 0.5 * (ly0 + ly1)
 
-    # Collect exact tight line(s) from page text dict matching the target line (or enclosing paragraph if scope='paragraph')
+    # Collect exact tight line(s) from page text dict matching the target line
     target_lines = []
     try:
         td = page.get_text("dict") or {}
@@ -7014,7 +7113,7 @@ def _reflow_align_horizontal(doc, page_idx, line_bbox, mode='left', step_pt=18.0
                 if txt:
                     target_lines.append([float(lb[0]), float(lb[1]), float(lb[2]), float(lb[3])])
         elif best_line_rect is not None:
-            # Merge any same-row spans inside the same column so the whole visual line moves cleanly together
+            # Merge any same-row spans inside the same column so the whole visual
             row_x0, row_y0, row_x1, row_y1 = best_line_rect
             row_cy = 0.5 * (row_y0 + row_y1)
             for blk in td.get("blocks", []):
@@ -7096,7 +7195,7 @@ def _reflow_align_horizontal(doc, page_idx, line_bbox, mode='left', step_pt=18.0
         except Exception:
             pass
 
-        # 2. Trap 3: Inset redaction vertically by 0.5pt-0.85pt with IMAGES_NONE & LINE_ART_NONE
+        # 2. Trap 3: Inset redaction vertically by 0.5pt-0.85pt with
         for (tx0, ty0, tx1, ty1, _, _) in line_plans:
             lh = max(4.0, ty1 - ty0)
             v_inset = min(0.85, max(0.45, lh * 0.08))
@@ -7112,7 +7211,7 @@ def _reflow_align_horizontal(doc, page_idx, line_bbox, mode='left', step_pt=18.0
             graphics=getattr(pymupdf, 'PDF_REDACT_LINE_ART_NONE', 0),
         )
 
-        # 3. Trap 4: Pure text-only 1:1 vector Form XObject stamping at exact new dst_x
+        # 3. Trap 4: Pure text-only 1:1 vector Form XObject stamping at exact
         for (tx0, ty0, tx1, ty1, dst_x, dx) in line_plans:
             clip_x0 = max(0.0, tx0 - 0.5)
             clip_x1 = min(pw, tx1 + 0.5)
@@ -7140,7 +7239,7 @@ def _reflow_align_horizontal(doc, page_idx, line_bbox, mode='left', step_pt=18.0
         stats['pagesShifted'].append(page_idx + 1)
     stats['bandsMoved'] += len(line_plans)
 
-    # Return primary line's updated bbox & dx so frontend syncs Zustand store immediately (Trap 4!)
+    # Return primary line's updated bbox & dx so frontend syncs Zustand
     p0 = line_plans[0]
     primary_dx = p0[5]
     return {
@@ -7153,10 +7252,7 @@ def _reflow_align_horizontal(doc, page_idx, line_bbox, mode='left', step_pt=18.0
     }
 
 
-# ==============================================================================
 # Table Edit Safeguards (table_edit_safe_gaurds_v1.txt — Controls 1, 2, 4)
-# Strict Input Sanitization, Whitelisted Schema, Resource Caps & Atomic Wipe-Redraw
-# ==============================================================================
 TABLE_MAX_ROWS = 50
 TABLE_MAX_COLS = 20
 TABLE_MAX_CELL_CHARS = 2000
@@ -7350,8 +7446,7 @@ def render_table_to_pdf(doc, table_payload):
         doc.new_page(-1, width=595.28, height=841.89)
     page_idx = max(0, min(page_idx, len(doc) - 1))
 
-    # Control #2: Atomic Wipe-and-Redraw — if wipeBounds is supplied (editing/resizing an existing table),
-    # cleanly redact the exact old table bounding box(es) in the SAME transaction before redrawing!
+    # Control #2: Atomic Wipe-and-Redraw
     wipe_list = table_payload.get('wipeBounds')
     if wipe_list:
         if isinstance(wipe_list, dict):
@@ -7454,7 +7549,7 @@ def render_table_to_pdf(doc, table_payload):
     bottom_margin = float(table_payload.get('bottomMargin', 40.0))
     top_margin = float(table_payload.get('topMargin', 40.0))
 
-    # Resolve per-row heights safely (clamped to printable page body height to prevent infinite OOM pagination!)
+    # Resolve per-row heights safely
     max_printable_body_h = max(40.0, page.rect.height - top_margin - bottom_margin - (hdr_h if has_headers else 0.0))
     row_heights = []
     for r_item in rows:
@@ -7465,8 +7560,7 @@ def render_table_to_pdf(doc, table_payload):
             rh_val = default_row_h
         row_heights.append(max(16.0, min(rh_val, max_printable_body_h)))
 
-    # Multi-page partitioning of rows (guaranteed termination: always places >=1 row per chunk!)
-    # If the chosen Y on page_idx cannot fit even header + 1st row cleanly, split cleanly to next page!
+    # Multi-page partitioning of rows
     chunks = []
     cur_p = page_idx
     cur_y = t_y0
@@ -7480,7 +7574,7 @@ def render_table_to_pdf(doc, table_payload):
         start_y = cur_y if cur_p == page_idx else top_margin
         raw_avail = max_y - start_y - (hdr_h if has_headers else 0.0)
 
-        # On the first page, if not even the first row fits above bottom_margin, move cleanly to next page!
+        # On the first page, if not even the first row fits above
         if cur_p == page_idx and raw_avail < min(rem_rows[0][2], 18.0):
             cur_p += 1
             cur_y = top_margin
@@ -7521,8 +7615,6 @@ def render_table_to_pdf(doc, table_payload):
         })
 
     # Smart recursive content shift-down:
-    # Reserve vertical space for each table chunk (both on initial page if overlapping existing content
-    # AND on every continuation page) while preserving 100% original fonts, sizes, styles & embedded images!
     reflow_stats = {'pagesShifted': [], 'overflowPagesAdded': 0, 'bandsMoved': 0, 'linksMoved': 0}
     enable_reflow = bool(table_payload.get('reflowContent', True))
     if enable_reflow:
@@ -7586,7 +7678,7 @@ def render_table_to_pdf(doc, table_payload):
 
         shape = cur_page.new_shape()
 
-        # Step A: Header background
+        # Header background
         if has_headers and header_fill_rgb:
             hdr_bg_rect = pymupdf.Rect(t_x0, c_y0, t_x0 + t_w, c_y0 + hdr_h)
             shape.draw_rect(hdr_bg_rect)
@@ -7816,7 +7908,7 @@ class AuditLogger:
         except Exception as e:
             sys.__stderr__.write(f"[WARN] AuditLogger target '{self.base_dir}' is not writable ({e}). Using local fallback '{self.fallback_dir}'\n")
             self.base_dir = _ensure_writable_log_dir(self.fallback_dir)
-        # Keep global LOGS_BASE_DIR synchronized so DailyLogPathProxy never writes to a dead mount
+        # Keep global LOGS_BASE_DIR synchronized so DailyLogPathProxy never
         LOGS_BASE_DIR = self.base_dir
 
     def get_date_folder(self, now=None):
@@ -7838,7 +7930,6 @@ class AuditLogger:
         if now is None:
             now = datetime.datetime.now()
         # Daily Rolling Log File Registry (Module: pdf_editor)
-        # Format: logs/pdf_editor_log_DD_MM_YYYY.txt
         return get_daily_log_path('pdf_editor', now)
 
     def write_user_log(self, filepath, entry_text):
@@ -7954,7 +8045,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             if p.strip():
                 trusted_proxies.add(p.strip())
         if peer_ip in trusted_proxies:
-            # Prefer X-Real-IP set by trusted reverse proxy (cannot be spoofed by client header chain)
+            # Prefer X-Real-IP set by trusted reverse proxy
             xri = self.headers.get('X-Real-IP')
             if xri:
                 cand = xri.strip()
@@ -7963,7 +8054,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 return '127.0.0.1' if cand in ('::1', '0:0:0:0:0:0:0:1') else cand
             xff = self.headers.get('X-Forwarded-For')
             if xff:
-                # Take the rightmost non-trusted hop (closest to our proxy) to prevent XFF spoofing
+                # Take the rightmost non-trusted hop (closest to our proxy) to
                 parts = [p.strip() for p in xff.split(',') if p.strip()]
                 for cand in reversed(parts):
                     if cand.startswith('::ffff:'):
@@ -7995,8 +8086,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             sys.stderr.write(f"[WARN] log_event user log write failed: {ex_le}\n")
 
     def log_message(self, format, *args):
-        # Filter out noisy static asset GETs, pings, devtools probes, and CORS OPTIONS preflights,
-        # while always recording API calls (including GET /api/*) and any 4xx/5xx errors.
+        # Filter out noisy static asset GETs, pings, devtools probes, and
         msg = format % args
         if '/api/session/heartbeat' in msg:
             try:
@@ -8020,7 +8110,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         self.log_event('SERVER', 'HTTP', msg)
 
     def end_headers(self):
-        # Security & smart caching headers (immutable cache for versioned CSS/JS/vendor assets; no-store for HTML & API)
+        # & smart caching headers
         if getattr(self, '_immutable_static_cache', False):
             self.send_header('Cache-Control', 'public, max-age=31536000, immutable')
         elif not getattr(self, '_custom_cache_control', False):
@@ -8225,9 +8315,6 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         if clean_path == '/api/current-user':
             # Multi-user identity resolution:
-            # 1. Trusted reverse-proxy SSO header (X-Remote-User / X-Forwarded-User / Remote-User)
-            # 2. Local loopback desktop mode -> OS logged-in display name
-            # 3. Remote LAN multi-user mode -> client-side per-browser display name (never leaks server service account)
             peer_ip = self.client_address[0] if (hasattr(self, 'client_address') and self.client_address) else '127.0.0.1'
             if peer_ip in ('::1', '::ffff:127.0.0.1', '0:0:0:0:0:0:0:1'):
                 peer_ip = '127.0.0.1'
@@ -8287,7 +8374,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 self.send_error(404, "Font not found")
                 return
             served_path = None
-            # 1. Check explicitly registered system/local font map populated by /api/check-font & /api/document-fonts
+            # 1. Check explicitly registered system/local font map populated by
             with _SERVABLE_FONT_LOCK:
                 mapped = _SERVABLE_FONT_MAP.get(font_filename.lower())
             if mapped and os.path.isfile(mapped):
@@ -8326,7 +8413,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                             with _SERVABLE_FONT_LOCK:
                                 _SERVABLE_FONT_MAP[font_filename.lower()] = full_p
                             break
-                # 3. Multi-worker live fallback: another worker may have just downloaded this font into fonts_cache/
+                # 3. Multi-worker live fallback: another worker may have just
                 if not served_path and font_filename.lower().endswith(('.ttf', '.otf', '.ttc')):
                     target_low = font_filename.lower()
                     live_dirs = [
@@ -8381,19 +8468,19 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(b'{}')
             return
 
-        # Browser DevTools automatically probes *.js.map / *.css.map sourcemaps; return silent 204 (never 403 alarm!)
+        # Browser DevTools automatically probes *.js.map / *.css.map sourcemaps
         if clean_path.lower().endswith('.map') and clean_path.startswith(('/js/', '/css/')):
             self.send_response(204)
             self.send_header('Content-Length', '0')
             self.end_headers()
             return
 
-        # Strict public static allowlist (prevents serving directory listings, scripts, backups, or sample files)
+        # Strict public static allowlist
         if not is_allowed_static_path(clean_path):
             self.send_error(403, "Access Forbidden: Resource not in public allowlist")
             return
 
-        # Immutable long-term browser caching for versioned CSS/JS and static vendor libraries
+        # Immutable long-term browser caching for versioned CSS/JS and static
         if (clean_path.startswith('/js/vendor/')
                 or ((clean_path.startswith('/css/') or clean_path.startswith('/js/')) and '?v=' in self.path)):
             self._immutable_static_cache = True
@@ -8438,7 +8525,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             }).encode('utf-8'))
             return
 
-        # Strict positive integer Content-Length validation (prevents negative -1 OOM / ValueError)
+        # Strict positive integer Content-Length validation
         raw_cl = self.headers.get('Content-Length', '0')
         try:
             content_length = int(raw_cl)
@@ -8478,14 +8565,14 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             }).encode('utf-8'))
             return
 
-        # Global HMAC Session Auth Gate on ALL /api/* POST endpoints (except public bootstrap routes)
+        # Global HMAC Session Auth Gate on ALL /api/* POST endpoints
         public_post_routes = {'/api/session/init', '/api/ping', '/api/check-font', '/api/log'}
         verified_sid = None
         pre_parsed_payload = None
         if clean_path.startswith('/api/') and clean_path not in public_post_routes:
             verified_sid = self._resolve_verified_session(None)
             if not verified_sid and content_length > 0 and clean_path != '/api/docs/upload-chunk':
-                # Fallback: inspect JSON body once for callers passing token inside payload, then rewind rfile
+                # Fallback: inspect JSON body once for callers passing token inside
                 raw_peek = self.rfile.read(content_length)
                 self.rfile = io.BytesIO(raw_peek)
                 try:
@@ -8506,7 +8593,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 return
             ensure_session_metadata(verified_sid, client_ip, self.headers.get('User-Agent', ''))
 
-        # Concurrency semaphore for CPU/RAM-heavy PDF operations (OCR, Compress, Deskew, Export, Batch)
+        # Concurrency semaphore for CPU/RAM-heavy PDF operations
         acquired_heavy = False
         if is_heavy:
             acquired_heavy = HEAVY_JOB_SEMAPHORE.acquire(timeout=HEAVY_JOB_ACQUIRE_TIMEOUT)
@@ -8525,7 +8612,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         try:
             self._dispatch_post(clean_path, content_length, verified_sid, pre_parsed_payload)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-            # Client/proxy closed connection cleanly before response completed — never log bogus 500 tracebacks
+            # Client/proxy closed connection cleanly before response completed
             try:
                 write_to_log_file(server_logs, f"Client disconnected mid-response on POST {clean_path}", level="WARN", action="CLIENT_DISCONNECT")
             except Exception:
@@ -8535,9 +8622,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 HEAVY_JOB_SEMAPHORE.release()
 
     def _dispatch_post(self, clean_path, content_length, verified_sid, pre_parsed_payload):
-        # ======================================================================
-        # PHASE 2 STREAMING DOCUMENT STORE & DELTA MUTATION ENDPOINTS
-        # ======================================================================
+        # STREAMING DOCUMENT STORE & DELTA MUTATION ENDPOINTS
         if streaming_routes is not None and streaming_routes.handle_post_route(
             self,
             clean_path,
@@ -8559,9 +8644,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         ):
             return
 
-        # ======================================================================
         # CRYPTOGRAPHIC CERTIFICATE DIGITAL SIGNING (ISO 32000-1 / PAdES-LTA)
-        # ======================================================================
         if cert_signing is not None and cert_signing.handle_post_route(
             self,
             content_length,
@@ -8571,9 +8654,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         ):
             return
 
-        # ======================================================================
-        # ISO 32000-1 / XMP FORENSIC DOCUMENT PROPERTIES (/api/document-properties)
-        # ======================================================================
+        # ISO 32000-1 / XMP FORENSIC DOCUMENT PROPERTIES
         if doc_properties is not None and doc_properties.handle_post_route(
             self,
             clean_path,
@@ -8591,9 +8672,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         ):
             return
 
-        # ======================================================================
         # ENTERPRISE PRINT PREPARATION & PRINTER DISCOVERY (/api/print/*)
-        # ======================================================================
         if print_engine is not None and print_engine.handle_post_route(
             self,
             content_length,
@@ -8603,9 +8682,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         ):
             return
 
-        # ======================================================================
         # HIGH-ROI LOCAL OFFICE, PII REDACTION, SPLIT, IMAGE & FORM SUITE
-        # ======================================================================
         if office_suite_engine is not None and office_suite_engine.handle_post_route(
             self,
             clean_path,
@@ -8616,9 +8693,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         ):
             return
 
-        # ======================================================================
         # COMMERCIAL PDF FEATURE SUITE ENDPOINTS (Modular commercial_features.py)
-        # ======================================================================
         if commercial_features is not None and commercial_features.handle_post_route(
             self,
             content_length,
@@ -8628,9 +8703,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         ):
             return
 
-        # ======================================================================
         # INFRASTRUCTURE ENDPOINTS: SESSION LIFECYCLE, HEARTBEAT, HISTORY & QUEUE
-        # ======================================================================
         if self.path == '/api/session/init':
             init_payload = {}
             if content_length > 0:
@@ -8685,7 +8758,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     'uncommitted_count': 0,
                     'history': [init_event]
                 }
-            # Persist canonical SESSION_INITIALIZED to shared cross-worker JSONL so all 4 workers return identical ledgers
+            # Persist canonical SESSION_INITIALIZED to shared cross-worker JSONL
             _persist_session_event_jsonl(session_id, init_event)
             self.log_event('INFO', 'SESSION_INIT', f"Initialized session [{session_id[:8]}] | {env_summary}")
             is_https = (self.headers.get('X-Forwarded-Proto', '').lower() == 'https')
@@ -9139,7 +9212,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                         res = {'success': True, 'valid': True, 'authType': 'owner', 'permissions': {'canPrint': True, 'canModify': True, 'canCopy': True, 'canAnnotate': True, 'canAssemble': True}}
                     else:
                         auth_code = doc.authenticate(password)
-                        # On owner-password-only PDFs (needs_pass == False), empty/wrong password returns 2 (user) instead of >=4 (owner)
+                        # On owner-password-only PDFs (needs_pass == False), empty/wrong
                         is_owner = bool(auth_code & 4)
                         if (not doc.needs_pass) and (not is_owner):
                             res = {'success': True, 'valid': False, 'authType': 'user', 'error': 'Incorrect owner password'}
@@ -9325,7 +9398,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                     })
                     pages_images[page_idx] = page_rects
 
-                # Check comment gutter on first 3 pages only (avoids 90s+ get_drawings() scan on 171-page technical PDFs!)
+                # Check comment gutter on first 3 pages only (avoids 90s+
                 doc_comment_gutter = None
                 for p_idx in range(min(3, total_pages)):
                     if (time.monotonic() - t_start) > (time_budget + 2.0):
@@ -9471,7 +9544,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
                     if 0 <= page_index < len(doc):
                         page = doc[page_index]
-                        # Check whether this xref is shared across other pages before globally deleting the XObject
+                        # Check whether this xref is shared across other pages before
                         xref_used_elsewhere = False
                         if xref > 0:
                             for other_i in range(len(doc)):
@@ -9490,7 +9563,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                             except Exception as ex_xref:
                                 log_diagnostic_exception(f"Deleting image XObject xref {xref}", "server.delete-pdf-image", ex_xref)
                         elif bbox and len(bbox) == 4:
-                            # Shared image across multiple pages: redact pixels ONLY inside this page's bbox
+                            # Shared image across multiple pages: redact pixels ONLY inside this
                             x0, y0, x1, y1 = [float(c) for c in bbox]
                             page.add_redact_annot(pymupdf.Rect(x0, y0, x1, y1), fill=(1, 1, 1))
                             img_mode = getattr(pymupdf, 'PDF_REDACT_IMAGE_PIXELS', pymupdf.PDF_REDACT_IMAGE_NONE)
@@ -9604,7 +9677,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                 if pix.n >= 5:
                                     pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
 
-                                # Verify if native stream resolution is high enough (at least 75% of target 300 DPI box)
+                                # Verify if native stream resolution is high enough
                                 use_native = True
                                 if bbox and len(bbox) == 4:
                                     bw = abs(bbox[2] - bbox[0])
@@ -9679,7 +9752,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     for annot in annot_list:
                         t_id, t_name = annot.type
 
-                        # 1. Skip stand-alone Popup annotations (t_id 16) - they are subordinate UI windows in Acrobat
+                        # 1. Skip stand-alone Popup annotations (t_id 16) - they are
                         if t_id == 16 or t_name == 'Popup':
                             continue
 
@@ -9727,7 +9800,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                             continue
 
                         annot_type = None
-                        # In PDF/Acrobat, comments are Text notes (0), FreeText callouts (2), or Highlights/Rectangles with content or subject metadata
+                        # In PDF/Acrobat, comments are Text notes (0), FreeText callouts (2)
                         if (t_id in [0, 2] or t_name in ['Text', 'FreeText']) or (info_content.strip() and (t_id in [4, 8, 9, 11] or t_name in ['Highlight', 'Underline', 'StrikeOut', 'Square'])) or (info_subject.startswith('{') and ('"origRect"' in info_subject or '"ax"' in info_subject)):
                             annot_type = 'comment'
                         elif t_id == 8 or t_name == 'Highlight':
@@ -9793,7 +9866,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                 else:
                                     canonical_id = f"coord_{round(orig_r[0])}_{round(orig_r[1])}"
 
-                                # Deduplicate: check by canonical_id, xref, NM, or match companion annotations from Acrobat
+                                # Deduplicate: check by canonical_id, xref, NM, or match companion
                                 target_dict = comments_by_key.get(canonical_id)
                                 if not target_dict and parent_xref and parent_xref in comments_by_xref:
                                     target_dict = comments_by_xref[parent_xref]
@@ -9861,8 +9934,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                         'selectedContent': meta.get('selected', ''),
                                         'replies': list(meta.get('replies')) if isinstance(meta.get('replies'), list) else [],
                                         'pinX': float(meta.get('pinX', (round(pr.x0, 2) if t_id == 0 else (round(pr.x1, 2) + 14)))),
-                                        'pinY': float(meta.get('pinY', round(pr.y0, 2))),
-                                        'replies': []
+                                        'pinY': float(meta.get('pinY', round(pr.y0, 2)))
                                     }
                                     comments_by_key[canonical_id] = annot_dict
                                     comments_by_xref[annot.xref] = annot_dict
@@ -9964,7 +10036,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                 )
                         apply_destructive_redactions(doc, redactions_list)
 
-                    # Group incoming annotations by page_index (dropping any annotation/comment intersecting a redaction rect!)
+                    # Group incoming annotations by page_index
                     annots_by_page = {}
                     for a in annotations_list:
                         p_idx = int(a.get('pageIndex', a.get('page_index', 0)))
@@ -9982,7 +10054,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                         tp_idx = int(t.get('pageIndex', t.get('page_index', 0)))
                         iso_texts_by_page.setdefault(tp_idx, []).append(t)
 
-                    # Replace only managed markup/comment annotations (preserve existing Square & unmanaged FreeText!)
+                    # Replace only managed markup/comment annotations
                     for p_idx, page in enumerate(doc):
                         page_annots_list = annots_by_page.get(p_idx, [])
                         has_incoming_ft = any(a.get('type') in ('freetext', 'textbox') for a in page_annots_list)
@@ -10031,7 +10103,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
                             sw = float(a.get('strokeWidth', 2))
                             if a_type == 'highlight':
-                                # Native /Highlight annotation only (do NOT double-bake permanent vector fill into /Contents!)
+                                # Native /Highlight annotation only
                                 light_hl = to_light_neon_rgb(col_hex)
                                 hl = page.add_highlight_annot(r)
                                 if hl:
@@ -10200,7 +10272,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                             doc.xref_set_key(ta.xref, 'C', f'[{fill_rgb[0]:.4f} {fill_rgb[1]:.4f} {fill_rgb[2]:.4f}]')
                                             doc.xref_set_key(ta.xref, 'F', '4')
                                             doc.xref_set_key(ta.xref, 'NM', f'({escape_pdf_literal(pin_nm)})')
-                                            # ISO 32000-1 Table 170: /IRT must be an indirect object reference, not a string literal
+                                            # ISO 32000-1 Table 170: /IRT must be an indirect object reference
                                             if target_kind == 'text' and hl_xref:
                                                 doc.xref_set_key(ta.xref, 'IRT', f'{hl_xref} 0 R')
                                         except Exception as ex_tapin:
@@ -10296,7 +10368,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                     except Exception as ex_ft:
                                         log_diagnostic_exception("Adding FreeText annotation", "save-annotations", ex_ft)
 
-                    # Inject pure ISO 32000-1 text streams with /ToUnicode CMap if explicitly provided
+                    # Inject pure ISO 32000-1 text streams with /ToUnicode CMap if
                     try:
                         if iso_texts_by_page:
                             inject_iso_text_and_decorations(doc, iso_texts_by_page)
@@ -10447,8 +10519,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 reflow_stats = {'pagesShifted': [], 'overflowPagesAdded': 0, 'bandsMoved': 0, 'linksMoved': 0}
                 count = surgical_update_page_text_spans(doc, updates, reflow_stats_out=reflow_stats)
 
-                # Option A Stateless Single-Page Transfer: if a single-page slice overflowed onto a 2nd page,
-                # notify the client immediately so it transparently retries once with the full multi-page PDF!
+                # Option A Stateless Single-Page Transfer: if a single-page slice
                 if single_page_mode and orig_page_count == 1 and (len(doc) > 1 or int(reflow_stats.get('overflowPagesAdded', 0)) > 0):
                     doc.close()
                     self.send_response(200)
@@ -10462,11 +10533,6 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     return
 
                 # === FIX #4D: Annotation Rect/QuadPoints Relocation ===
-                # Relocates native PDF annotation objects whose bounding boxes were moved
-                # by the frontend drag operation. Applies rigorous Y-axis coordinate inversion
-                # per ISO 32000-1: PDF page coordinate space uses bottom-left origin (PostScript
-                # convention), whereas the frontend canvas uses top-left origin (CSS/web convention).
-                # Handles page rotation via pymupdf Rect.transform().
                 moved_annotations = payload.get('movedAnnotations', [])
                 if moved_annotations:
                     try:
@@ -10483,17 +10549,10 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                             page = doc[ann_p_idx]
 
                             # --- Coordinate Normalization: Web (top-left) → PDF (bottom-left) ---
-                            # page.rect is the true media boundary in PDF user-space (unrotated).
-                            # page.rotation is the stored clockwise page rotation (0/90/180/270).
-                            # pymupdf exposes page coordinates in a derotated system where Y increases
-                            # downward from the TOP-LEFT — identical to the web canvas convention.
-                            # Therefore NO Y-flip is needed when matching by rect proximity.
-                            # However, annot.set_rect() expects the same derotated top-left space.
-                            # The displacement delta is computed in PDF-point space (already correct).
                             dx = float(new_bbox[0]) - float(orig_bbox[0])
                             dy = float(new_bbox[1]) - float(orig_bbox[1])
 
-                            # Match annotation by rect proximity (3pt tolerance) and height match within ±15%
+                            # Match annotation by rect proximity (3pt tolerance) and height match
                             MATCH_TOL = 3.0
                             orig_h = abs(float(orig_bbox[3]) - float(orig_bbox[1]))
                             for annot in list(page.annots()):
@@ -10515,7 +10574,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                     new_y1 = max(page_r.y0, min(page_r.y1, ar.y1 + dy))
                                     new_rect = pymupdf.Rect(new_x0, new_y0, new_x1, new_y1)
 
-                                    # Relocate Highlight/Underline/StrikeOut via fresh annot (PyMuPDF Annot has no set_vertices())
+                                    # Relocate Highlight/Underline/StrikeOut via fresh annot (PyMuPDF
                                     if annot_type_id in (8, 9, 11):
                                         try:
                                             orig_colors = annot.colors or {}
@@ -10572,7 +10631,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     except Exception as ex_del_an:
                         log_diagnostic_exception("Deleting annotations", "save-text-edit", ex_del_an)
 
-                # Extract ground-truth word bounding boxes for the edited page before close
+                # Extract ground-truth word bounding boxes for the edited page before
                 page_words = []
                 try:
                     target_p_idx = int(payload.get('pageIndex', updates[0].get('pageIndex', 0))) if updates else 0
@@ -10589,8 +10648,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
                 final_page_count = len(doc)
                 orig_perms = doc.permissions
-                # Smart GC: garbage=3 on tiny 1-3 page Option A slices (<20ms, purges & deduplicates font/XObject streams!);
-                # garbage=0 on full multi-page docs (avoids 35s full-doc stream re-clean on ARM!)
+                # Smart GC: garbage=3 on tiny 1-3 page Option A slices (<20ms, purges
                 save_gc = 3 if final_page_count <= 3 else 0
                 if is_orig_enc and password:
                     out_bytes = doc.tobytes(garbage=save_gc, deflate=True, encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw=password, owner_pw=password, permissions=orig_perms)
@@ -10696,7 +10754,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                         target_y = float(payload.get('targetY', line_bbox[1] if line_bbox else 42.0))
                         cross_page = bool(payload.get('crossPage', True)) and not single_page_mode
                         _reflow_close_gap(doc, page_idx, target_y=target_y, line_bbox=line_bbox, cross_page=cross_page, stats=reflow_stats)
-                        # If single-page slice found zero local gap at bottom of page, signal caller to retry full doc for cross-page pull!
+                        # If single-page slice found zero local gap at bottom of page, signal
                         if single_page_mode and orig_page_count == 1 and reflow_stats.get('bandsMoved', 0) == 0 and bool(payload.get('allowCrossPageRetry', True)):
                             self.send_response(200)
                             self.send_header('Content-Type', 'application/json')
@@ -10744,7 +10802,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                         audit_code = 'WORD_FLOW_BACKSPACE_JOIN'
                         audit_msg = f"Joined line with preceding paragraph line on Page {page_idx + 1} (lines saved: {reflow_stats.get('linesSaved', 0)}, bands moved: {reflow_stats.get('bandsMoved', 0)})"
 
-                    # Option A: If a single-page slice overflowed onto a 2nd page, ask client to retry once with full doc!
+                    # Option A: If a single-page slice overflowed onto a 2nd page, ask
                     if single_page_mode and orig_page_count == 1 and (len(doc) > 1 or int(reflow_stats.get('overflowPagesAdded', 0)) > 0):
                         self.send_response(200)
                         self.send_header('Content-Type', 'application/json')
@@ -10822,7 +10880,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 password = payload.get('password', None)
                 single_page_mode = bool(payload.get('singlePageMode', False))
 
-                # Control #4: Validate table caps & schema upfront (return HTTP 400 on cap/schema violation)
+                # Control #4: Validate table caps & schema upfront
                 try:
                     payload = validate_and_sanitize_table_payload(payload)
                 except ValueError as ve:
@@ -10856,8 +10914,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                         }).encode('utf-8'))
                         return
 
-                    # Smart GC: garbage=3 on 1-3 page Option A slices (<20ms, deduplicates font/XObject streams!),
-                    # garbage=0 on large multi-page docs (avoids 35s full-doc clean=True on ARM!)
+                    # Smart GC: garbage=3 on 1-3 page Option A slices (<20ms
                     save_gc = 3 if final_page_count <= 3 else 0
                     if is_orig_enc and password:
                         out_bytes = doc.tobytes(garbage=save_gc, deflate=True, encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw=password, owner_pw=password, permissions=orig_perms)
@@ -11020,7 +11077,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                         else:
                             pg.apply_redactions(images=img_mode)
 
-                    # Preserve URI links inside selected clips (delete from source ONLY in Move mode; duplicate in Copy mode)
+                    # Preserve URI links inside selected clips
                     moved_links = []
                     try:
                         for lnk in list(src_page.get_links() or []):
@@ -11034,8 +11091,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     except Exception as ex_ml:
                         log_diagnostic_exception("Capturing moved links", "move-pdf-region", ex_ml)
 
-                    # Detect whether the selected region is text-only (ignore full-page background images >= 80% page size)
-                    # so moving text (even 1 word from a sentence on a colored background!) NEVER lifts or drags the background!
+                    # Detect whether the selected region is text-only
                     has_img_in_clip = False
                     pg_area = max(1.0, float(src_page.rect.width * src_page.rect.height))
                     try:
@@ -11099,8 +11155,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     include_vectors_flag = bool(payload.get('includeVectors', False)) or (selection_scope == 'box')
                     is_delete_mode = (op_mode == 'delete')
 
-                    # When user explicitly chose Box+Text (or Delete on a box/region), expand clip_rects to cover any
-                    # intersecting vector card/box container so its fill, rounded border ring, and accent bar move/delete cleanly!
+                    # When user explicitly chose Box+Text (or Delete on a box/region)
                     box_card_containers_src = []
                     if include_vectors_flag or is_delete_mode:
                         try:
@@ -11122,9 +11177,9 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                             if union_box is not None:
                                 clip_rects = [union_box & src_bounds]
 
-                    # Direct Delete mode: cleanly remove selected text, images, and non-full-page vector boxes (Issue 14)
+                    # Direct Delete mode: cleanly remove selected text, images, and
                     if is_delete_mode:
-                        # Remove intersecting non-full-page images cleanly via delete_image (zero white boxes!)
+                        # Remove intersecting non-full-page images cleanly via delete_image
                         try:
                             for im_del in (src_page.get_image_info(xrefs=True) or []):
                                 if _is_ghost_deleted_image(im_del):
@@ -11163,7 +11218,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                         and len(extracted_text_spans) > 0
                     )
 
-                    # Detect movable vector objects (either pure vector move OR Box+Text card move!)
+                    # Detect movable vector objects
                     movable_vec_drawings = []
                     if (not is_delete_mode) and (not has_img_in_clip) and (not is_text_only_move) and (not bool(payload.get('hasTables', False))):
                         try:
@@ -11174,10 +11229,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     is_pure_vector_move = (len(movable_vec_drawings) > 0) and (len(extracted_text_spans) == 0)
                     is_box_with_text_move = (not is_delete_mode) and include_vectors_flag and (len(box_card_containers_src) > 0 or len(movable_vec_drawings) > 0) and (len(extracted_text_spans) > 0)
 
-                    # Defense-in-depth for legacy invisible OCR text (render_mode == 3) sitting over a full-page cover/scan image:
-                    # If the selected text spans are hidden OCR text over raster pixels, erase the baked-in raster glyphs
-                    # with exact border-sampled background fill AND write crisp visible vector text (render_mode=0) at (dx, dy)
-                    # so moving Highlighted OCR text visibly moves BOTH the text AND its highlight!
+                    # in-depth for legacy invisible OCR text (render_mode == 3) sitting
                     hidden_ocr_rects_mv = []
                     if is_text_only_move:
                         try:
@@ -11197,7 +11249,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                         is_hidden_ocr_move = (hid_hits > 0 and hid_hits >= len(extracted_text_spans) * 0.5)
 
                     if is_hidden_ocr_move:
-                        # Sample exact background & ink RGB from rendered source page before erasing
+                        # Sample exact background & ink RGB from rendered source page before
                         dst_page = doc[dst_page_idx]
                         _pix_mv = src_page.get_pixmap(dpi=200, alpha=False)
                         _sx_mv = _pix_mv.width / max(1.0, float(src_page.rect.width))
@@ -11285,7 +11337,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     elif is_delete_mode:
                         pass
                     elif is_box_with_text_move:
-                        # Move/Copy BOTH vector box container(s) AND enclosed text cleanly (Issue 6)
+                        # Move/Copy BOTH vector box container(s) AND enclosed text cleanly
                         dst_page = doc[dst_page_idx]
                         clean_box_src_bytes = doc.tobytes(garbage=0)
                         if not is_copy_mode:
@@ -11317,7 +11369,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                 )
                         elif movable_vec_drawings:
                             _lce_bx.replay_vector_drawings_translated(dst_page, movable_vec_drawings, dx, dy)
-                        # Stamp ONLY vector text cleanly on top of the moved box (zero white background bleed!)
+                        # Stamp ONLY vector text cleanly on top of the moved box
                         snap_bx_doc = pymupdf.open(stream=clean_box_src_bytes, filetype="pdf")
                         try:
                             for cr in clip_rects:
@@ -11330,7 +11382,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                         finally:
                             snap_bx_doc.close()
                     elif is_pure_vector_move:
-                        # Pure vector object move (transparent replay — never drags full-page white/dark background!)
+                        # Pure vector object move (transparent replay
                         if not is_copy_mode:
                             vec_union = None
                             for vd in movable_vec_drawings:
@@ -11350,8 +11402,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                         import layout_container_engine as _lce
                         _lce.replay_vector_drawings_translated(dst_page, movable_vec_drawings, dx, dy)
                     else:
-                        # Step A: In Move mode, cleanly lift content from source page using transparent redaction.
-                        # For text-only moves, redact ONLY text (keep background color/fill & graphics 100% intact!).
+                        # In Move mode, cleanly lift content from source page using
                         if not is_copy_mode:
                             for cr in clip_rects:
                                 src_page.add_redact_annot(cr, fill=None)
@@ -11364,12 +11415,15 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                         dst_page = doc[dst_page_idx]
                         merged_paragraph = False
                         merged_bounds = None
+                        layered_text_payload = None
+                        keep_as_layer = bool(payload.get('keepAsLayer', False))
 
-                        # Step B1 (Smart Paragraph Merge):
-                        # When a text-only selection is moved/copied onto an existing paragraph/line on dst_page,
-                        # cleanly append the moved text after the existing paragraph's end (adding a single space
-                        # after full stop / punctuation, never garbling or overlapping!) and reflow/wrap neatly!
-                        if is_text_only_move and extracted_text_spans:
+                        # Non-destructive top layer when moving text onto overlapping text/objects
+                        if keep_as_layer and is_text_only_move and extracted_text_spans:
+                            layered_text_payload = _build_layered_moved_text_payload(extracted_text_spans, union_r, tx0, ty0)
+
+                        # When a text-only selection is moved/copied onto an existing
+                        if not layered_text_payload and is_text_only_move and extracted_text_spans:
                             try:
                                 def _join_clean_lines(line_strs):
                                     out_s = ""
@@ -11422,7 +11476,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                     inter = br & drop_probe
                                     if inter.is_empty:
                                         continue
-                                    # Prefer blocks whose text actually overlaps the dropped region or drop top-left
+                                    # Prefer blocks whose text actually overlaps the dropped region or
                                     score = inter.get_area()
                                     if br.x0 - 8 <= tx0 <= br.x1 + 24 and br.y0 - 8 <= ty0 <= br.y1 + 8:
                                         score += 500.0
@@ -11436,7 +11490,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                     in_table = False
                                     try:
                                         if dst_page.get_drawings():
-                                            tf = dst_page.find_tables()
+                                            tf = _safe_find_tables(dst_page)
                                             for tb in (tf.tables if tf else []):
                                                 tbr = pymupdf.Rect(tb.bbox)
                                                 if not (tbr & br).is_empty and ((tbr & br).get_area() / max(1.0, br.get_area())) >= 0.5:
@@ -11454,7 +11508,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                         existing_para_text = _join_clean_lines(tgt_line_strs)
 
                                         if existing_para_text:
-                                            # Smart English join: preserve sentence punctuation & add exactly one space
+                                            # Smart English join: preserve sentence punctuation & add exactly one
                                             if re.search(r'[A-Za-z]-$', existing_para_text) and moved_para_text[:1].islower():
                                                 combined_text = existing_para_text[:-1] + moved_para_text
                                             else:
@@ -11487,7 +11541,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                             m_ci = int(dom_span.get("color") or 0)
                                             m_col = (((m_ci >> 16) & 255) / 255.0, ((m_ci >> 8) & 255) / 255.0, (m_ci & 255) / 255.0)
 
-                                            # Paragraph horizontal bounds (preserve first-line indent if present; use column width for single-line targets)
+                                            # Paragraph horizontal bounds (preserve first-line indent if present
                                             line_x0s = [float(ln["bbox"][0]) for ln in tgt_lines if ln.get("bbox")]
                                             line_x1s = [float(ln["bbox"][2]) for ln in tgt_lines if ln.get("bbox")]
                                             first_line_x0 = line_x0s[0] if line_x0s else float(br.x0)
@@ -11495,7 +11549,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                             if abs(first_line_x0 - body_x0) <= 5.0:
                                                 first_line_x0 = body_x0
 
-                                            # Infer column right margin from target block + sibling body blocks on page
+                                            # Infer column right margin from target block + sibling body blocks
                                             col_x1_cands = [max(line_x1s) if line_x1s else float(br.x1)]
                                             for ob in all_dst_blks:
                                                 obr = pymupdf.Rect(ob["bbox"])
@@ -11521,7 +11575,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                             else:
                                                 line_step = max(m_sz * 1.24, (float(tgt_lines[0]["bbox"][3]) - float(tgt_lines[0]["bbox"][1])) * 1.15) if tgt_lines else (m_sz * 1.28)
 
-                                            # Phase 1: Plan word wrapping BEFORE redactions/reflow (embed_on_page=False!)
+                                            # Plan word wrapping BEFORE redactions/reflow (embed_on_page=False)
                                             plan_alias, plan_fobj, _ = resolve_document_font(doc, dst_page, m_font_in, m_is_b, m_is_i, embed_on_page=False)
 
                                             def _measure_w(s_val):
@@ -11564,7 +11618,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                                     'logicalTotalPages': streaming_move_ctx['totalPages'] if streaming_move_ctx is not None else len(doc),
                                                 }
 
-                                                # Partition merged paragraph lines into lines staying on dst_page vs lines overflowing onto next page
+                                                # Partition merged paragraph lines into lines staying on dst_page vs
                                                 fit_lines = []
                                                 ov_lines = []
                                                 for li_m, ln_txt in enumerate(wrapped):
@@ -11574,7 +11628,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                                     else:
                                                         ov_lines.append((body_x0, ln_txt))
 
-                                                # Push content below down cleanly if the merged paragraph needs more vertical space!
+                                                # Push content below down cleanly if the merged paragraph needs more
                                                 if delta_h > 2.0:
                                                     try:
                                                         _reflow_push_down(
@@ -11589,11 +11643,10 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                                         log_diagnostic_exception("Push down during smart paragraph merge", "move-pdf-region", ex_rp)
                                                     finally:
                                                         # PyMuPDF detaches existing Page handles whenever doc.new_page() runs
-                                                        # (e.g. overflow page added during push-down); always re-acquire dst_page!
                                                         dst_page = doc[dst_page_idx]
                                                         src_page = doc[src_page_idx]
 
-                                                # Erase old target paragraph text ONLY (preserve any background fills/images!)
+                                                # Erase old target paragraph text ONLY
                                                 pad_tgt = pymupdf.Rect(
                                                     max(0.0, br.x0 - 0.8),
                                                     max(0.0, br.y0 - 0.8),
@@ -11604,7 +11657,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                                 no_gfx_m = getattr(pymupdf, 'PDF_REDACT_LINE_ART_NONE', 0)
                                                 dst_page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=no_gfx_m)
 
-                                                # Phase 2: Embed resolved font AFTER redactions & write fitting lines onto dst_page!
+                                                # Embed resolved font AFTER redactions & write fitting lines onto dst_page
                                                 draw_alias, _, draw_fpath = resolve_document_font(doc, dst_page, m_font_in, m_is_b, m_is_i, embed_on_page=True)
                                                 for (lx_m, ly_m, ln_txt) in fit_lines:
                                                     ins_kw = {
@@ -11621,7 +11674,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                                         fb_fn = 'hebi' if (m_is_b and m_is_i) else ('hebo' if m_is_b else ('heit' if m_is_i else 'helv'))
                                                         dst_page.insert_text(pymupdf.Point(lx_m, ly_m), ln_txt, fontsize=m_sz, fontname=fb_fn, color=m_col, overlay=True)
 
-                                                # Phase 3: Roll overflowing paragraph lines cleanly onto next/new continuation page (with copied header/footer + incremented page number!)
+                                                # Roll overflowing paragraph lines cleanly onto next/new continuation page
                                                 if ov_lines:
                                                     cur_ov_idx = dst_page_idx + 1
                                                     rem_ov = list(ov_lines)
@@ -11667,7 +11720,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                                     src_page = doc[src_page_idx]
 
                                                 merged_paragraph = True
-                                                # Auto-clean emptied source callout/card box if all its text was merged out (Issue 14)
+                                                # Auto-clean emptied source callout/card box if all its text was
                                                 if not is_copy_mode and src_page_idx == dst_page_idx:
                                                     try:
                                                         import layout_container_engine as _lce_ec
@@ -11705,11 +11758,10 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                 log_diagnostic_exception("Smart paragraph merge fallback", "move-pdf-region", ex_pm)
                                 merged_paragraph = False
 
-                        # Step B2: If dropped onto empty space (no target paragraph merged), stamp 1:1 vector clip!
-                        if not merged_paragraph:
+                        # If dropped onto empty space (no target paragraph merged), stamp 1:1
+                        if not merged_paragraph and not layered_text_payload:
                             dst_page = doc[dst_page_idx]
-                            # Pure raster image move/copy (Issue 5): extract exact image stream + alpha smask and
-                            # insert directly with ZERO show_pdf_page (completely eliminates 1px white border on dark pages!)
+                            # Pure raster image move/copy: extract exact image stream + alpha
                             direct_img_handled = False
                             if has_img_in_clip and not extracted_text_spans and not bool(payload.get('hasTables', False)):
                                 try:
@@ -11788,8 +11840,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                     keep_r = keep_r & pr
 
                                     if is_text_only_move:
-                                        # Remove all colored background fills/graphics/images from clip_doc while leaving
-                                        # original vector text streams (exact font, exact size, exact letter spacing!) intact!
+                                        # Remove all colored background fills/graphics/images from clip_doc
                                         sp.add_redact_annot(pr, fill=None)
                                         rm_gfx = getattr(pymupdf, 'PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED', 2)
                                         keep_txt = getattr(pymupdf, 'PDF_REDACT_TEXT_NONE', 1)
@@ -11799,8 +11850,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                             text=keep_txt,
                                         )
 
-                                    # When moving a raster image without text, tighten keep_r to the exact enclosed image bbox
-                                    # so surrounding background pixels & anti-aliased seams are never carried along!
+                                    # When moving a raster image without text, tighten keep_r to the
                                     if has_img_in_clip and not extracted_text_spans:
                                         try:
                                             img_union = None
@@ -11837,7 +11887,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                     if added_strip:
                                         _apply_clean_redactions(sp)
 
-                                    # Inset clip by 0.25pt when stamping non-text raster/mixed regions to prevent white anti-alias fringes
+                                    # Inset clip by 0.25pt when stamping non-text raster/mixed regions to
                                     stamp_clip = keep_r
                                     if (not is_text_only_move) and keep_r.width > 4.0 and keep_r.height > 4.0:
                                         stamp_clip = pymupdf.Rect(keep_r.x0 + 0.25, keep_r.y0 + 0.25, keep_r.x1 - 0.25, keep_r.y1 - 0.25)
@@ -11917,6 +11967,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                         'canRedo': _cm['canRedo'],
                         'mergedParagraph': bool(locals().get('merged_paragraph', False)),
                         'mergedBounds': locals().get('merged_bounds', None),
+                        'layeredText': locals().get('layered_text_payload', None),
                     }).encode('utf-8'))
                     return
 
@@ -11937,6 +11988,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     'mode': 'copy' if is_copy_mode else 'move',
                     'mergedParagraph': bool(locals().get('merged_paragraph', False)),
                     'mergedBounds': locals().get('merged_bounds', None),
+                    'layeredText': locals().get('layered_text_payload', None),
                     'updatedPdfBase64': out_b64,
                     'pdf_base64': out_b64,
                     'sourcePageIndex': src_page_idx,
@@ -12120,8 +12172,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                             except Exception:
                                 pass
 
-                            # Always check server fonts_cache/ and Ubuntu/Windows system fonts so server-side editing
-                            # has a full-charset TTF/OTF even when the PDF only embedded a partial glyph subset!
+                            # Always check server fonts_cache/ and Ubuntu/Windows system fonts so
                             loc_font = find_local_font_file(disp_fam or clean_family, b_flag, i_flag)
                             if loc_font and os.path.exists(loc_font):
                                 fn_base = os.path.basename(loc_font)
@@ -12134,7 +12185,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                                 if not font_record["isEmbedded"]:
                                     font_record["isEmbedded"] = True
                             else:
-                                # Not found in fonts_cache/ or system fonts -> check negative cache or queue for download!
+                                # Not found in fonts_cache/ or system fonts -> check negative cache
                                 neg_ent = _check_negative_font_cache(slug, b_flag, i_flag) if is_resolvable else {
                                     'reason': 'Embedded subset font ID has no external font family name'
                                 }
@@ -12238,7 +12289,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 disp_fam, slug, inf_b, inf_i, _ = _normalize_pdf_font_name(clean_family_in or font_name)
                 req_family = disp_fam or clean_family_in or font_name
 
-                # 1. Re-check cache & system fonts first (another worker/user may have just cached it)
+                # 1. Re-check cache & system fonts first
                 loc_path = find_local_font_file(req_family, is_bold, is_italic)
                 if loc_path and os.path.exists(loc_path):
                     fn_base = os.path.basename(loc_path)
@@ -12291,7 +12342,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                             'nearestFallbackSource': None,
                         }
                     else:
-                        # 3. Failed or negative-cached -> pick closest available font from fonts_cache/ or system apt fonts!
+                        # 3. Failed or negative-cached -> pick closest available font from
                         fb_p, fb_disp, fb_src = find_nearest_available_font_file(font_name or req_family, is_bold, is_italic)
                         fb_url = None
                         if fb_p and os.path.isfile(fb_p):
@@ -12480,7 +12531,6 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     }).encode('utf-8'))
                     return
                 elif filename.endswith(('.xlsx', '.xlsm', '.xltx')):
-                    import io
                     import zipfile
                     import openpyxl
 
@@ -12536,7 +12586,6 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
                 if filename.endswith(('.csv', '.tsv', '.txt')):
                     import csv
-                    import io
                     try:
                         full_text = file_bytes.decode('utf-8-sig')
                     except UnicodeDecodeError:
@@ -12599,7 +12648,6 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     return
 
                 elif filename.endswith(('.xlsx', '.xlsm', '.xltx')):
-                    import io
                     import zipfile
                     import openpyxl
 
@@ -12773,7 +12821,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 target_size_bytes = payload.get('target_size_bytes', None)
                 is_extreme = bool(payload.get('is_extreme', False))
                 has_target = target_size_bytes is not None and float(target_size_bytes) > 0
-                # Group 2 (Target Maximum File Size or Extreme Mode): reject Group 1 sliders completely
+                # Group 2 (Target Maximum File Size or Extreme Mode): reject Group 1
                 if has_target or is_extreme:
                     quality_level = 25
                     sharpen_factor = 0.0
@@ -12802,7 +12850,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 def server_log(msg):
                     self.log_event('INFO', 'COMPRESS', f"[{session_token[:8]}] {msg}")
 
-                # Phase 4: Run heavy compression inside isolated subprocess with RLIMIT_AS when sandbox is active
+                # Run heavy compression inside isolated subprocess with RLIMIT_AS
                 if job_sandbox is not None and job_sandbox.JOB_SANDBOX_ENABLED:
                     compressed_bytes, orig_kb, new_kb, reduction, achieved_within_target = job_sandbox.run_in_sandbox(
                         'compress_pdf',
@@ -12911,7 +12959,7 @@ def cleanup_temp_directories():
                         os.remove(item_path)
                 except Exception as e:
                     log_diagnostic_exception(f"Removing item {item_path}", "cleanup_temp_directories", e)
-        # Purge any legacy unencrypted PDF recovery JSON dumps on startup (privacy hardening)
+        # Purge any legacy unencrypted PDF recovery JSON dumps on startup
         if os.path.exists(RECOVERY_BASE_DIR):
             for fn in os.listdir(RECOVERY_BASE_DIR):
                 if fn.endswith('.json') and not fn.endswith('_audit.json'):
@@ -12954,7 +13002,7 @@ def start_temp_sweeper(interval_seconds=60, max_age_seconds=600):
 
 
 def run_server():
-    # Clean up any leftover background test processes and stale temp folders before starting
+    # Clean up any leftover background test processes and stale temp
     cleanup_zombie_chrome_processes()
     cleanup_temp_directories()
     start_temp_sweeper(interval_seconds=30, max_age_seconds=60)

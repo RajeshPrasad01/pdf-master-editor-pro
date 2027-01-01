@@ -224,7 +224,7 @@
       return;
     }
 
-    // 1. Active Native PDF Text Selection (stays visible while selected, disappears immediately on deselect!)
+    // 1. Active Native PDF Text Selection
     const nativeSel = getActiveNativeTextSelectionInfo();
     if (nativeSel) {
       renderTelemetrySegments(telemetry, [
@@ -253,14 +253,14 @@
       }
     }
 
-    // 3. Selected Fabric object (Text, Image, Shape, Highlight, Redaction, Stamp)
+    // 3. Selected Fabric object
     const activeObj = getActiveFabricObject();
     if (activeObj) {
       renderTelemetrySegments(telemetry, describeFabricObjectSegments(activeObj));
       return;
     }
 
-    // 4. When nothing is selected or dragged, stay clean and calm (never distract with passive mouse hover coords)
+    // 4. When nothing is selected or dragged, stay clean and calm
     renderTelemetrySegments(telemetry, []);
   }
 
@@ -291,7 +291,7 @@
     let words = 0;
     let reliable = false;
     try {
-      // Fast path 1: extract directly from PDF.js page via engine.getPDFJSPage(pm)
+      // Fast path 1: extract directly from PDF.js page via
       const getPageFn = (typeof global.engine.getPDFJSPage === 'function')
         ? (m) => global.engine.getPDFJSPage(m)
         : ((typeof global.engine.getPdfJsPage === 'function') ? (m) => global.engine.getPdfJsPage(m) : null);
@@ -468,7 +468,7 @@
       syncZoomUI();
     });
 
-    // Live Canvas Coordinates, Selection Initial -> Final, and Fabric Object Telemetry
+    // Live Canvas Coordinates, Selection Initial -> Final, and Fabric
     const pagesContainer = document.getElementById('pages-container');
     if (pagesContainer) {
       pagesContainer.addEventListener('mousedown', (e) => {
@@ -496,7 +496,7 @@
           return;
         }
 
-        // If dragging native PDF text selection, show live selected word count + vertical separator + coordinates!
+        // If dragging native PDF text selection, show live selected word
         const liveNative = getActiveNativeTextSelectionInfo();
         if (isPointerDragging && liveNative) {
           updateTelemetryDisplay([
@@ -507,7 +507,7 @@
           return;
         }
 
-        // If dragging a marquee / selection box (e.g. Select Copy/Move), show Initial -> Final coordinates
+        // If dragging a marquee / selection box (e.g
         if (isPointerDragging && activeDragStartPdf && activeDragStartPdf.pageIndex === pt.pageIndex) {
           const dx = Math.abs(pt.x - activeDragStartPdf.x);
           const dy = Math.abs(pt.y - activeDragStartPdf.y);
@@ -528,7 +528,7 @@
       });
     }
 
-    // Keep status bar synced immediately whenever text selection changes or is deselected
+    // Keep status bar synced immediately whenever text selection changes
     document.addEventListener('selectionchange', () => scheduleTelemetrySync());
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') setTimeout(() => updateTelemetryDisplay(), 30);
@@ -540,7 +540,7 @@
       viewport.addEventListener('scroll', () => scheduleSync(false), { passive: true });
     }
 
-    // Lightweight periodic sync (catches top-bar zoom, View menu two-page toggle, doc load/close, edits)
+    // Lightweight periodic sync
     setInterval(() => syncAll(false), 600);
   }
 

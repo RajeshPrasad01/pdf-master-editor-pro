@@ -185,7 +185,7 @@ def _handle_doc_text_edit(handler, payload: dict, verified_sid: str, hooks: dict
     local_updates = [dict(u, pageIndex=0) for u in updates]
     surgical_fn = hooks['surgical_update_page_text_spans']
 
-    # Step 1: Fast 1-page delta execution (~35 ms, ~5 MB RAM)
+    # Fast 1-page delta execution (~35 ms, ~5 MB RAM)
     work_doc = streaming_store.open_single_page_doc(doc_dir, page_entry, password=password)
     used_window = False
     reflow_stats = {'pagesShifted': [], 'overflowPagesAdded': 0, 'bandsMoved': 0, 'linksMoved': 0}
@@ -245,7 +245,7 @@ def _handle_doc_text_edit(handler, payload: dict, verified_sid: str, hooks: dict
     finally:
         work_doc.close()
 
-    # Step 2: Lazy Sliding-Window Cross-Page Cascade (touches only page_idx..page_idx+4, never all 800 pages!)
+    # Lazy Sliding-Window Cross-Page Cascade
     if used_window:
         total_pages = len(manifest.get('pages', []))
         win_end = min(total_pages, page_idx + 5)
@@ -272,7 +272,7 @@ def _handle_doc_text_edit(handler, payload: dict, verified_sid: str, hooks: dict
             for extra_i in range(len(win_uids), len(win_doc)):
                 overflow_bytes.append(streaming_store.extract_single_page_slice_bytes(win_doc, extra_i))
 
-            # Translate window-local 1-based pagesShifted back to document-global 1-based page numbers
+            # Translate window-local 1-based pagesShifted back to document-global
             reflow_stats['pagesShifted'] = sorted({page_idx + li + 1 for li in shifted_local})
             reflow_stats['overflowPagesAdded'] = len(overflow_bytes)
 
@@ -365,7 +365,7 @@ def _handle_doc_reflow_shift(handler, payload: dict, verified_sid: str, hooks: d
     page_uid = page_entry['pageUid']
     total_pages = len(manifest.get('pages', []))
 
-    # Step 1: Fast 1-page delta execution
+    # Fast 1-page delta execution
     work_doc = streaming_store.open_single_page_doc(doc_dir, page_entry, password=password)
     reflow_stats = {'pagesShifted': [], 'overflowPagesAdded': 0, 'bandsMoved': 0, 'linksMoved': 0, 'headingsKeptWithNext': 0, 'crossPagePulled': 0, 'pageNumOffset': page_idx, 'logicalTotalPages': total_pages}
     needs_window = False
@@ -427,7 +427,7 @@ def _handle_doc_reflow_shift(handler, payload: dict, verified_sid: str, hooks: d
     finally:
         work_doc.close()
 
-    # Step 2: Lazy Sliding-Window Cross-Page Cascade
+    # Lazy Sliding-Window Cross-Page Cascade
     win_end = min(total_pages, page_idx + 5)
     win_indices = list(range(page_idx, win_end))
     win_uids = [manifest['pages'][i]['pageUid'] for i in win_indices]
@@ -497,7 +497,7 @@ def handle_post_route(handler, clean_path: str, content_length: int, verified_si
     """Returns True if the POST route was handled by the streaming module."""
     hooks = hooks or {}
 
-    # 1. Binary Chunk Upload (zero Base64 overhead!)
+    # 1. Binary Chunk Upload (zero Base64 overhead)
     if clean_path == '/api/docs/upload-chunk':
         try:
             doc_id = handler.headers.get('X-Doc-Id', '').strip()
@@ -511,6 +511,8 @@ def handle_post_route(handler, clean_path: str, content_length: int, verified_si
                 verified_sid, doc_id, upload_id, chunk_index, total_chunks, chunk_bytes, chunk_offset=chunk_offset
             )
             _send_json(handler, 200, res)
+        except streaming_store.StateMismatchError as sme:
+            _send_json(handler, 409, {'success': False, 'code': 'STATE_MISMATCH', 'error': str(sme)})
         except FileNotFoundError as fnf:
             _send_json(handler, 404, {'success': False, 'error': str(fnf)})
         except (ValueError, PermissionError) as ve:
@@ -521,12 +523,13 @@ def handle_post_route(handler, clean_path: str, content_length: int, verified_si
             _send_json(handler, 500, {'success': False, 'error': str(exc)})
         return True
 
-    # 2. Core /api/docs/* JSON Lifecycle, Overlay, Structure, Undo/Redo, Save, Sanitize & Sandbox Routes
+    # 2. Core /api/docs/* JSON Lifecycle, Overlay, Structure, Undo/Redo
     if clean_path in (
         '/api/docs/init',
         '/api/docs/finalize',
         '/api/docs/merge-finalize',
         '/api/docs/overlay',
+        '/api/docs/page-override',
         '/api/docs/structure',
         '/api/docs/undo',
         '/api/docs/redo',
@@ -600,6 +603,34 @@ def handle_post_route(handler, clean_path: str, content_length: int, verified_si
                     record_undo=bool(payload.get('recordUndo', False)),
                 )
                 _send_json(handler, 200, res)
+            elif clean_path == '/api/docs/page-override':
+                import base64 as _b64
+                doc_id = payload.get('docId')
+                page_uid = payload.get('pageUid')
+                raw_b64 = str(payload.get('pdfBase64') or payload.get('pdf_base64') or '')
+                if ',' in raw_b64:
+                    raw_b64 = raw_b64.split(',', 1)[1]
+                if not raw_b64:
+                    raise ValueError('pdfBase64 is required for /api/docs/page-override')
+                raw_pdf = _b64.b64decode(raw_b64)
+                tmp_doc = pymupdf.open(stream=raw_pdf, filetype='pdf')
+                try:
+                    if len(tmp_doc) < 1:
+                        raise ValueError('Empty PDF passed to /api/docs/page-override')
+                    src_idx = int(payload.get('sourcePageIndex', 0) or 0)
+                    src_idx = max(0, min(src_idx, len(tmp_doc) - 1))
+                    slice_bytes, slice_meta = streaming_store.extract_single_page_slice_bytes(tmp_doc, src_idx)
+                finally:
+                    tmp_doc.close()
+                commit_res = streaming_store.commit_page_overrides(
+                    verified_sid,
+                    doc_id,
+                    {page_uid: (slice_bytes, slice_meta)},
+                    action_name=str(payload.get('action') or 'CLIENT_PAGE_SYNC'),
+                    details=str(payload.get('details') or f'Synced mutated page {page_uid}'),
+                    mark_redacted=bool(payload.get('markRedacted', False)),
+                )
+                _send_json(handler, 200, {'success': True, 'docId': doc_id, **commit_res})
             elif clean_path == '/api/docs/structure':
                 res = streaming_store.apply_structure_op(
                     verified_sid,
@@ -638,6 +669,7 @@ def handle_post_route(handler, clean_path: str, content_length: int, verified_si
                     metadata=payload.get('metadata'),
                     password=payload.get('password'),
                     force_full_rebuild=bool(payload.get('forceFullRebuild', False)),
+                    expected_pages=payload.get('expectedPages'),
                 )
                 hooks.get('append_session_action', lambda *a, **k: None)(
                     verified_sid,
@@ -669,6 +701,8 @@ def handle_post_route(handler, clean_path: str, content_length: int, verified_si
                     _send_json(handler, 200, {'success': True, 'parentPid': os.getpid(), 'childResult': out})
                 except job_sandbox.SandboxJobError as sje:
                     _send_json(handler, sje.http_status, {'success': False, 'code': sje.code, 'parentPid': os.getpid(), 'error': str(sje)})
+        except streaming_store.StateMismatchError as sme:
+            _send_json(handler, 409, {'success': False, 'code': 'STATE_MISMATCH', 'error': str(sme)})
         except FileNotFoundError as fnf:
             _send_json(handler, 404, {'success': False, 'error': str(fnf)})
         except (ValueError, IndexError, PermissionError) as ve:
@@ -691,7 +725,7 @@ def handle_post_route(handler, clean_path: str, content_length: int, verified_si
                 payload = json.loads(raw_body.decode('utf-8'))
             except Exception:
                 payload = {}
-            # Rewind rfile if we do not handle it so legacy server.py reads it untouched!
+            # Rewind rfile if we do not handle it so legacy server.py reads it
             import io
             handler.rfile = io.BytesIO(raw_body)
         if not isinstance(payload, dict) or not payload.get('docId') or payload.get('pdf_base64') or payload.get('pdfBase64'):

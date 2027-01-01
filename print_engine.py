@@ -17,7 +17,6 @@ import base64
 import datetime
 import json
 import logging
-import math
 import os
 import platform
 import re
@@ -317,7 +316,7 @@ def prepare_print_pdf(pdf_bytes: bytes, opts: dict, password=None):
             return {'success': False, 'error': str(ve_txt)}
         include_bg = bool(opts.get('backgroundGraphics', True))
 
-        # Optionally strip non-text raster background graphics/fills for clean ink-saving output
+        # Optionally strip non-text raster background graphics/fills for
         work_src = src
         if not include_bg:
             cleaned_src = fitz.open()
@@ -444,7 +443,7 @@ def prepare_print_pdf(pdf_bytes: bytes, opts: dict, password=None):
 
         out_bytes = out_doc.tobytes(garbage=2, deflate=True)
 
-        # Optional safe direct OS spooling if user specifically chose a validated installed printer
+        # Optional safe direct OS spooling if user specifically chose a
         direct_sent = False
         direct_note = ""
         printer_name = str(opts.get('printerName') or '').strip()

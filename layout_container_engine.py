@@ -14,6 +14,7 @@ Layout Container & Modern Table Engine (Phases A, B & C) for PDF Master Editor P
 
 from __future__ import annotations
 
+import inspect
 import math
 import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -62,10 +63,22 @@ def _colors_close(c1: Optional[Tuple[float, float, float]], c2: Optional[Tuple[f
     return abs(c1[0] - c2[0]) <= tol and abs(c1[1] - c2[1]) <= tol and abs(c1[2] - c2[2]) <= tol
 
 
-def _color_saturation_or_contrast(c: Optional[Tuple[float, float, float]]) -> float:
-    if not c:
-        return 0.0
-    return max(c) - min(c)
+def _detect_find_tables_use_layout() -> bool:
+    try:
+        import pymupdf.table as _pt
+        return "use_layout" in inspect.signature(_pt.find_tables).parameters
+    except Exception:
+        return False
+
+
+_PYMUPDF_FIND_TABLES_USE_LAYOUT = _detect_find_tables_use_layout()
+
+
+def safe_find_tables(page: pymupdf.Page, **kwargs):
+    """Run page.find_tables() with use_layout=False on PyMuPDF 2.3+."""
+    if _PYMUPDF_FIND_TABLES_USE_LAYOUT:
+        kwargs.setdefault("use_layout", False)
+    return page.find_tables(**kwargs)
 
 
 def _is_full_page_rect(r: pymupdf.Rect, page_rect: pymupdf.Rect) -> bool:
@@ -108,6 +121,74 @@ def _measure_corner_radius(drawing: dict, bbox: pymupdf.Rect) -> float:
     return round(radii[len(radii) // 2], 2)
 
 
+def _classify_ring_inset_side(it: tuple, bbox: pymupdf.Rect) -> Optional[str]:
+    if not it or it[0] != "l" or len(it) < 3:
+        return None
+    x1, y1 = float(it[1].x), float(it[1].y)
+    x2, y2 = float(it[2].x), float(it[2].y)
+    if abs(x1 - x2) <= 0.6 and abs(y2 - y1) >= max(8.0, bbox.height * 0.25):
+        if 0.35 <= (x1 - bbox.x0) <= 4.5:
+            return "left"
+        if 0.35 <= (bbox.x1 - x1) <= 4.5:
+            return "right"
+    if abs(y1 - y2) <= 0.6 and abs(x2 - x1) >= max(8.0, bbox.width * 0.25):
+        if 0.35 <= (y1 - bbox.y0) <= 4.5:
+            return "top"
+        if 0.35 <= (bbox.y1 - y1) <= 4.5:
+            return "bottom"
+    return None
+
+
+def _is_filled_outline_ring_path(drawing: dict, bbox: pymupdf.Rect) -> bool:
+    """Distinguish a true filled outline-ring path from a single-loop solid rounded rectangle."""
+    items = drawing.get("items") or []
+    ops = "".join(it[0] for it in items)
+    if "c" not in ops or drawing.get("color") is not None or len(ops) < 6:
+        return False
+    inset_sides = {side for it in items for side in (_classify_ring_inset_side(it, bbox),) if side}
+    return len(inset_sides) >= 2
+
+
+def _sample_card_interior_rgb(page: pymupdf.Page, cb: pymupdf.Rect) -> Optional[Tuple[float, float, float]]:
+    """
+    Render a lightweight low-DPI strip of the card interior (4pt inset inside border) to recover
+    the true visual interior background RGB. Immune to clipped PDF border fills (e.g. Chrome/Skia
+    Print-to-PDF drawing a 1px border by clipping a full-card-sized fill rect).
+    """
+    try:
+        inset_r = pymupdf.Rect(cb.x0 + 5.0, cb.y0 + 5.0, cb.x1 - 5.0, cb.y1 - 5.0) & page.rect
+        if inset_r.width < 12.0 or inset_r.height < 12.0:
+            return None
+        pix = page.get_pixmap(clip=inset_r, dpi=36, alpha=False)
+        w, h = int(pix.width), int(pix.height)
+        if w < 4 or h < 4:
+            return None
+        # Sample border-adjacent interior strips (top/bottom/left/right 2px
+        buckets: Dict[Tuple[int, int, int], List[Tuple[int, int, int]]] = {}
+        sx = max(1, w // 24)
+        sy = max(1, h // 24)
+        coords = []
+        for x in range(0, w, sx):
+            coords.append((x, 1))
+            coords.append((x, max(0, h - 2)))
+        for y in range(0, h, sy):
+            coords.append((1, y))
+            coords.append((max(0, w - 2), y))
+        for cx, cy in coords:
+            r, g, b = pix.pixel(cx, cy)[:3]
+            key = (r >> 2, g >> 2, b >> 2)
+            buckets.setdefault(key, []).append((r, g, b))
+        if not buckets:
+            return None
+        best_grp = max(buckets.values(), key=len)
+        mr = sum(p[0] for p in best_grp) / (len(best_grp) * 255.0)
+        mg = sum(p[1] for p in best_grp) / (len(best_grp) * 255.0)
+        mb = sum(p[2] for p in best_grp) / (len(best_grp) * 255.0)
+        return (round(mr, 4), round(mg, 4), round(mb, 4))
+    except Exception:
+        return None
+
+
 def _detect_outline_ring_thickness(drawing: dict, bbox: pymupdf.Rect) -> float:
     """Measure border thickness when a rounded outline is painted as a filled ring path (stroke=None)."""
     items = drawing.get("items") or []
@@ -146,9 +227,7 @@ def _clean_cell_text(raw: str) -> str:
     return "\n".join(lines)
 
 
-# ==============================================================================
-# PHASE A: STAGE 1.5 ZEBRA & SEGMENTED-RULE TABLE DETECTOR + CARD EXCLUSION
-# ==============================================================================
+# PHASE A: STAGE 1.5 ZEBRA & SEGMENTED-RULE TABLE DETECTOR + CARD
 
 def detect_ruled_zebra_tables(
     page: pymupdf.Page,
@@ -187,7 +266,7 @@ def detect_ruled_zebra_tables(
         sw = float(d.get("width") or 0.75)
         # Horizontal line stroke (or thin hairline filled bar)
         if r.height <= 2.5 and r.width >= 18.0 and (scol is not None or fcol is not None):
-            # Ignore decorative thick top-of-page accent bars (height > 2.5 already filtered)
+            # Ignore decorative thick top-of-page accent bars
             ymid = 0.5 * (r.y0 + r.y1)
             h_segs.append((ymid, float(r.x0), float(r.x1), scol or fcol, max(0.4, sw if scol else r.height)))
             continue
@@ -203,10 +282,7 @@ def detect_ruled_zebra_tables(
     tables_found: List[Dict[str, Any]] = []
     used_y_spans: List[Tuple[float, float, float, float]] = []
 
-    # ------------------------------------------------------------------
     # Path 1: Segmented horizontal rules & touching zebra cell strips
-    # ------------------------------------------------------------------
-    # Group horizontal segments by y-level
     y_seg_groups: List[Tuple[float, List[Tuple[float, float, float, Any, float]]]] = []
     for seg in sorted(h_segs, key=lambda s: (s[0], s[1])):
         if y_seg_groups and abs(seg[0] - y_seg_groups[-1][0]) <= 2.2:
@@ -259,7 +335,7 @@ def detect_ruled_zebra_tables(
                     "width": ch[0][4],
                 })
 
-    # Cluster compatible multi-column horizontal evidence into candidate table regions
+    # Cluster compatible multi-column horizontal evidence into candidate
     regions: List[Dict[str, Any]] = []
     for item in (
         [{"kind": "zebra", "x0": z["x0"], "x1": z["x1"], "y0": z["y0"], "y1": z["y1"],
@@ -273,7 +349,7 @@ def detect_ruled_zebra_tables(
         matched = None
         for reg in regions:
             if abs(item["x0"] - reg["x0"]) <= 5.0 and abs(item["x1"] - reg["x1"]) <= 5.0:
-                # Check vertical proximity (< 120pt from current span) & column compatibility
+                # Check vertical proximity (< 120pt from current span) & column
                 if item["y0"] <= reg["y1"] + 120.0 and item["y1"] >= reg["y0"] - 120.0:
                     if len(item["xs"]) == len(reg["xs"]) and all(abs(a - b) <= 6.0 for a, b in zip(item["xs"], reg["xs"])):
                         matched = reg
@@ -312,7 +388,7 @@ def detect_ruled_zebra_tables(
         for ri in rule_items:
             y_marks.append(ri["y0"])
 
-        # Also pull in any full-width horizontal strokes spanning [tx0, tx1] inside/near this table
+        # Also pull in any full-width horizontal strokes spanning [tx0, tx1]
         for ymid, sx0, sx1, scol, sw in h_segs:
             if abs(sx0 - tx0) <= 5.0 and abs(sx1 - tx1) <= 5.0:
                 if reg["y0"] - 90.0 <= ymid <= reg["y1"] + 90.0:
@@ -326,7 +402,7 @@ def detect_ruled_zebra_tables(
         row_hs = [body_ys[i + 1] - body_ys[i] for i in range(len(body_ys) - 1) if 10.0 <= (body_ys[i + 1] - body_ys[i]) <= 120.0]
         med_row_h = sorted(row_hs)[len(row_hs) // 2] if row_hs else 30.0
 
-        # Look for a full-width Header Banner directly above body_ys[0] (within 1.8 * med_row_h)
+        # Look for a full-width Header Banner directly above body_ys[0]
         header_rect = None
         header_fill = None
         best_gap = 1e9
@@ -344,11 +420,11 @@ def detect_ruled_zebra_tables(
             all_ys.extend([float(header_rect.y0), float(header_rect.y1)])
             has_header = True
 
-        # Check for an unshaded trailing row directly below all_ys[-1] (e.g., Page 8 Row 5!)
+        # Check for an unshaded trailing row directly below all_ys[-1]
         all_ys = _cluster_values(all_ys, tol=2.5)
         last_y = all_ys[-1]
         probe_bottom = min(ph - 20.0, last_y + med_row_h * 1.25)
-        # Ensure we don't accidentally swallow a card/callout box directly below the table!
+        # Ensure we don't accidentally swallow a card/callout box directly
         for r, _, _ in fill_rects:
             if r.y0 >= last_y + 2.0 and r.y0 < probe_bottom and r.height >= 28.0:
                 if abs(r.x0 - tx0) <= 10.0 and abs(r.x1 - tx1) <= 10.0:
@@ -359,13 +435,13 @@ def detect_ruled_zebra_tables(
             if tail_words:
                 tail_str = " ".join(str(w[4]) for w in tail_words)
                 is_footer_line = bool(re.search(r"(?:page\s*\d+\s*(?:of|/)\s*\d+|\u2022\s*page\s*\d+)", tail_str, re.I))
-                # Reject if a single word straddles an internal column split (proves continuous prose/footer, not cells)
+                # Reject if a single word straddles an internal column split
                 straddles_col = any(
                     float(w[0]) < cx - 2.5 and float(w[2]) > cx + 2.5
                     for w in tail_words
                     for cx in col_xs[1:-1]
                 )
-                # Also verify each column's text has clean left alignment (not one continuous sentence across gap)
+                # Also verify each column's text has clean left alignment
                 hit_cols = set()
                 max_wy1 = last_y
                 for w in tail_words:
@@ -376,14 +452,13 @@ def detect_ruled_zebra_tables(
                             hit_cols.add(ci)
                             break
                 if (not is_footer_line) and (not straddles_col) and len(hit_cols) >= 2:
-                    # Also require populated columns to match at least half the table's column count
+                    # Also require populated columns to match at least half the table's
                     if len(hit_cols) >= max(2, int((len(col_xs) - 1) * 0.6)):
                         tail_y1 = min(probe_bottom, max(max_wy1 + 6.0, last_y + med_row_h))
                         all_ys.append(tail_y1)
                         all_ys = _cluster_values(all_ys, tol=2.5)
 
-        # Also check for an unshaded row between header_rect.y1 and first zebra/rule (already captured by all_ys!)
-        # If any gap between consecutive all_ys is ~2x med_row_h (missing rule between two white rows), subdivide only if needed
+        # Also check for an unshaded row between header_rect.y1 and first
         n_rows = len(all_ys) - 1
         n_cols = len(col_xs) - 1
         if n_rows < 2 or n_cols < 2:
@@ -450,9 +525,7 @@ def detect_ruled_zebra_tables(
         })
         used_y_spans.append((tb_bbox.x0, tb_bbox.y0, tb_bbox.x1, tb_bbox.y1))
 
-    # ------------------------------------------------------------------
     # Path 2: Full-width booktabs horizontal rules + aligned columns
-    # ------------------------------------------------------------------
     if not tables_found:
         fw_rules = [s for s in h_segs if (s[2] - s[1]) >= pw * 0.42]
         fw_groups: List[Dict[str, Any]] = []
@@ -474,7 +547,7 @@ def detect_ruled_zebra_tables(
             row_ys = _cluster_values(g["ys"], tol=2.5)
             if len(row_ys) < 3:
                 continue
-            # Check if text inside [tx0..tx1, row_ys[0]..row_ys[-1]] forms >= 2 non-overlapping column bands
+            # Check if text inside [tx0..tx1, row_ys[0]..row_ys[-1]] forms >= 2
             occ_w = max(1, int(math.ceil(tx1 - tx0)))
             occ = [0] * occ_w
             row_words_all = []
@@ -550,9 +623,7 @@ def detect_ruled_zebra_tables(
     return tables_found
 
 
-# ==============================================================================
-# PHASE C (DETECTION): BOX / CARD CONTAINERS & 2/3-BOX SYMMETRIC SIBLING ROWS
-# ==============================================================================
+# PHASE C (DETECTION): BOX / CARD CONTAINERS & 2/3-BOX SYMMETRIC
 
 def detect_card_containers(
     page: pymupdf.Page,
@@ -572,7 +643,7 @@ def detect_card_containers(
     bg_rgb = detect_page_background_rgb(page, drws)
     tbl_boxes = [pymupdf.Rect(tb) for tb in (exclude_table_bboxes or [])]
 
-    # Collect raw box-like drawings (w >= 45, h >= 28, not full page, not inside a table)
+    # Collect raw box-like drawings
     raw_layers = []
     for idx, d in enumerate(drws):
         r_raw = d.get("rect")
@@ -604,7 +675,7 @@ def detect_card_containers(
         fill_opacity = 1.0 if f_op is None else max(0.05, min(1.0, float(f_op)))
         stroke_opacity = 1.0 if s_op is None else max(0.05, min(1.0, float(s_op)))
         ops = "".join(it[0] for it in (d.get("items") or []))
-        is_rounded_ring = ("c" in ops and scol is None and len(ops) >= 6)
+        is_rounded_ring = _is_filled_outline_ring_path(d, r)
         raw_layers.append({
             "idx": idx,
             "rect": r,
@@ -674,7 +745,7 @@ def detect_card_containers(
                 if lay["radius"] > merged["corner_radius"]:
                     merged["corner_radius"] = lay["radius"]
 
-    # Also detect separate thin vertical left-edge accent rectangles touching any container's left edge
+    # Also detect separate thin vertical left-edge accent rectangles
     for d in drws:
         r_raw = d.get("rect")
         fcol = _rgb_tuple(d.get("fill"))
@@ -687,18 +758,30 @@ def detect_card_containers(
                 if abs(r.x0 - cb.x0) <= 3.5 and abs(r.y0 - cb.y0) <= 4.0 and abs(r.y1 - cb.y1) <= 4.0:
                     c["accent_left"] = {"width": round(float(r.width), 2), "color": fcol}
 
-    # Filter out boxes that touch horizontally with 0 gap (unrecognized table strips)
-    # and require either visible fill contrast from page background OR visible stroke
+    # Filter out boxes that touch horizontally with 0 gap
     valid_cards: List[Dict[str, Any]] = []
     for c in containers:
         cb = c["bbox"]
+        # Reconcile clipped-border PDF layers (e.g
+        if len(c["layers"]) >= 2:
+            sampled_interior = _sample_card_interior_rgb(page, cb)
+            if sampled_interior is not None:
+                cur_fill = c.get("fill_color")
+                if cur_fill is not None and not _colors_close(cur_fill, sampled_interior, tol=0.05):
+                    # The mismatched outer layer fill is actually the clipped border color
+                    if c.get("stroke_color") is None or _colors_close(c.get("stroke_color"), sampled_interior, tol=0.05):
+                        c["stroke_color"] = cur_fill
+                        c["stroke_opacity"] = c.get("fill_opacity", 1.0)
+                        c["stroke_width"] = max(0.75, float(c.get("stroke_width") or 0.85))
+                    c["fill_color"] = sampled_interior
+                    c["fill_opacity"] = 1.0
         has_visual_box = (
             (c["fill_color"] is not None and not _colors_close(c["fill_color"], bg_rgb, tol=0.012))
             or (c["stroke_color"] is not None)
         )
         if not has_visual_box:
             continue
-        # Ensure it actually contains text (or is a card container, not a progress bar / decorative chart bar)
+        # Ensure it actually contains text
         clip = cb & pr
         txt_inside = (page.get_text("text", clip=clip) or "").strip()
         if not txt_inside:
@@ -723,7 +806,7 @@ def detect_card_containers(
             c["corner_radius"] = 6.0
         valid_cards.append(c)
 
-    # Reject zero-gap touching horizontal strips (those are table rows, not separated cards!)
+    # Reject zero-gap touching horizontal strips
     non_touching = []
     for c in valid_cards:
         cb = c["bbox"]
@@ -744,7 +827,7 @@ def detect_card_containers(
     for i, c in enumerate(non_touching):
         c["id"] = i
 
-    # Group into horizontal sibling rows (2-up, 3-up, N-up symmetric boxes!)
+    # Group into horizontal sibling rows (2-up, 3-up, N-up symmetric boxes)
     rows: List[List[Dict[str, Any]]] = []
     for c in non_touching:
         cb = c["bbox"]
@@ -767,7 +850,7 @@ def detect_card_containers(
             c["row_size"] = len(row)
             c["row_col_index"] = col_i
 
-    # Group consecutive rows with matching column count (>=2) and column X alignment into Grids (e.g. 2x2 on Page 1!)
+    # Group consecutive rows with matching column count (>=2) and column
     grids: List[List[int]] = []
     for r_idx, row in enumerate(rows):
         if len(row) < 2:
@@ -830,7 +913,7 @@ def is_candidate_inside_card_grid(cand_bbox: pymupdf.Rect, card_info: Dict[str, 
             hit_multi_cards += row_hits
     if hit_multi_cards >= 2:
         return True
-    # Also reject if the candidate sits completely inside a single card box (e.g., Page 5 pill box or Page 7 bar chart)
+    # Also reject if the candidate sits completely inside a single card box
     for c in (card_info.get("cards") or []):
         inter = cb & c["bbox"]
         if not inter.is_empty and (inter.get_area() / max(1.0, cb.get_area())) >= 0.85:
@@ -838,9 +921,7 @@ def is_candidate_inside_card_grid(cand_bbox: pymupdf.Rect, card_info: Dict[str, 
     return False
 
 
-# ==============================================================================
 # CONTAINER INSPECTOR FOR EDIT TEXT FRONTEND + BACKEND HOOK
-# ==============================================================================
 
 def inspect_edit_container(
     page: pymupdf.Page,
@@ -880,7 +961,7 @@ def inspect_edit_container(
                             "_table": tbl,
                         }
 
-    # 2. Check card / box containers (smallest enclosing card wins for nested cards)
+    # 2. Check card / box containers
     tbl_bboxes = [t["bbox"] for t in tables]
     card_info = detect_card_containers(page, drws, exclude_table_bboxes=tbl_bboxes)
     enclosing = []
@@ -974,9 +1055,7 @@ def extract_page_containers_summary(
     return {"tables": tbl_out, "boxes": box_out}
 
 
-# ==============================================================================
 # PARAMETRIC 9-SLICE ROUNDED RECTANGLE VECTOR PAINTER
-# ==============================================================================
 
 def draw_rounded_card(
     page: pymupdf.Page,
@@ -1021,9 +1100,7 @@ def draw_rounded_card(
     shape.commit(overlay=True)
 
 
-# ==============================================================================
 # UNIFIED VECTOR + TEXT DOWNSTREAM CASCADE HELPER
-# ==============================================================================
 
 def _find_footer_safe_bottom(
     page: pymupdf.Page,
@@ -1107,14 +1184,14 @@ def _cascade_region_down(
     if occ_y0 is None or occ_y1 is None or (occ_y1 - occ_y0) < 1.0:
         return (False, start_y)
 
-    # Ensure erase_r strictly covers the top of drawings starting right at start_y (so PDF_REDACT_LINE_ART_REMOVE_IF_COVERED removes them cleanly!)
+    # Ensure erase_r strictly covers the top of drawings starting right
     erase_y0 = max(0.0, min(start_y, occ_y0) - 0.8)
     erase_y1 = min(float(pr.height) - 2.0, occ_y1 + 1.5)
     src_y0 = max(0.0, min(start_y, occ_y0) - 0.2)
     src_y1 = min(max_y_limit, occ_y1 + 1.5)
     dst_y0 = src_y0 + delta_y
 
-    # Erase original moving region (PDF_REDACT_LINE_ART_REMOVE_IF_COVERED preserves full-page background!)
+    # Erase original moving region
     erase_r = pymupdf.Rect(clip_x0, erase_y0, clip_x1, erase_y1)
     page.add_redact_annot(erase_r, fill=None)
     page.apply_redactions(
@@ -1136,7 +1213,7 @@ def _cascade_region_down(
             clip_x1=clip_x1,
             dst_x0=clip_x0,
         )
-        # Mask any 1px sub-pixel anti-aliasing seam on dark/tinted pages along the top/bottom clip edges
+        # Mask any 1px sub-pixel anti-aliasing seam on dark/tinted pages
         bg_rgb = detect_page_background_rgb(snap_doc[page_idx])
         if (0.299 * bg_rgb[0] + 0.587 * bg_rgb[1] + 0.114 * bg_rgb[2]) < 0.92:
             seam_sh = page.new_shape()
@@ -1150,9 +1227,7 @@ def _cascade_region_down(
     return (True, src_y1 + delta_y)
 
 
-# ==============================================================================
 # PHASE B: DYNAMIC TABLE ROW EXPANSION
-# ==============================================================================
 
 def expand_table_row_for_edit(
     doc: pymupdf.Document,
@@ -1200,7 +1275,7 @@ def expand_table_row_for_edit(
     snap_bytes = doc.tobytes(garbage=0)
     snap_doc = pymupdf.open(stream=snap_bytes, filetype="pdf")
     try:
-        # Check if lower table rows overflow page footer; if so, split overflowing complete rows to Page N+1!
+        # Check if lower table rows overflow page footer
         table_bottom = float(tbl["bbox"].y1)
         split_row_idx = None
         if (table_bottom + delta_y) > safe_bottom and (ri + 1) < len(row_spans):
@@ -1210,7 +1285,7 @@ def expand_table_row_for_edit(
                     break
 
         if split_row_idx is not None and create_cont_page_fn is not None:
-            # Move overflowing rows [split_row_idx .. end] + below-table content to continuation page
+            # Move overflowing rows [split_row_idx .
             next_idx = page_idx + 1
             if next_idx >= len(doc):
                 create_cont_page_fn(doc, page_idx, stats=reflow_stats_out)
@@ -1220,7 +1295,7 @@ def expand_table_row_for_edit(
             ov_y0 = row_spans[split_row_idx][0] - 0.5
             ov_y1 = min(safe_bottom + 4.0, ph - 28.0)
             dest_top = 56.0
-            # Repeat Header Row (row 0) at top of continuation page!
+            # Repeat Header Row (row 0) at top of continuation page
             if tbl.get("has_header") and len(row_spans) > 0:
                 h_y0, h_y1 = row_spans[0]
                 stamp_band_fn(
@@ -1244,7 +1319,7 @@ def expand_table_row_for_edit(
         else:
             cascade_limit = safe_bottom
 
-        # 1. Shift everything below row ri (remaining lower table rows + callout boxes & footer below table) down by +delta_y
+        # 1. Shift everything below row ri (remaining lower table rows +
         _cascade_region_down(
             page, snap_doc, page_idx,
             start_y=ry1,
@@ -1255,7 +1330,7 @@ def expand_table_row_for_edit(
             stamp_band_fn=stamp_band_fn,
         )
 
-        # 2. Measure vertical alignment of sibling cells in row ri before erasing row ri
+        # 2. Measure vertical alignment of sibling cells in row ri before
         row_fill = (tbl.get("shaded_rows") or {}).get(ri)
         rule_color = tbl.get("rule_color") or (0.85, 0.87, 0.90)
         rule_width = float(tbl.get("rule_width") or 0.75)
@@ -1271,7 +1346,7 @@ def expand_table_row_for_edit(
                 wy1 = max(float(w[3]) for w in sws)
                 top_pad = wy0 - ry0
                 bot_pad = ry1 - wy1
-                # If originally vertically centered (top & bottom pad within 30%), shift by delta_y/2!
+                # If originally vertically centered (top & bottom pad within 30%)
                 if top_pad > 4.0 and bot_pad > 4.0 and abs(top_pad - bot_pad) <= max(6.0, (ry1 - ry0) * 0.25):
                     sibling_shifts.append((sc, delta_y * 0.5))
                 else:
@@ -1279,7 +1354,7 @@ def expand_table_row_for_edit(
             else:
                 sibling_shifts.append((sc, 0.0))
 
-        # 3. Erase old row ri graphics + text cleanly (leaves page background tint intact!)
+        # 3. Erase old row ri graphics + text cleanly
         row_erase = pymupdf.Rect(max(0.0, tx0 - 1.5), ry0 - 0.4, min(pw, tx1 + 1.5), ry1 + 1.0)
         page.add_redact_annot(row_erase, fill=None)
         page.apply_redactions(
@@ -1287,14 +1362,14 @@ def expand_table_row_for_edit(
             graphics=getattr(pymupdf, "PDF_REDACT_LINE_ART_REMOVE_IF_COVERED", 2),
         )
 
-        # 4. Redraw expanded row ri background fill (if shaded/header row) & top/bottom per-cell divider rules
+        # 4. Redraw expanded row ri background fill (if shaded/header row) &
         new_ry1 = ry1 + delta_y
         shape = page.new_shape()
         if row_fill is not None:
             for sc in range(len(col_xs) - 1):
                 shape.draw_rect(pymupdf.Rect(col_xs[sc], ry0, col_xs[sc + 1], new_ry1))
                 shape.finish(color=None, fill=row_fill)
-        # Re-draw top divider rule (when ri > 0) and shifted bottom divider rule per cell segment
+        # Re-draw top divider rule (when ri > 0) and shifted bottom divider
         for sc in range(len(col_xs) - 1):
             if ri > 0:
                 shape.draw_line(pymupdf.Point(col_xs[sc], ry0), pymupdf.Point(col_xs[sc + 1], ry0))
@@ -1303,7 +1378,7 @@ def expand_table_row_for_edit(
             shape.finish(color=rule_color, width=rule_width)
         shape.commit(overlay=True)
 
-        # 5. Re-stamp untouched sibling columns of row ri cleanly onto the expanded row!
+        # 5. Re-stamp untouched sibling columns of row ri cleanly onto the
         for sc, sy_shift in sibling_shifts:
             sc_x0 = col_xs[sc] + 0.4
             sc_x1 = col_xs[sc + 1] - 0.4
@@ -1313,7 +1388,7 @@ def expand_table_row_for_edit(
                 clip_x0=sc_x0, clip_x1=sc_x1, dst_x0=sc_x0,
             )
 
-        # 6. Also re-stamp any untouched text inside the EDITED cell strictly ABOVE orig_bbox
+        # 6. Also re-stamp any untouched text inside the EDITED cell strictly
         orig_y0 = float(orig_bbox[1])
         if orig_y0 > ry0 + 3.0:
             stamp_band_fn(
@@ -1332,9 +1407,7 @@ def expand_table_row_for_edit(
         snap_doc.close()
 
 
-# ==============================================================================
 # PHASE C: DYNAMIC BOX/CARD 9-SLICE EXPANSION + 2/3-BOX SYMMETRIC ROW LOCK
-# ==============================================================================
 
 def expand_box_container_for_edit(
     doc: pymupdf.Document,
@@ -1374,7 +1447,11 @@ def expand_box_container_for_edit(
     new_bottom_y = max(float(it[1]) + float(it[4]) * 0.30 for it in planned_draws)
     text_growth_dy = max(0.0, new_bottom_y - orig_y1)
 
-    # Check if untouched text lines exist INSIDE this card strictly BELOW orig_y1
+    # Non-destructive guard: if the edited text did NOT grow taller than
+    if text_growth_dy <= 1.2:
+        return {"expanded": False, "deltaY": 0.0, "innerShiftY": 0.0}
+
+    # Check if untouched text lines exist INSIDE this card strictly BELOW
     inner_below_y0 = None
     inner_below_y1 = None
     for blk in (page.get_text("dict") or {}).get("blocks", []):
@@ -1410,7 +1487,7 @@ def expand_box_container_for_edit(
     row_y1 = max(float(s["bbox"].y1) for s in row_siblings)
     safe_bottom = _find_footer_safe_bottom(page, row_y1, delta_y=delta_y, fallback_margin=16.0)
 
-    # Ensure expanded boxes and any lower sibling rows stay cleanly inside page bounds (zero bottom clipping!)
+    # Ensure expanded boxes and any lower sibling rows stay cleanly
     lowest_below_y1 = row_y1
     for rc_list in (card_info.get("rows") or []):
         for rc_item in rc_list:
@@ -1467,6 +1544,39 @@ def expand_box_container_for_edit(
             new_sb = pymupdf.Rect(sb.x0, sb.y0, sb.x1, min(safe_bottom, sb.y1 + delta_y))
             is_edited_box = (s_card["id"] == card["id"])
 
+            # Capture all interior non-outer vector drawings (internal horizontal
+            outer_layer_idxs = {int(lay["idx"]) for lay in (s_card.get("layers") or []) if "idx" in lay}
+            interior_drawings_above = []
+            interior_drawings_below = []
+            try:
+                snap_pg_drws = snap_doc[page_idx].get_drawings() or []
+                for d_i, drw in enumerate(snap_pg_drws):
+                    if d_i in outer_layer_idxs:
+                        continue
+                    dr_raw = drw.get("rect")
+                    if not dr_raw:
+                        continue
+                    dr = pymupdf.Rect(dr_raw)
+                    if dr.is_empty or _is_full_page_rect(dr, pr):
+                        continue
+                    # Skip coincident outer card border/shadow layers
+                    if (
+                        abs(dr.x0 - sb.x0) <= 4.0 and abs(dr.x1 - sb.x1) <= 4.0
+                        and abs(dr.y0 - sb.y0) <= 4.0 and abs(dr.y1 - sb.y1) <= 4.0
+                    ):
+                        continue
+                    # Keep every drawing strictly enclosed inside this card
+                    if (
+                        dr.x0 >= sb.x0 + 1.0 and dr.x1 <= sb.x1 - 1.0
+                        and dr.y0 >= sb.y0 + 1.0 and dr.y1 <= sb.y1 - 1.0
+                    ):
+                        if is_edited_box and dr.y0 >= orig_y1 - 0.5 and inner_shift_dy > 0.5:
+                            interior_drawings_below.append(drw)
+                        else:
+                            interior_drawings_above.append(drw)
+            except Exception:
+                pass
+
             erase_pad = max(1.5, float(s_card.get("stroke_width") or 1.0) + 0.8)
             erase_r = pymupdf.Rect(
                 max(0.0, sb.x0 - erase_pad),
@@ -1492,7 +1602,13 @@ def expand_box_container_for_edit(
                 stroke_opacity=float(s_card.get("stroke_opacity", 1.0)),
             )
 
-            # Stamp untouched interior TEXT ONLY (text_only=True eliminates white/bg seams on dark pages!)
+            # Replay preserved interior horizontal dividers, icons, radio circles
+            if interior_drawings_above:
+                replay_vector_drawings_translated(page, interior_drawings_above, 0.0, 0.0)
+            if interior_drawings_below:
+                replay_vector_drawings_translated(page, interior_drawings_below, 0.0, inner_shift_dy)
+
+            # Stamp untouched interior TEXT ONLY
             inset_x0 = sb.x0 + max(3.5, (float(s_card["accent_left"]["width"]) + 1.5) if s_card.get("accent_left") else 3.5)
             inset_x1 = sb.x1 - 3.5
             inset_y0 = sb.y0 + 3.5
@@ -1596,9 +1712,7 @@ def expand_box_container_for_edit(
         snap_doc.close()
 
 
-# ==============================================================================
-# PURE VECTOR OBJECT SELECTION & TRANSPARENT REPLAY (FIXES DARK-BG WHITE SEAM)
-# ==============================================================================
+# PURE VECTOR OBJECT SELECTION & TRANSPARENT REPLAY
 
 def find_movable_vector_drawings(
     page: pymupdf.Page,
@@ -1621,7 +1735,7 @@ def find_movable_vector_drawings(
         r = pymupdf.Rect(r_raw)
         if r.is_empty or _is_full_page_rect(r, pr):
             continue
-        # Skip huge container fills that are much larger than the user's marquee selection
+        # Skip huge container fills that are much larger than the user's
         if r.width >= pr.width * 0.85 and r.height >= pr.height * 0.70:
             continue
         r_area = max(0.01, float(r.get_area()))
@@ -1631,7 +1745,7 @@ def find_movable_vector_drawings(
             inter = r & pad_cr
             if inter.is_empty:
                 continue
-            # Require the vector drawing to be mostly contained inside the selection (never grab a giant card border!)
+            # Require the vector drawing to be mostly contained inside the selection
             if (float(inter.get_area()) / r_area) >= 0.75:
                 matched.append(d)
                 break

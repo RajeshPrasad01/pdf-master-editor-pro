@@ -37,9 +37,15 @@ from xml.sax.saxutils import escape as xml_escape
 import pymupdf as fitz  # PyMuPDF
 from PIL import Image, ImageChops, ImageFile, ImageOps
 
-# Prevent Pillow 'broken data stream when writing image file' OSError on large upscaled/optimized images
+# Prevent Pillow 'broken data stream when writing image file' OSError
 ImageFile.MAXBLOCK = max(getattr(ImageFile, 'MAXBLOCK', 65536), 8 * 1024 * 1024)
 ImageFile.LOAD_TRUNCATED_IMAGES = True
+
+
+def _safe_find_tables(page, **kwargs):
+    """Run page.find_tables() via shared layout helper."""
+    import layout_container_engine as _lce_t
+    return _lce_t.safe_find_tables(page, **kwargs)
 
 try:
     import numpy as np
@@ -110,7 +116,7 @@ def _sanitize_xml_text(val) -> str:
         return ''
     return _XML_ILLEGAL_RE.sub('', str(val))
 
-# Fixed PowerShell script for Windows native WinRT OCR (writes clean UTF-8 JSON file; zero stdout wrapping/control-char issues)
+# ed PowerShell script for Windows native WinRT OCR
 _WINRT_OCR_PS1 = r'''
 param(
     [Parameter(Mandatory=$true)][string]$ImagePath,
@@ -333,7 +339,7 @@ def _find_devanagari_font_file():
         os.path.join(script_dir, "fonts", "NotoSansDevanagari-Regular.ttf"),
         os.path.join(script_dir, "fonts", "NotoSerifDevanagari-Regular.ttf"),
         os.path.join(script_dir, "fonts", "Lohit-Devanagari.ttf"),
-        # Ubuntu / Debian standard paths (fonts-noto-core, fonts-lohit-deva, fonts-deva)
+        # Ubuntu / Debian standard paths
         "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
         "/usr/share/fonts/opentype/noto/NotoSansDevanagari-Regular.ttf",
         "/usr/share/fonts/truetype/noto/NotoSerifDevanagari-Regular.ttf",
@@ -353,7 +359,7 @@ def _find_devanagari_font_file():
             _DEVANAGARI_FONT_CACHE = p
             return p
 
-    # Fallback recursive scan on Linux /usr/share/fonts for any Devanagari font
+    # Fallback recursive scan on Linux /usr/share/fonts for any
     for root_dir in (os.path.join(script_dir, "fonts"), "/usr/share/fonts", "/usr/local/share/fonts"):
         if not os.path.isdir(root_dir):
             continue
@@ -428,8 +434,7 @@ def _run_tesseract_words(tess_exe: str, png_path: str, lang: str = "eng"):
                 w_out.append({"text": txt, "x": x, "y": y, "w": w, "h": h, "conf": conf})
         return w_out
 
-    # Automatic multi-PSM recall: try auto page segmentation (3), then uniform block (6), then sparse (11)
-    # so bills, tables, and shadowed smartphone scans NEVER return 0 words on Ubuntu Tesseract!
+    # Automatic multi-PSM recall: try auto page segmentation (3), then
     best_words = _invoke_tess("3")
     if len(best_words) < 6:
         for alt_psm in ("6", "11"):
@@ -481,7 +486,7 @@ def _run_windows_ocr_words(pwsh_exe: str, png_path: str, lang: str = "en-US"):
             raw_out = rf.read().strip()
         if not raw_out:
             return "", []
-        # Strip any stray ASCII control characters outside standard JSON whitespace before parsing
+        # Strip any stray ASCII control characters outside standard JSON
         safe_json = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', ' ', raw_out)
         parsed = json.loads(safe_json, strict=False)
         words_raw = parsed.get("words") or []
@@ -522,7 +527,7 @@ def _detect_paper_quads(rgb_arr, max_docs=4):
     if full_h < 80 or full_w < 80:
         return []
 
-    # Step 0: Strip any pure-white PDF page letterbox margins so we analyze the actual photo rectangle!
+    # Strip any pure-white PDF page letterbox margins so we analyze the
     gray_full = cv2.cvtColor(rgb_arr, cv2.COLOR_RGB2GRAY)
     non_pure_white = gray_full < 248
     ys_nz, xs_nz = np.where(non_pure_white)
@@ -542,7 +547,7 @@ def _detect_paper_quads(rgb_arr, max_docs=4):
     sh = max(40, int(round(h * scale)))
     small = cv2.resize(roi, (sw, sh), interpolation=cv2.INTER_AREA) if scale < 1.0 else roi
 
-    # Compare outer photo frame (desk/surface) vs bright neutral paper interior
+    # Compare outer photo frame (desk/surface) vs bright neutral paper
     hsv = cv2.cvtColor(small, cv2.COLOR_RGB2HSV)
     lab = cv2.cvtColor(small, cv2.COLOR_RGB2LAB)
     L = lab[:, :, 0].astype(np.float32)
@@ -566,7 +571,7 @@ def _detect_paper_quads(rgb_arr, max_docs=4):
     if contrast_l < 12.0 and contrast_s < 16.0:
         return []
 
-    # Build clean paper mask handling BOTH shadowed neutral paper on colored/wooden desks AND bright paper on dark mats
+    # Build clean paper mask handling BOTH shadowed neutral paper on
     if contrast_s >= 14.0:
         s_thresh = min(82.0, max(interior_s + 22.0, interior_s + contrast_s * 0.45))
         l_floor = max(48.0, min(border_l - 12.0, paper_l - 95.0))
@@ -575,7 +580,7 @@ def _detect_paper_quads(rgb_arr, max_docs=4):
         l_thresh = max(border_l + contrast_l * 0.34, paper_l - 75.0)
         paper_mask = (L >= l_thresh).astype(np.uint8) * 255
 
-    # Close internal ink/table gaps without fusing two separate side-by-side documents together!
+    # Close internal ink/table gaps without fusing two separate
     k_close = cv2.getStructuringElement(cv2.MORPH_RECT, (17, 17))
     k_open = cv2.getStructuringElement(cv2.MORPH_RECT, (9, 9))
     paper_mask = cv2.morphologyEx(paper_mask, cv2.MORPH_CLOSE, k_close, iterations=2)
@@ -587,7 +592,7 @@ def _detect_paper_quads(rgb_arr, max_docs=4):
         return []
 
     img_area = float(sw * sh)
-    # Sort largest contours first and keep distinct non-overlapping documents (>= 8% of frame each)
+    # Sort largest contours first and keep distinct non-overlapping documents
     sorted_cnts = sorted(contours, key=cv2.contourArea, reverse=True)
     detected = []
     accepted_boxes = []
@@ -653,7 +658,7 @@ def _detect_paper_quads(rgb_arr, max_docs=4):
         if len(detected) >= max_docs:
             break
 
-    # If a single dominant full-sheet exists (>45% area), drop tiny desk/glare artifacts (<12% of largest)
+    # If a single dominant full-sheet exists (>45% area), drop tiny
     if len(detected) > 1:
         max_ar = max(d['area_ratio'] for d in detected)
         detected = [d for d in detected if d['area_ratio'] >= max(0.08, max_ar * 0.22)]
@@ -683,7 +688,7 @@ def _warp_paper_quad(rgb_arr, quad, trim_border_pct=0.007):
     M = cv2.getPerspectiveTransform(quad.astype(np.float32), dst_pts)
     warped = cv2.warpPerspective(rgb_arr, M, (dst_w, dst_h), flags=cv2.INTER_CUBIC, borderValue=(255, 255, 255))
 
-    # Strip tiny outer edge fringe (~0.7%) so zero dark shadow / wooden desk sliver remains on edges
+    # Strip tiny outer edge fringe (~0.7%) so zero dark shadow / wooden
     if trim_border_pct > 0 and dst_w > 160 and dst_h > 160:
         ix = max(2, int(round(dst_w * trim_border_pct)))
         iy = max(2, int(round(dst_h * trim_border_pct)))
@@ -706,11 +711,11 @@ def _clean_scan_illumination(pil_img: Image.Image) -> Image.Image:
             return pil_img
         lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)
         L = lab[:, :, 0].astype(np.float32)
-        # Only whiten if paper looks noticeably shadowed/dim (p85 < 238 or uneven p85-p25 lighting)
+        # Only whiten if paper looks noticeably shadowed/dim
         p85 = float(np.percentile(L, 85))
         if p85 >= 242.0:
             return pil_img
-        # Estimate smooth paper lighting surface at low resolution for speed & smooth gradients
+        # Estimate smooth paper lighting surface at low resolution for speed
         sc = min(1.0, 400.0 / float(max(h, w)))
         sw = max(20, int(round(w * sc)))
         sh = max(20, int(round(h * sc)))
@@ -724,7 +729,7 @@ def _clean_scan_illumination(pil_img: Image.Image) -> Image.Image:
         ratio = L / np.maximum(bg_full, 40.0)
         # Gentle white-point lift keeping dark text/ink deeply contrasted
         L_norm = np.clip((ratio - 0.12) / 0.86 * 255.0, 0.0, 255.0)
-        # Blend 82% normalized + 18% original L so subtle halftones & logos never blow out
+        # Blend 82% normalized + 18% original L so subtle halftones & logos
         L_out = np.clip(L_norm * 0.82 + L * 0.18, 0.0, 255.0).astype(np.uint8)
         lab[:, :, 0] = L_out
         clean_rgb = cv2.cvtColor(lab, cv2.COLOR_LAB2RGB)
@@ -749,7 +754,7 @@ def _prepare_ocr_contrast_image(pil_img: Image.Image) -> Image.Image:
         if h < 60 or w < 60:
             return pil_img
 
-        # Estimate true local background luminance via downscaled median filter (ignores thin text strokes of BOTH polarities!)
+        # Estimate true local background luminance via downscaled median filter
         sc = min(1.0, 320.0 / float(max(h, w)))
         sw = max(24, int(round(w * sc)))
         sh = max(24, int(round(h * sc)))
@@ -760,22 +765,21 @@ def _prepare_ocr_contrast_image(pil_img: Image.Image) -> Image.Image:
         bg_med_sm = cv2.medianBlur(g_sm, k_med)
         bg_med = cv2.resize(bg_med_sm, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32)
 
-        # Light regions: gentle illumination normalization against paper background (clamped so dark boxes never bleach!)
+        # Light regions: gentle illumination normalization against paper
         light_norm = np.clip((gray.astype(np.float32) / np.maximum(bg_med, 125.0)) * 246.0, 0.0, 255.0)
 
-        # Dark colored regions (e.g. white text on dark red/navy/charcoal box): invert cleanly to black text on crisp white!
+        # Dark colored regions (e.g
         inv_gray = 255.0 - gray.astype(np.float32)
         inv_bg = np.maximum(255.0 - bg_med, 125.0)
         dark_inv_norm = np.clip((inv_gray / inv_bg) * 246.0, 0.0, 255.0)
 
-        # Smooth blend mask for dark boxes (bg_med < 118) vs light paper — dilate slightly toward box edge
-        # so leftmost characters right next to box padding (e.g. "2025)", "2026.") stay 100% crisp black on white!
+        # Smooth blend mask for dark boxes (bg_med < 118) vs light paper
         dark_mask = (bg_med < 118.0).astype(np.uint8) * 255
         if np.any(dark_mask > 0):
             dark_mask = cv2.morphologyEx(dark_mask, cv2.MORPH_OPEN, np.ones((5, 5), dtype=np.uint8))
             dil_px = max(9, int(round(min(h, w) * 0.012)) | 1)
             dark_mask = cv2.dilate(dark_mask, np.ones((dil_px, dil_px), dtype=np.uint8), iterations=1)
-            # Restrict dilated mask strictly to pixels that are actually inside the dark region or its bright text strokes
+            # Restrict dilated mask strictly to pixels that are actually inside
             dark_alpha = cv2.GaussianBlur(dark_mask.astype(np.float32) / 255.0, (5, 5), 0)
             combined = (dark_alpha * dark_inv_norm + (1.0 - dark_alpha) * light_norm).astype(np.uint8)
         else:
@@ -801,8 +805,7 @@ def _compose_docs_single_page(doc_imgs: list) -> Image.Image:
 
     gap = 28
     pad = 24
-    # Evaluate horizontal side-by-side vs vertical stack on A4 proportions (1:1.414 or 1.414:1)
-    # Normalize each doc to a crisp common height (for side-by-side) or common width (for stacked)
+    # Evaluate horizontal side-by-side vs vertical stack on A4 proportions
     target_dim = max(1200, min(2200, max(max(im.width, im.height) for im in doc_imgs)))
 
     # Option A: Stacked vertically (normalized width = target_dim)
@@ -889,7 +892,7 @@ def _analyze_scan_structure(pil_img: Image.Image, words: list, sx_pdf: float, sy
             tx, ty, tw, th = cv2.boundingRect(cnt)
             if tw < sw * 0.25 or th < sh * 0.04:
                 continue
-            # Must contain BOTH horizontal and vertical lines (a real bordered box/table)
+            # Must contain BOTH horizontal and vertical lines
             roi_h = h_lines[ty:ty + th, tx:tx + tw]
             roi_v = v_lines[ty:ty + th, tx:tx + tw]
             if int((roi_h > 0).sum()) < tw * 0.8 or int((roi_v > 0).sum()) < th * 0.6:
@@ -912,10 +915,10 @@ def _analyze_scan_structure(pil_img: Image.Image, words: list, sx_pdf: float, sy
             })
         result['tablesDetected'] = len(result['tables'])
 
-        # 2. Handwritten Ink Signatures & Notes Detection (blue/purple pen ink clusters outside OCR printed words)
+        # 2. Handwritten Ink Signatures & Notes Detection
         hsv = cv2.cvtColor(small_rgb, cv2.COLOR_RGB2HSV)
         H_ch, S_ch, V_ch = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
-        # Pen blue/indigo/violet ink mask (Hue 92..145 in OpenCV 0..179, vivid pen ink, darker than paper)
+        # Pen blue/indigo/violet ink mask
         blue_ink = ((H_ch >= 92) & (H_ch <= 145) & (S_ch >= 52) & (V_ch <= 205)).astype(np.uint8) * 255
         blue_ink = cv2.morphologyEx(blue_ink, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (37, 17)))
         fc_s = cv2.findContours(blue_ink, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -934,7 +937,7 @@ def _analyze_scan_structure(pil_img: Image.Image, words: list, sx_pdf: float, sy
                 })
         result['signaturesDetected'] = len(result['signatures'])
 
-        # 3. Logos, Barcodes & Non-Text Visual Graphics (dense ink outside printed OCR word boxes & table lines)
+        # 3. Logos, Barcodes & Non-Text Visual Graphics
         non_text_mask = bw.copy()
         non_text_mask[grid_closed > 0] = 0
         non_text_mask[blue_ink > 0] = 0
@@ -990,17 +993,17 @@ def _compute_skew_angle(gray_arr) -> float:
 
     if cv2 is not None:
         sh, sw = small.shape[:2]
-        # Crop inner 88% so straight outer JPEG/PDF frame borders NEVER register as 0-degree lines!
+        # Crop inner 88% so straight outer JPEG/PDF frame borders NEVER
         my, mx = max(6, int(sh * 0.06)), max(6, int(sw * 0.06))
         inner = small[my:sh - my, mx:sw - mx]
         if inner.shape[0] < 40 or inner.shape[1] < 40:
             inner = small
 
-        # Adaptive threshold works cleanly even on uneven camera lighting / shadows!
+        # Adaptive threshold works cleanly even on uneven camera lighting /
         blur = cv2.GaussianBlur(inner, (3, 3), 0)
         bw = cv2.adaptiveThreshold(blur, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 25, 11)
 
-        # Normalize HoughLinesP output across all OpenCV / NumPy versions: (N,1,4), (N,4), or (4,)
+        # Normalize HoughLinesP output across all OpenCV / NumPy versions
         def _iter_hough_segments(lines_arr, limit=150):
             if lines_arr is None:
                 return []
@@ -1012,7 +1015,7 @@ def _compute_skew_angle(gray_arr) -> float:
                 for seg in arr.reshape(-1, 4)[:limit]
             ]
 
-        # 1. Measure angles of horizontal ruled lines & dilated text rows inside the document body
+        # 1. Measure angles of horizontal ruled lines & dilated text rows
         angles = []
         # Raw horizontal ruled lines (receipt dividers, table borders)
         raw_lines = cv2.HoughLinesP(bw, 1, np.pi / 720.0, threshold=70, minLineLength=max(45, int(inner.shape[1] * 0.16)), maxLineGap=10)
@@ -1038,19 +1041,18 @@ def _compute_skew_angle(gray_arr) -> float:
             if -15.0 <= ang <= 15.0:
                 angles.append(ang)
 
-        # Require strong multi-line consensus (>= 5 segments with tight IQR < 1.5 deg) so stray logos/headers never tilt a page!
+        # Require strong multi-line consensus (>= 5 segments with tight IQR <
         if len(angles) >= 5:
             arr_a = np.asarray(angles, dtype=np.float64)
             q25, med, q75 = np.percentile(arr_a, [25.0, 50.0, 75.0])
             iqr = float(q75 - q25)
             if iqr < 1.5 and 0.50 <= abs(float(med)) <= 12.0:
                 return round(float(med), 2)
-            # If the page has >= 5 crisp near-horizontal lines clustered tightly near 0 deg, it is ALREADY straight!
+            # If the page has >= 5 crisp near-horizontal lines clustered tightly
             if iqr < 1.5 and abs(float(med)) < 0.50:
                 return 0.0
 
-        # 2. Fallback: high-resolution projection variance maximization across [-10..10]
-        # Require a clear >= 18% variance gain over 0.0 deg baseline so straight pages NEVER get falsely tilted!
+        # 2. Fallback: high-resolution projection variance maximization
         ih, iw = bw.shape
         center = (iw / 2.0, ih / 2.0)
         base_score = float(np.var(bw.sum(axis=1).astype(np.float64)))
@@ -1088,7 +1090,7 @@ def _deskew_pil_image(pil_img: Image.Image, clean_lighting: bool = True, return_
     reported_angle = 0.0
     docs_detected = 1
 
-    # Stage 1: Multi-document paper quad detection & border-free perspective warp
+    # Stage 1: Multi-document paper quad detection & border-free
     quads = _detect_paper_quads(rgb, max_docs=4)
     if quads:
         valid_quads = [q for q in quads if (len(quads) >= 2 or q['angle'] >= 0.25 or q['area_ratio'] < 0.95)]
@@ -1115,7 +1117,7 @@ def _deskew_pil_image(pil_img: Image.Image, clean_lighting: bool = True, return_
             reported_angle = round(max_ang, 2)
 
     if not did_warp:
-        # Stage 2: Fine internal text-line micro-deskew (ignores outer image borders!)
+        # Stage 2: Fine internal text-line micro-deskew
         gray = np.array(pil_img.convert("L"))
         fine_angle = _compute_skew_angle(gray)
         if 0.25 <= abs(fine_angle) <= 15.0:
@@ -1125,9 +1127,7 @@ def _deskew_pil_image(pil_img: Image.Image, clean_lighting: bool = True, return_
     return pil_img, reported_angle, did_warp, docs_detected
 
 
-# =============================================================================
 # FEATURE 1: SCANNED DETECTION, OFFLINE OCR & TEXT EXTRACTION
-# =============================================================================
 
 def detect_scanned_pages(pdf_bytes: bytes, password=None):
     doc = _open_pdf_bytes(pdf_bytes, password)
@@ -1138,8 +1138,7 @@ def detect_scanned_pages(pdf_bytes: bytes, password=None):
         unocr_image_count = 0
         form_field_count = 0
         is_form_doc = bool(getattr(doc, 'is_form_pdf', False))
-        # On large multi-hundred-page PDFs (e.g. 171-page guides), scan first 12 pages + evenly sampled pages
-        # within a strict 10s wall-clock budget so Nginx never hits HTTP 504 on low-power servers!
+        # On large multi-hundred-page PDFs (e.g
         if total_pages <= 25:
             sample_indices = list(range(total_pages))
             sampled = False
@@ -1230,7 +1229,7 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
         if not indices:
             return {'success': False, 'error': 'No valid pages matched the selected page range.'}
 
-        # Adaptive DPI + per-page GC keeps peak memory well below 250 MB even on 50+ page PDFs (no 1200MB OOM!)
+        # Adaptive DPI + per-page GC keeps peak memory well below 250 MB even
         dpi = 250 if len(indices) <= 5 else 200
         total_words = 0
         total_converted_words = 0
@@ -1247,10 +1246,10 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
             if not t:
                 return True
             alnum_cnt = sum(1 for c in t if c.isalnum())
-            # Pure punctuation / stray graphic symbols from photos (e.g. "$", "=", "'", "|")
+            # Pure punctuation / stray graphic symbols from photos (e.g
             if alnum_cnt == 0:
                 return conf_v < 78.0 or len(t) > 2
-            # Very short 1-2 char tokens with low confidence are almost always photo noise (e.g. "a0", "UO", "4", "3")
+            # Very short 1-2 char tokens with low confidence are almost always
             if len(t) <= 2 and conf_v < 62.0:
                 return True
             if len(t) == 1 and t.lower() not in ('a', 'i', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9') and conf_v < 75.0:
@@ -1263,7 +1262,7 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
             return False
 
         def _run_ocr_on_pil(img_pil, tmp_dir, tag_name):
-            # Enhance illumination & local contrast on a temporary grayscale image for maximum OCR recall
+            # Enhance illumination & local contrast on a temporary grayscale
             ocr_in = _prepare_ocr_contrast_image(img_pil)
             png_p = os.path.join(tmp_dir, f"{tag_name}.png")
             ocr_in.save(png_p, format="PNG")
@@ -1274,7 +1273,7 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
         with tempfile.TemporaryDirectory(prefix="pdfeditor_ocr_") as tmpdir:
             for p_idx in indices:
                 page = doc[p_idx]
-                # Never rasterize/deskew a hybrid page that already contains crisp native vector text!
+                # Never rasterize/deskew a hybrid page that already contains crisp
                 existing_native_words = page.get_text("words") or []
                 page_has_native_text = len(existing_native_words) >= 6
                 pix = page.get_pixmap(dpi=dpi, alpha=False)
@@ -1294,7 +1293,7 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                 # Primary OCR pass on contrast-normalized scan
                 page_text, words = _run_ocr_on_pil(pil_img, tmpdir, f"page_{p_idx}_0")
 
-                # Auto-Orientation Recovery (0 / 90 / 270 / 180 deg) for scanned pages only
+                # Auto-Orientation Recovery (0 / 90 / 270 / 180 deg) for scanned
                 if not page_has_native_text and len(words) < 8:
                     best_rot = 0
                     best_txt, best_words = page_text, words
@@ -1319,7 +1318,7 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                 if page_modified:
                     img_buf = io.BytesIO()
                     pil_img.save(img_buf, format="JPEG", quality=93)
-                    # Cleanly replace page with exact aspect-matched upright straightened sheet (no double overlay!)
+                    # Cleanly replace page with exact aspect-matched upright straightened
                     if pil_img.height >= pil_img.width:
                         new_w = 595.28
                         new_h = new_w * (pil_img.height / float(max(1, pil_img.width)))
@@ -1331,11 +1330,11 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                     doc.delete_page(p_idx)
                     page = doc[p_idx]
 
-                # Exact pixel-to-PDF scale derived from final pil_img & page rect so OCR word boxes align 1:1!
+                # Exact pixel-to-PDF scale derived from final pil_img & page rect so
                 sx_pdf = page.rect.width / float(max(1, pil_img.width))
                 sy_pdf = page.rect.height / float(max(1, pil_img.height))
 
-                # Deep Document Structure Analysis (tables, signatures/notes, logos/barcodes, doc count)
+                # Deep Document Structure Analysis
                 analysis = _analyze_scan_structure(pil_img, words, sx_pdf, sy_pdf, docs_detected=docs_on_page)
                 analysis['pageIndex'] = p_idx
                 page_analyses.append(analysis)
@@ -1344,8 +1343,7 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                 total_sigs_detected += analysis['signaturesDetected']
                 total_graphics_detected += analysis['graphicsDetected']
 
-                # Collect existing VISIBLE native vector text rects (render_mode != 3) so hybrid pages
-                # (e.g., cover page with native vector title + raster footer image) NEVER get duplicated OCR text!
+                # Collect existing VISIBLE native vector text rects (render_mode = 3)
                 existing_hidden_rects = []
                 try:
                     for _tr in (page.get_texttrace() or []):
@@ -1387,8 +1385,7 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                             return True
                     return False
 
-                # Polarity-aware ink & bold sampler: detects true outer border background RGB first so BOTH
-                # dark-on-light AND white/light-on-dark-red/blue/black banners extract exact ink RGB!
+                # Polarity-aware ink & bold sampler: detects true outer border
                 pil_rgb_arr = np.array(pil_img.convert("RGB"), dtype=np.uint8) if np is not None else None
                 def _sample_ocr_ink_and_bold(x0_p, y0_p, w_p, h_p):
                     if pil_rgb_arr is None:
@@ -1401,7 +1398,7 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                     patch = pil_rgb_arr[py0:py1, px0:px1]
                     if patch.size == 0:
                         return (0.08, 0.08, 0.12), False
-                    # Sample 3px ring just outside word box to determine true local background RGB
+                    # Sample 3px ring just outside word box to determine true local
                     bx0, by0 = max(0, px0 - 3), max(0, py0 - 3)
                     bx1, by1 = min(iw, px1 + 3), min(ih, py1 + 3)
                     ring_chunks = []
@@ -1413,7 +1410,7 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                         bg_rgb = np.median(np.concatenate(ring_chunks, axis=0), axis=0).astype(np.float32)
                     else:
                         bg_rgb = np.median(patch.reshape(-1, 3), axis=0).astype(np.float32)
-                    # Measure color distance from background — works identically for dark-on-white AND white-on-red!
+                    # Measure color distance from background
                     dist = np.linalg.norm(patch.astype(np.float32) - bg_rgb, axis=2)
                     p85_d = float(np.percentile(dist, 85))
                     ink_thresh = max(32.0, p85_d * 0.72)
@@ -1425,12 +1422,12 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                         bg_lum = 0.299 * bg_rgb[0] + 0.587 * bg_rgb[1] + 0.114 * bg_rgb[2]
                         return ((1.0, 1.0, 1.0) if bg_lum < 120.0 else (0.08, 0.08, 0.12)), False
                     ink_pixels = patch[ink_mask]
-                    # Pick the 80th percentile of distance among ink pixels so anti-aliased edge pixels never muddy white text!
+                    # Pick the 80th percentile of distance among ink pixels so
                     ink_dists = dist[ink_mask]
                     core_mask = ink_dists >= float(np.percentile(ink_dists, 50))
                     core_pixels = ink_pixels[core_mask] if np.any(core_mask) else ink_pixels
                     med_ink = np.median(core_pixels, axis=0)
-                    # Snap near-white ink on dark backgrounds to clean white and near-black on light backgrounds to crisp dark
+                    # Snap near-white ink on dark backgrounds to clean white and
                     if med_ink[0] > 218 and med_ink[1] > 218 and med_ink[2] > 218:
                         ink_rgb = (1.0, 1.0, 1.0)
                     elif med_ink[0] < 38 and med_ink[1] < 38 and med_ink[2] < 38:
@@ -1444,8 +1441,7 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                     ink_density = float(np.mean(dist >= max(42.0, p85_d * 0.75)))
                     return ink_rgb, (ink_density >= 0.40)
 
-                # Use true typographic ascender/descender em estimation + line-median normalization
-                # so OCR text preserves the exact visual point size of the printed document text!
+                # Use true typographic ascender/descender em estimation + line-median
                 def _est_ocr_word_em(txt_s, h_val):
                     has_asc = bool(re.search(r'[A-Z0-9bdfhklt!@#$%^&*()\[\]{}|/\\?]', txt_s))
                     has_desc = bool(re.search(r'[gjpqy,;()_]', txt_s))
@@ -1457,7 +1453,7 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                         ratio = 0.54
                     return max(6.0, min(72.0, h_val / ratio)), has_desc
 
-                # Group NEW image-only OCR words into horizontal visual lines (skipping native-text duplicates & photo noise!)
+                # Group NEW image-only OCR words into horizontal visual lines
                 ocr_lines = []
                 for w_item in words:
                     w_txt = str(w_item.get("text") or "").strip()
@@ -1498,7 +1494,7 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                     if not placed:
                         ocr_lines.append({"yc": yc, "avg_h": h_pt, "items": [entry]})
 
-                # Drop pure photographic noise lines (e.g., 1-2 stray low-conf tokens on cover artwork)
+                # Drop pure photographic noise lines
                 clean_ocr_lines = []
                 for ln in ocr_lines:
                     ln["items"].sort(key=lambda it: it["x0"])
@@ -1510,8 +1506,7 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                         continue
                     clean_ocr_lines.append(ln)
 
-                # XY-Cut Multi-Column Reading-Order Engine: prevents 2-column / 3-column scans
-                # from scrambling left-column and right-column words onto the same extracted line
+                # XY-Cut Multi-Column Reading-Order Engine: prevents 2-column /
                 if multi_column and len(clean_ocr_lines) >= 4:
                     pw_pt = float(page.rect.width)
                     gutter_min = max(24.0, pw_pt * 0.065)
@@ -1561,13 +1556,9 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                 ocr_lines = clean_ocr_lines
 
                 # Adobe Acrobat "Searchable Image (Exact)" Strategy:
-                # Preserve 100% of original raster pixels untouched (ZERO smeared/garbled/misaligned image corruption,
-                # ZERO visible OCR typos or font mismatches!) while embedding a razor-aligned, polarity-tagged
-                # invisible OCR layer (render_mode=3, color=line_ink) that is 100% searchable, selectable,
-                # highlightable, redactable, and word-by-word editable via Edit Text & Select-Move!
                 converted_word_ids = set()
 
-                # Prepare clean fonts (Carlito/Helvetica Regular & Bold + optional Devanagari Unicode)
+                # Prepare clean fonts
                 has_non_latin = any(
                     any(ord(ch) > 255 for ch in it["text"])
                     for ln in ocr_lines for it in ln["items"]
@@ -1585,8 +1576,7 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                             LOGGER.debug("Devanagari OCR font embed fallback: %s", exc_f)
 
                 for ln in ocr_lines:
-                    # Prefer ascender-bearing words when computing unified line em so short lowercase words
-                    # like "and", "in", "of" match surrounding words in both font size AND baseline!
+                    # Prefer ascender-bearing words when computing unified line em so
                     asc_ems = sorted(
                         it["em_est"] for it in ln["items"]
                         if re.search(r'[A-Z0-9bdfhklt]', it["text"])
@@ -1595,7 +1585,6 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                     line_em = asc_ems[len(asc_ems) // 2] if asc_ems else (all_ems[len(all_ems) // 2] if all_ems else 12.0)
 
                     # Compute ONE unified baseline across all words on the horizontal line
-                    # (eliminates single-word downward/upward jitter such as "and" dropping below the baseline!)
                     base_samples = []
                     for it in ln["items"]:
                         b_ratio = 0.78 if it["has_desc"] else 0.95
@@ -1608,7 +1597,7 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                     base_samples.sort()
                     line_baseline_y = min(page.rect.height - 1.0, base_samples[len(base_samples) // 2])
 
-                    # Normalize line ink color & bold weight across the line so short words don't flicker bold
+                    # Normalize line ink color & bold weight across the line so short
                     ln_r = sorted(it["ink_rgb"][0] for it in ln["items"])[len(ln["items"]) // 2]
                     ln_g = sorted(it["ink_rgb"][1] for it in ln["items"])[len(ln["items"]) // 2]
                     ln_b = sorted(it["ink_rgb"][2] for it in ln["items"])[len(ln["items"]) // 2]
@@ -1617,8 +1606,7 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                     long_words = sum(1 for it in ln["items"] if len(it["text"]) >= 4)
                     line_is_bold = (long_words > 0 and bold_votes > long_words * 0.55)
 
-                    # If this whole line is converted inside a host image box, fit the unified line font size so the
-                    # entire rendered line stays cleanly inside the box right edge (never overflows red banner edge!)
+                    # If this whole line is converted inside a host image box, fit the
                     converted_items_on_ln = [it for it in ln["items"] if id(it) in converted_word_ids]
                     if len(converted_items_on_ln) >= 2:
                         host_ir = converted_items_on_ln[0].get("_host_img_rect")
@@ -1640,8 +1628,8 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                         if word_needs_unicode and ocr_unicode_fn:
                             use_fn = ocr_unicode_fn
                         else:
-                            use_fn = "hebo" if (is_converted and line_is_bold) else "helv"
-                        # Smooth word font size cleanly to line median unless genuinely a larger/smaller heading token
+                            use_fn = "hebo" if line_is_bold else "helv"
+                        # Smooth word font size cleanly to line median unless genuinely a
                         raw_em = it["em_est"]
                         if abs(raw_em - line_em) / max(1.0, line_em) <= 0.36:
                             fs = line_em
@@ -1658,7 +1646,7 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                             fs = max(line_em * 0.85, fs * (it["w_pt"] * 1.12 / est_w))
                         fs = max(6.0, min(72.0, round(fs, 2)))
 
-                        # Snap normal words onto the exact unified line baseline (only allow genuine super/subscripts to deviate)
+                        # Snap normal words onto the exact unified line baseline
                         if abs(it["_est_base"] - line_baseline_y) <= max(4.5, line_em * 0.45):
                             baseline_y = line_baseline_y
                         else:
@@ -1689,7 +1677,7 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                         except Exception as exc:
                             LOGGER.debug("OCR word insert skipped: %s", exc)
 
-                # Build clean extracted text preview (free of photo-artifact garbage like "$ 4 = ... ' 3 = A. a0 UO")
+                # Build clean extracted text preview
                 clean_preview_parts = []
                 if page_has_native_text:
                     native_clean = "\n".join(
@@ -1704,7 +1692,7 @@ def ocr_pdf(pdf_bytes: bytes, page_range='all', language='eng', auto_deskew=Fals
                             clean_preview_parts.append(ln_txt)
                 extracted_pages.append(f"--- Page {p_idx + 1} ---\n" + "\n".join(clean_preview_parts))
 
-                # Explicitly release per-page image/numpy buffers to prevent 1200MB OOM on multi-page OCR
+                # Explicitly release per-page image/numpy buffers to prevent 1200MB
                 pil_rgb_arr = None
                 pil_img = None
                 gc.collect()
@@ -1764,9 +1752,7 @@ def extract_all_text(pdf_bytes: bytes, password=None, page_range='all', current_
         doc.close()
 
 
-# =============================================================================
 # FEATURE 2: INTERACTIVE ACROFORMS EXTRACT & SAVE / FLATTEN
-# =============================================================================
 
 def extract_form_fields(pdf_bytes: bytes, password=None):
     doc = _open_pdf_bytes(pdf_bytes, password)
@@ -1970,7 +1956,7 @@ def _trim_logo_image_pil(raw_bytes: bytes) -> tuple:
         if (x1 - x0) >= 8 and (y1 - y0) >= 8:
             im = im.crop((x0, y0, x1, y1))
 
-    # Cap huge logo resolutions cleanly so generated form PDFs stay crisp and lightweight
+    # Cap huge logo resolutions cleanly so generated form PDFs stay crisp
     max_px = 900
     if im.width > max_px or im.height > max_px:
         im.thumbnail((max_px, max_px), getattr(Image, 'Resampling', Image).LANCZOS)
@@ -2005,7 +1991,7 @@ def build_or_modify_pdf_form(spec: dict, existing_pdf_bytes: bytes = None, passw
         fn_reg, fn_bold = 'helv', 'hebo'
     base_fs = max(9.0, min(14.0, float(spec.get('fontSize') or 10.5)))
 
-    # Company Logo configuration (auto-trimmed to standard crisp top-of-page dimensions)
+    # Company Logo configuration
     logo_b64 = str(spec.get('companyLogoDataUrl') or '').strip()
     logo_placement = str(spec.get('logoPlacement') or 'first_page').strip().lower()
     if logo_placement not in ('first_page', 'every_page'):
@@ -2030,7 +2016,7 @@ def build_or_modify_pdf_form(spec: dict, existing_pdf_bytes: bytes = None, passw
             LOGGER.debug("Company logo trim skipped: %s", exc_lg)
             trimmed_logo_bytes = None
 
-    # Optional diagonal watermark on generated form pages (works seamlessly alongside toolbar Watermark tool!)
+    # Optional diagonal watermark on generated form pages
     wm_text = str(spec.get('watermarkText') or '').strip()[:80]
     wm_color = _hex_to_rgb01(str(spec.get('watermarkColor') or '#dc2626').strip(), (0.86, 0.15, 0.15))
     wm_opacity = max(0.06, min(0.50, float(spec.get('watermarkOpacity') or 0.16)))
@@ -2098,7 +2084,7 @@ def build_or_modify_pdf_form(spec: dict, existing_pdf_bytes: bytes = None, passw
             pg.draw_rect(fitz.Rect(0, 0, pw, 6), color=None, fill=theme_rgb)
             y = margin_top
 
-            # Dedicated top Company Logo band — ALWAYS rendered above title/section so title NEVER overlaps logo!
+            # Dedicated top Company Logo band
             if trimmed_logo_bytes and logo_draw_w > 0 and logo_draw_h > 0:
                 if is_first_pg or logo_placement == 'every_page':
                     if logo_align == 'center':
@@ -2208,7 +2194,7 @@ def build_or_modify_pdf_form(spec: dict, existing_pdf_bytes: bytes = None, passw
                         keep_prop = True
 
                         if size_mode == 'original':
-                            # Original size at 96 DPI -> 72pt/inch (0.75 pt/px), scaled down proportionally ONLY if larger than page
+                            # Original size at 96 DPI -> 72pt/inch (0.75 pt/px), scaled down
                             disp_w = nat_w_px * 0.75
                             disp_h = nat_h_px * 0.75
                         elif size_mode == 'small':
@@ -2239,7 +2225,7 @@ def build_or_modify_pdf_form(spec: dict, existing_pdf_bytes: bytes = None, passw
                             disp_w = min(max_inner_w, nat_w_px * 0.75)
                             disp_h = disp_w * aspect
 
-                        # Proportionally clamp to available card width & height when preserving aspect ratio (ZERO stretching!)
+                        # Proportionally clamp to available card width & height when
                         if keep_prop:
                             if disp_w > max_inner_w:
                                 disp_w = max_inner_w
@@ -2428,14 +2414,14 @@ def build_or_modify_pdf_form(spec: dict, existing_pdf_bytes: bytes = None, passw
             pg_lbl = f"Page {fi + 1} / {len(fdoc)}"
             fpg.insert_text(fitz.Point(pw - margin_x - 46, ph - 20), pg_lbl, fontsize=8.0, fontname=fn_reg, color=text_muted)
 
-            # Optional translucent diagonal watermark across form pages (e.g. CONFIDENTIAL / DRAFT)
+            # Optional translucent diagonal watermark across form pages (e.g
             if wm_text:
                 try:
                     wm_fs = max(24.0, min(58.0, (pw * 0.72) / max(4.0, len(wm_text) * 0.55)))
                     tw_wm = fitz.get_text_length(wm_text, fontname='hebo', fontsize=wm_fs)
                     cx, cy = pw * 0.5, ph * 0.5
                     ang_rad = math.radians(38.0)
-                    # Center rotated text cleanly around page midpoint using PyMuPDF Shape + morph
+                    # Center rotated text cleanly around page midpoint using PyMuPDF
                     sh_wm = fpg.new_shape()
                     sh_wm.insert_text(
                         fitz.Point(cx - tw_wm * 0.5, cy + wm_fs * 0.3),
@@ -2503,7 +2489,7 @@ def build_or_modify_pdf_form(spec: dict, existing_pdf_bytes: bytes = None, passw
             footer_changed = bool(spec.get('footerChanged', False))
             wm_changed = bool(spec.get('watermarkChanged', False))
 
-            # Inspect previous theme metadata (if stored) to detect theme changes even if flags omitted
+            # Inspect previous theme metadata (if stored) to detect theme changes
             prev_theme = {}
             try:
                 th_v = doc.xref_get_key(doc.pdf_catalog(), "PDFEditorFormTheme")
@@ -2525,7 +2511,7 @@ def build_or_modify_pdf_form(spec: dict, existing_pdf_bytes: bytes = None, passw
                 if str(prev_theme.get('watermarkText') or '') != wm_text:
                     wm_changed = True
             elif apply_theme_changes:
-                # For external/older forms with no saved catalog tag, honor any explicit theme/style update
+                # For external/older forms with no saved catalog tag, honor any
                 if theme_hex:
                     theme_color_changed = True
 
@@ -2537,7 +2523,7 @@ def build_or_modify_pdf_form(spec: dict, existing_pdf_bytes: bytes = None, passw
                 if mx <= 0.05:
                     return False
                 sat = (mx - mn) / mx
-                # Saturated non-gray color (blue, green, purple, red, teal, orange, custom accent)
+                # Saturated non-gray color
                 return sat >= 0.24 and (mx - mn) >= 0.12
 
             form_page_indices = []
@@ -2607,7 +2593,7 @@ def build_or_modify_pdf_form(spec: dict, existing_pdf_bytes: bytes = None, passw
                 pg_w, pg_h = float(page.rect.width), float(page.rect.height)
                 pg_touched = False
 
-                # 1. Recolor accent strips, section bars, and colored borders to the new theme color
+                # 1. Recolor accent strips, section bars, and colored borders to the
                 if theme_color_changed:
                     recolored_bars = 0
                     try:
@@ -2630,7 +2616,7 @@ def build_or_modify_pdf_form(spec: dict, existing_pdf_bytes: bytes = None, passw
                     except Exception as exc_rc:
                         LOGGER.debug("Form accent recolor notice on page %d: %s", p_idx, exc_rc)
                     if recolored_bars == 0:
-                        # Clean top accent strip on third-party forms that had no colored header bar yet
+                        # Clean top accent strip on third-party forms that had no colored
                         page.draw_rect(fitz.Rect(0, 0, pg_w, 6.0), color=None, fill=theme_rgb, overlay=True)
                     pg_touched = True
 
@@ -2706,7 +2692,7 @@ def build_or_modify_pdf_form(spec: dict, existing_pdf_bytes: bytes = None, passw
                 inserted_at_index = pos
                 doc.insert_pdf(fdoc, start_at=pos)
             elif mode == 'insert_after_page':
-                # insertAtPageNum is 1-based (0 inserts at beginning, N inserts after page N)
+                # insertAtPageNum is 1-based
                 pos = max(0, min(len(doc), insert_at_page_num))
                 inserted_at_index = pos
                 doc.insert_pdf(fdoc, start_at=pos)
@@ -2734,9 +2720,7 @@ def build_or_modify_pdf_form(spec: dict, existing_pdf_bytes: bytes = None, passw
         doc.close()
 
 
-# =============================================================================
 # FEATURE 3: HEADERS, FOOTERS & DYNAMIC BATES NUMBERING
-# =============================================================================
 
 _HF_MARKER_PREFIX = "PDFEDITOR_HF_RECTS:"
 
@@ -2834,7 +2818,7 @@ def apply_headers_footers(pdf_bytes: bytes, config: dict, password=None):
             page = doc[p_idx]
             pw = page.rect.width
             ph = page.rect.height
-            # Strip ONLY the slots being re-applied on this page (preserves other corners untouched!)
+            # Strip ONLY the slots being re-applied on this page
             _strip_hf_slot_markers(doc, page, active_slot_keys)
             bates_val = f"{bates_prefix}{str(bates_counter).zfill(bates_digits)}"
             bates_counter += 1
@@ -2880,7 +2864,7 @@ def apply_headers_footers(pdf_bytes: bytes, config: dict, password=None):
                     elif align == fitz.TEXT_ALIGN_RIGHT:
                         draw_rect.x0 = max(margin_x, draw_rect.x1 - text_w - 8.0)
 
-                # Also cleanly strip any pre-existing un-marked text sitting right inside this exact slot box!
+                # Also cleanly strip any pre-existing un-marked text sitting right
                 slot_clear = fitz.Rect(draw_rect.x0 - 2.0, draw_rect.y0 - 1.0, draw_rect.x1 + 2.0, draw_rect.y1 + 1.0)
                 if (page.get_text("text", clip=slot_clear) or "").strip():
                     page.add_redact_annot(slot_clear, fill=None)
@@ -2919,9 +2903,7 @@ def apply_headers_footers(pdf_bytes: bytes, config: dict, password=None):
         doc.close()
 
 
-# =============================================================================
 # FEATURE 4: VISUAL PAGE CROPPING, AUTO-TRIM & AUTO-DESKEW
-# =============================================================================
 
 def crop_pages(pdf_bytes: bytes, config: dict, password=None):
     doc = _open_pdf_bytes(pdf_bytes, password)
@@ -2953,7 +2935,7 @@ def crop_pages(pdf_bytes: bytes, config: dict, password=None):
                 pix = page.get_pixmap(dpi=150, alpha=False)
                 if np is not None:
                     arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
-                    # First check if this is a camera photo of a white paper sheet sitting on a darker desk!
+                    # First check if this is a camera photo of a white paper sheet
                     quad_info = _detect_paper_quad(arr) if pix.n >= 3 else None
                     if quad_info is not None and quad_info['area_ratio'] < 0.96:
                         warped = _warp_paper_quad(arr, quad_info['quad'])
@@ -3004,8 +2986,7 @@ def crop_pages(pdf_bytes: bytes, config: dict, password=None):
                 new_p.insert_image(new_p.rect, stream=img_buf.getvalue())
                 cropped += 1
             elif clip_rect is not None and clip_rect.width >= 36.0 and clip_rect.height >= 36.0:
-                # Rebuild onto a clean normalized (0, 0, w, h) page via show_pdf_page so MediaBox == CropBox
-                # (zero origin-shift superposition or stale image-bbox overlap!)
+                # Rebuild onto a clean normalized (0, 0, w, h) page via show_pdf_page
                 new_p = out_doc.new_page(width=clip_rect.width, height=clip_rect.height)
                 new_p.show_pdf_page(new_p.rect, doc, p_idx, clip=clip_rect)
                 cropped += 1
@@ -3075,7 +3056,7 @@ def deskew_pages(pdf_bytes: bytes, page_range='all', current_page_index=0, passw
         deskewed_count = 0
         for p_idx in indices:
             page = doc[p_idx]
-            # CRITICAL: Never deskew or rasterize born-digital vector pages (prevents tilting headers/footers!)
+            # Never deskew or rasterize born-digital vector pages
             if _is_born_digital_page(page):
                 results.append({
                     'pageIndex': p_idx,
@@ -3113,9 +3094,7 @@ def deskew_pages(pdf_bytes: bytes, page_range='all', current_page_index=0, passw
         doc.close()
 
 
-# =============================================================================
 # FEATURE 6: SPLIT / EXTRACT & PDF <-> WORD / EXCEL / IMAGES
-# =============================================================================
 
 def split_extract_pages(pdf_bytes: bytes, mode='extract_range', range_str='1', every_n=1, filename='document.pdf', password=None, current_page=0):
     doc = _open_pdf_bytes(pdf_bytes, password)
@@ -3222,7 +3201,7 @@ def _clean_pdf_font_name_for_office(raw_font: str) -> str:
     }
     if low in alias_map:
         return alias_map[low]
-    # Generic internal PDF resource font aliases (e.g. F1, F2, T3, C0_0) are not real OS fonts
+    # Generic internal PDF resource font aliases (e.g
     if re.match(r'^(?:[ftcr]\d+|c\d+_\d+|cidfont.*)$', low):
         return 'Calibri'
     clean = re.sub(r'[^A-Za-z0-9 \-]', '', base or name).strip()
@@ -3237,6 +3216,89 @@ def _rgb_tuple_to_hex6(rgb) -> str:
     if max(vals) <= 1.0:
         vals = [c * 255.0 for c in vals]
     return f"{max(0, min(255, int(round(vals[0])))):02X}{max(0, min(255, int(round(vals[1])))):02X}{max(0, min(255, int(round(vals[2])))):02X}"
+
+
+def _sample_card_interior_fill_hex(page, card_rect: fitz.Rect) -> str:
+    """ISS-093: Samples true visual card interior RGB via low-DPI perimeter strip when vector fill is absent."""
+    try:
+        clip = fitz.Rect(card_rect) & page.rect
+        if clip.width < 12.0 or clip.height < 12.0:
+            return ""
+        pix = page.get_pixmap(clip=clip, dpi=36, alpha=False)
+        w, h, n = pix.width, pix.height, pix.n
+        if w < 6 or h < 6 or n < 3:
+            return ""
+        raw = pix.samples
+        pad_x = max(1, min(4, w // 10))
+        pad_y = max(1, min(4, h // 10))
+        rs, gs, bs = [], [], []
+        for x in range(pad_x, w - pad_x, max(1, (w - 2 * pad_x) // 12)):
+            for y in (pad_y, h - 1 - pad_y):
+                idx = (y * w + x) * n
+                rs.append(raw[idx]); gs.append(raw[idx + 1]); bs.append(raw[idx + 2])
+        for y in range(pad_y, h - pad_y, max(1, (h - 2 * pad_y) // 10)):
+            for x in (pad_x, w - 1 - pad_x):
+                idx = (y * w + x) * n
+                rs.append(raw[idx]); gs.append(raw[idx + 1]); bs.append(raw[idx + 2])
+        if not rs:
+            return ""
+        rs.sort(); gs.sort(); bs.sort()
+        mid = len(rs) // 2
+        return f"{rs[mid]:02X}{gs[mid]:02X}{bs[mid]:02X}"
+    except Exception:
+        return ""
+
+
+def _filter_line_spans_inside_clip(ln: dict, clip: fitz.Rect) -> list:
+    kept = []
+    for sp in ln.get("spans") or []:
+        if not str(sp.get("text") or "").strip():
+            continue
+        sb = sp.get("bbox")
+        if not sb or len(sb) < 4:
+            continue
+        cx = 0.5 * (float(sb[0]) + float(sb[2]))
+        cy = 0.5 * (float(sb[1]) + float(sb[3]))
+        if (clip.x0 - 1.5) <= cx <= (clip.x1 + 1.5) and (clip.y0 - 1.5) <= cy <= (clip.y1 + 1.5):
+            kept.append(sp)
+    return kept
+
+
+def _extract_card_scoped_lines(page, card_rect: fitz.Rect, text_flags: int) -> list:
+    """Extract visual lines confined inside one card bbox."""
+    clip = fitz.Rect(card_rect) & page.rect
+    if clip.is_empty:
+        return []
+    td = page.get_text("dict", clip=clip, flags=text_flags) or {}
+    raw_lines = []
+    for blk in td.get("blocks") or []:
+        if blk.get("type") != 0:
+            continue
+        for ln in blk.get("lines") or []:
+            kept_spans = _filter_line_spans_inside_clip(ln, clip)
+            if not kept_spans:
+                continue
+            bbox = (
+                min(float(s["bbox"][0]) for s in kept_spans),
+                min(float(s["bbox"][1]) for s in kept_spans),
+                max(float(s["bbox"][2]) for s in kept_spans),
+                max(float(s["bbox"][3]) for s in kept_spans),
+            )
+            raw_lines.append({"bbox": bbox, "spans": kept_spans})
+    return _merge_same_baseline_lines(raw_lines, tab_gap_pt=18.0) if raw_lines else []
+
+
+def _line_consumed_by_regions(line_bbox, regions: list) -> bool:
+    """Returns True if a line (including multi-card merged baselines) is covered >=45% across excluded regions."""
+    lr = fitz.Rect(line_bbox)
+    area = max(1.0, lr.get_area())
+    covered = 0.0
+    for tr in regions:
+        if lr.intersects(tr):
+            covered += (lr & tr).get_area()
+            if covered >= 0.45 * area:
+                return True
+    return False
 
 
 def _map_rgb_to_word_highlight(rgb) -> str:
@@ -3315,8 +3377,7 @@ def _extract_vector_graphic_rects(page: fitz.Page, drawings: list, table_rects: 
             continue
         if (dr.height <= 3.5 and dr.width >= pw * 0.45) or (dr.width <= 3.5 and dr.height >= ph * 0.45):
             continue
-        # Skip single flat solid-fill background boxes (code blocks, callout shading, note accents) —
-        # those are already preserved natively via OOXML <w:shd> shading and must NEVER be rasterized!
+        # Skip single flat solid-fill background boxes (code blocks, callout
         d_items = d.get("items") or []
         is_flat_fill_box = (
             d.get("color") is None
@@ -3400,7 +3461,7 @@ def _extract_vector_graphic_rects(page: fitz.Page, drawings: list, table_rects: 
             continue
         if cr.get_area() >= 0.72 * p_area:
             continue
-        # Require at least 2 distinct vector drawing primitives so lone decorative frames are never rasterized
+        # Require at least 2 distinct vector drawing primitives so lone
         if cnt < 2:
             continue
         txt_cov = sum((cr & tx).get_area() for tx in text_rects if cr.intersects(tx))
@@ -3437,7 +3498,7 @@ def _is_verified_pdf_table(page: fitz.Page, tbl, drawings: list) -> bool:
     if not rows:
         return False
 
-    # Count non-empty cells and verify at least 2 distinct columns actually carry content
+    # Count non-empty cells and verify at least 2 distinct columns
     n_cols = max((len(r) for r in rows), default=0)
     if n_cols < 2:
         return False
@@ -3458,7 +3519,7 @@ def _is_verified_pdf_table(page: fitz.Page, tbl, drawings: list) -> bool:
     if non_empty_cells < 2 or len(non_empty_cols) < 2:
         return False
 
-    # Verify substantial multi-column geometry (reject decorative 3pt accent bar + 1 body column!)
+    # Verify substantial multi-column geometry
     substantial_col_xs = set()
     try:
         for row_obj in (getattr(tbl, "rows", None) or []):
@@ -3472,7 +3533,7 @@ def _is_verified_pdf_table(page: fitz.Page, tbl, drawings: list) -> bool:
     if substantial_col_xs and len(substantial_col_xs) < 2:
         return False
 
-    # Require either >= 2 non-empty rows OR explicit stroked border geometry inside/around the table
+    # Require either >= 2 non-empty rows OR explicit stroked border
     if non_empty_rows >= 2:
         return True
     stroked_hits = 0
@@ -3783,7 +3844,7 @@ def _build_word_table_xml(page: fitz.Page, tbl, drawings: list, avail_w_pt: floa
     if not raw_rows:
         return ""
 
-    # Derive canonical sorted column X-edges and row Y-edges from actual cell bboxes
+    # Derive canonical sorted column X-edges and row Y-edges from actual
     x_coords = [round(float(tb_rect.x0), 1), round(float(tb_rect.x1), 1)]
     y_coords = [round(float(tb_rect.y0), 1), round(float(tb_rect.y1), 1)]
     cell_rects_all = []
@@ -3812,7 +3873,7 @@ def _build_word_table_xml(page: fitz.Page, tbl, drawings: list, avail_w_pt: floa
     n_cols = max(1, len(col_edges) - 1)
     n_rows = max(1, len(row_edges) - 1)
 
-    # Guard against degenerate grid detection: fall back cleanly to raw_rows grid if mismatch is extreme
+    # against degenerate grid detection: fall back cleanly to raw_rows
     use_exact_grid = (len(cell_rects_all) > 0 and n_cols >= 1 and n_rows >= 1 and n_cols <= 40 and n_rows <= 400)
     if not use_exact_grid:
         n_rows = len(raw_rows)
@@ -3823,7 +3884,7 @@ def _build_word_table_xml(page: fitz.Page, tbl, drawings: list, avail_w_pt: floa
     else:
         col_w_pt = [max(18.0, col_edges[i + 1] - col_edges[i]) for i in range(n_cols)]
 
-    # Scale widths proportionally ONLY if total table width exceeds Word printable content width
+    # Scale widths proportionally ONLY if total table width exceeds Word
     total_w_pt = sum(col_w_pt)
     if total_w_pt > avail_w_pt and total_w_pt > 1.0:
         sc = avail_w_pt / total_w_pt
@@ -3844,7 +3905,7 @@ def _build_word_table_xml(page: fitz.Page, tbl, drawings: list, avail_w_pt: floa
     else:
         tbl_jc = "left"
 
-    # Map every grid slot (r, c) -> owner cell rect + span info (handles both horizontal & vertical merges!)
+    # Map every grid slot (r, c) -> owner cell rect + span info
     grid_owner = [[None for _ in range(n_cols)] for _ in range(n_rows)]
     if use_exact_grid:
         def _nearest_edge(val, edges):
@@ -3924,7 +3985,7 @@ def _build_word_table_xml(page: fitz.Page, tbl, drawings: list, avail_w_pt: floa
                 cc += col_span
                 continue
 
-            # Extract rich text paragraphs directly inside cell rect (NO image decoding via _DOCX_TEXT_FLAGS!)
+            # Extract rich text paragraphs directly inside cell rect
             cr = cell_obj["rect"]
             clip_r = fitz.Rect(cr.x0 - 0.5, cr.y0 - 0.5, cr.x1 + 0.5, cr.y1 + 0.5) & page.rect
             c_dict = page.get_text("dict", clip=clip_r, flags=_DOCX_TEXT_FLAGS) or {}
@@ -3985,14 +4046,7 @@ def _norm_hf_sig(txt: str) -> str:
     return re.sub(r'\s+', ' ', s).strip()
 
 
-def _merge_same_baseline_lines(raw_lines: list, tab_gap_pt: float = 24.0) -> list:
-    """
-    Groups PyMuPDF lines that sit on the exact same horizontal baseline (e.g., '1.1' + 'Copyright',
-    or left page number + right copyright text) into unified visual lines with explicit tab segments
-    when horizontal gap >= tab_gap_pt.
-    """
-    if not raw_lines:
-        return []
+def _group_lines_by_baseline(raw_lines: list) -> list:
     ordered = sorted(raw_lines, key=lambda l: (round(float(l["bbox"][1]), 1), float(l["bbox"][0])))
     rows = []
     for ln in ordered:
@@ -4003,49 +4057,61 @@ def _merge_same_baseline_lines(raw_lines: list, tab_gap_pt: float = 24.0) -> lis
         if not vis_spans:
             continue
         y0, y1 = float(lb[1]), float(lb[3])
-        cy = 0.5 * (y0 + y1)
-        lh = max(6.0, y1 - y0)
-        placed = False
-        for row in reversed(rows[-4:]):
-            r_cy = row["_cy"]
-            r_h = max(row["_h"], lh)
-            if abs(cy - r_cy) <= max(3.5, r_h * 0.36):
-                row["_items"].append((float(lb[0]), float(lb[2]), y0, y1, vis_spans))
-                row["_cy"] = 0.5 * (row["_cy"] + cy)
-                row["_h"] = r_h
-                placed = True
-                break
-        if not placed:
-            rows.append({"_cy": cy, "_h": lh, "_items": [(float(lb[0]), float(lb[2]), y0, y1, vis_spans)]})
+        cy, lh = 0.5 * (y0 + y1), max(6.0, y1 - y0)
+        item = (float(lb[0]), float(lb[2]), y0, y1, vis_spans)
+        match = next((r for r in reversed(rows[-4:]) if abs(cy - r["_cy"]) <= max(3.5, max(r["_h"], lh) * 0.36)), None)
+        if match is not None:
+            match["_items"].append(item)
+            match["_cy"] = 0.5 * (match["_cy"] + cy)
+            match["_h"] = max(match["_h"], lh)
+        else:
+            rows.append({"_cy": cy, "_h": lh, "_items": [item]})
+    return rows
 
+
+def _maybe_insert_join_space(prev: dict, ix0: float, iy0: float, iy1: float, ispans: list, gap: float):
+    if not prev["spans"]:
+        return
+    is_ocr_pair = bool(prev["spans"][-1].get("_ocr_word") and ispans[0].get("_ocr_word"))
+    if not (gap >= 1.5 or (is_ocr_pair and gap >= -3.0)):
+        return
+    last_t = prev["spans"][-1].get("text") or ""
+    first_t = ispans[0].get("text") or ""
+    if not last_t.endswith(" ") and not first_t.startswith(" "):
+        prev["spans"].append({
+            "text": " ",
+            "font": ispans[0].get("font", "Helvetica"),
+            "size": ispans[0].get("size", 11.0),
+            "color": ispans[0].get("color", 0),
+            "flags": 0,
+            "bbox": [prev["x1"], iy0, ix0, iy1],
+        })
+
+
+def _merge_baseline_row_segments(items: list, tab_gap_pt: float) -> list:
+    ordered = sorted(items, key=lambda it: it[0])
+    segments = [{"x0": ordered[0][0], "x1": ordered[0][1], "y0": ordered[0][2], "y1": ordered[0][3], "spans": list(ordered[0][4])}]
+    for (ix0, ix1, iy0, iy1, ispans) in ordered[1:]:
+        prev = segments[-1]
+        gap = ix0 - prev["x1"]
+        if gap >= tab_gap_pt:
+            segments.append({"x0": ix0, "x1": ix1, "y0": iy0, "y1": iy1, "spans": list(ispans)})
+            continue
+        _maybe_insert_join_space(prev, ix0, iy0, iy1, ispans, gap)
+        prev["spans"].extend(ispans)
+        prev["x1"] = max(prev["x1"], ix1)
+        prev["y0"] = min(prev["y0"], iy0)
+        prev["y1"] = max(prev["y1"], iy1)
+    return segments
+
+
+def _merge_same_baseline_lines(raw_lines: list, tab_gap_pt: float = 24.0) -> list:
+    """Group PyMuPDF lines sharing a horizontal baseline into visual lines."""
+    if not raw_lines:
+        return []
     out = []
-    for row in rows:
-        items = sorted(row["_items"], key=lambda it: it[0])
-        segments = [{"x0": items[0][0], "x1": items[0][1], "y0": items[0][2], "y1": items[0][3], "spans": list(items[0][4])}]
-        for (ix0, ix1, iy0, iy1, ispans) in items[1:]:
-            prev = segments[-1]
-            gap = ix0 - prev["x1"]
-            if gap >= tab_gap_pt:
-                segments.append({"x0": ix0, "x1": ix1, "y0": iy0, "y1": iy1, "spans": list(ispans)})
-            else:
-                # Merge cleanly with single space if separated by >= 1.5pt
-                if gap >= 1.5 and prev["spans"]:
-                    last_t = prev["spans"][-1].get("text") or ""
-                    first_t = ispans[0].get("text") or ""
-                    if not last_t.endswith(" ") and not first_t.startswith(" "):
-                        prev["spans"].append({
-                            "text": " ",
-                            "font": ispans[0].get("font", "Helvetica"),
-                            "size": ispans[0].get("size", 11.0),
-                            "color": ispans[0].get("color", 0),
-                            "flags": 0,
-                            "bbox": [prev["x1"], iy0, ix0, iy1],
-                        })
-                prev["spans"].extend(ispans)
-                prev["x1"] = max(prev["x1"], ix1)
-                prev["y0"] = min(prev["y0"], iy0)
-                prev["y1"] = max(prev["y1"], iy1)
-
+    for row in _group_lines_by_baseline(raw_lines):
+        segments = _merge_baseline_row_segments(row["_items"], tab_gap_pt)
         all_spans = [sp for seg in segments for sp in seg["spans"]]
         x0 = min(seg["x0"] for seg in segments)
         y0 = min(seg["y0"] for seg in segments)
@@ -4244,12 +4310,12 @@ def _reconstruct_paragraphs_from_lines(vis_lines: list, col_left: float, col_rig
         cur_hdr = _is_heading_line(ln)
         dx0 = c_b[0] - p_b[0]
 
-        # Monospace/code blocks merge consecutive tightly spaced lines with explicit line breaks
+        # Monospace/code blocks merge consecutive tightly spaced lines with
         if prev["_is_mono"] and ln["_is_mono"] and -2.0 <= v_gap <= max(7.0, line_h * 0.75) and abs(dx0) <= 48.0:
             groups[-1].append(ln)
             continue
 
-        # Never merge across headings, tabs, font-size changes, bullet starts, or large vertical gaps
+        # Never merge across headings, tabs, font-size changes, bullet
         if has_tabs or starts_bullet or prev_hdr or cur_hdr or (not same_mono) or (not same_sz) or (not same_fam):
             groups.append([ln])
             continue
@@ -4258,12 +4324,10 @@ def _reconstruct_paragraphs_from_lines(vis_lines: list, col_left: float, col_rig
             continue
 
         # Check horizontal continuity:
-        # 1) Same left edge (|dx0| <= 6pt) OR hanging indent continuation (0 < dx0 <= 28pt on 2nd line of bullet)
-        #    OR first-line indent continuation (-28pt <= dx0 < 0 when first line was indented)
         aligned_left = abs(dx0) <= 6.0
         hanging_cont = (len(groups[-1]) == 1 and 0.0 < dx0 <= 32.0 and bool(_DOCX_BULLET_RE.match(prev["_text"])))
         first_line_cont = (len(groups[-1]) == 1 and -32.0 <= dx0 < -4.0)
-        # Ensure previous line actually wrapped near the right margin (unless it ended mid-sentence)
+        # Ensure previous line actually wrapped near the right margin
         prev_fill_ratio = (p_b[2] - p_b[0]) / max(1.0, col_right - p_b[0])
         prev_ends_sentence = prev["_text"].rstrip().endswith(('.', '!', '?', ':'))
         looks_wrapped = (prev_fill_ratio >= 0.72) or (not prev_ends_sentence and prev_fill_ratio >= 0.45)
@@ -4311,7 +4375,7 @@ def _build_hf_part_xml(
                 continue
             m_pg = _DOCX_PAGE_NUM_RE.match(txt_clean) if use_dynamic_page_fields else None
             if m_pg:
-                # Preserve exact font/size/color styling on dynamic PAGE / SECTIONPAGES fields!
+                # Preserve exact font/size/color styling on dynamic PAGE /
                 sz_pt = max(6.0, min(36.0, float(sp.get("size", 9.0) or 9.0)))
                 sz_half = max(12, int(round(sz_pt * 2.0)))
                 cf = xml_escape(_clean_pdf_font_name_for_office(str(sp.get("font") or "")))
@@ -4327,7 +4391,7 @@ def _build_hf_part_xml(
                     out_r.append(r_x)
         return out_r
 
-    # If a header logo sits alongside the first header line (e.g. logo on left, title on right), combine on one clean tabbed row!
+    # If a header logo sits alongside the first header line (e.g
     logo_used = False
     logo_run_xml = ""
     if logo_item and logo_item.get("img_fname"):
@@ -4347,7 +4411,7 @@ def _build_hf_part_xml(
         lb = ln["bbox"]
         p_bdr = bdr_xml if (li == len(lines_list) - 1 and rule_pos == "bottom") or (li == 0 and rule_pos == "top") else ""
         if segs and len(segs) >= 2:
-            # Left + Right (or Left + Center + Right) cleanly pinned with OOXML tab stops!
+            # Left + Right (or Left + Center + Right) cleanly pinned with OOXML
             tabs_xml = f'<w:tabs><w:tab w:val="right" w:pos="{avail_tw}"/></w:tabs>'
             if len(segs) >= 3:
                 tabs_xml = f'<w:tabs><w:tab w:val="center" w:pos="{avail_tw // 2}"/><w:tab w:val="right" w:pos="{avail_tw}"/></w:tabs>'
@@ -4368,7 +4432,7 @@ def _build_hf_part_xml(
             lg = max(0.0, lb[0] - left_m)
             rg = max(0.0, (pw - right_m) - lb[2])
             if logo_run_xml and not logo_used and li == 0 and lg > 60.0:
-                # Logo on left + right-aligned header title on same baseline via right tab stop!
+                # Logo on left + right-aligned header title on same baseline via
                 tabs_xml = f'<w:tabs><w:tab w:val="right" w:pos="{avail_tw}"/></w:tabs>'
                 runs_xml = [logo_run_xml, '<w:r><w:tab/></w:r>'] + _emit_hf_runs(ln["spans"])
                 logo_used = True
@@ -4409,6 +4473,832 @@ def _build_hf_part_xml(
         + f'</w:{root_tag}>'
     )
     return xml_str, part_rels
+
+
+def _get_page_hidden_ocr_rects(page: fitz.Page) -> list:
+    """ISS-109: Detects genuine OCR invisible text rects (PDF render_mode == 3) via PyMuPDF texttrace."""
+    out = []
+    try:
+        for tr in (page.get_texttrace() or []):
+            if tr.get("type") == 3 and tr.get("bbox"):
+                r = fitz.Rect(tr["bbox"])
+                if not r.is_empty and r.width >= 1.0 and r.height >= 1.0:
+                    out.append(r)
+    except Exception:
+        pass
+    return out
+
+
+def _rect_matches_any_ocr_trace(rect: fitz.Rect, hidden_ocr_rects: list, min_ratio: float = 0.35) -> bool:
+    """Cumulative overlap check: PyMuPDF merges adjacent word-level render_mode==3 traces into wider line spans."""
+    if not hidden_ocr_rects or rect.is_empty:
+        return False
+    area = max(1.0, rect.get_area())
+    covered = 0.0
+    for hr in hidden_ocr_rects:
+        if rect.intersects(hr):
+            covered += (rect & hr).get_area()
+            if covered / area >= min_ratio:
+                return True
+    return False
+
+
+def _append_line_span_meta(span_meta: list, ln: dict):
+    for sp in (ln.get("spans") or []):
+        sb = sp.get("bbox")
+        if sb and len(sb) >= 4:
+            span_meta.append((fitz.Rect(sb), sp))
+
+
+def _collect_page_dict_span_meta(page: fitz.Page) -> list:
+    span_meta = []
+    try:
+        tdict = page.get_text("dict", flags=_DOCX_TEXT_FLAGS) or {}
+    except Exception:
+        return span_meta
+    for blk in (tdict.get("blocks") or []):
+        if blk.get("type") != 0:
+            continue
+        for ln in (blk.get("lines") or []):
+            _append_line_span_meta(span_meta, ln)
+    return span_meta
+
+
+def _find_best_overlapping_span(wr: fitz.Rect, span_meta: list):
+    best_sp = None
+    best_ov = 0.0
+    for sr, sp in span_meta:
+        if wr.intersects(sr):
+            ov = (wr & sr).get_area()
+            if ov > best_ov:
+                best_ov = ov
+                best_sp = sp
+    return best_sp
+
+
+def _build_ocr_word_span(w, hidden_ocr_rects: list, native_text_rects: list, span_meta: list):
+    if len(w) < 5:
+        return None
+    txt = _clean_office_text(str(w[4] or "")).strip()
+    if not txt:
+        return None
+    wr = fitz.Rect(float(w[0]), float(w[1]), float(w[2]), float(w[3]))
+    if wr.is_empty or wr.width < 1.0 or wr.height < 1.0:
+        return None
+    if not _rect_matches_any_ocr_trace(wr, hidden_ocr_rects, 0.35):
+        return None
+    wa = max(1.0, wr.get_area())
+    if any(wr.intersects(nr) and ((wr & nr).get_area() / wa) >= 0.45 for nr in native_text_rects):
+        return None
+    best_sp = _find_best_overlapping_span(wr, span_meta)
+    return {
+        "text": txt,
+        "bbox": [float(wr.x0), float(wr.y0), float(wr.x1), float(wr.y1)],
+        "size": float(best_sp.get("size", 11.0)) if best_sp else max(7.0, min(48.0, float(wr.height) * 0.85)),
+        "font": str(best_sp.get("font") or "Helvetica") if best_sp else "Helvetica",
+        "flags": int(best_sp.get("flags", 0) or 0) if best_sp else 0,
+        "color": int(best_sp.get("color", 0) or 0) if best_sp else 0,
+        "render_mode": 3,
+        "_ocr_word": True,
+    }
+
+
+def _extract_page_ocr_hidden_spans(page: fitz.Page, hidden_ocr_rects: list, native_text_rects: list) -> list:
+    """Extract word-level hidden OCR spans not duplicating visible native text."""
+    if not hidden_ocr_rects:
+        return []
+    span_meta = _collect_page_dict_span_meta(page)
+    try:
+        words = page.get_text("words", flags=_DOCX_TEXT_FLAGS) or []
+    except Exception:
+        words = []
+    out = []
+    for w in words:
+        sp = _build_ocr_word_span(w, hidden_ocr_rects, native_text_rects, span_meta)
+        if sp is not None:
+            out.append(sp)
+    return out
+
+
+def _find_tightest_image_entry(sr: fitz.Rect, entry_rects: list) -> int:
+    cx, cy = 0.5 * (sr.x0 + sr.x1), 0.5 * (sr.y0 + sr.y1)
+    best_i = -1
+    best_area = float("inf")
+    for idx, ir in entry_rects:
+        if ir.width < 16.0 or ir.height < 12.0:
+            continue
+        if (ir.x0 - 3.0) <= cx <= (ir.x1 + 3.0) and (ir.y0 - 3.0) <= cy <= (ir.y1 + 3.0):
+            ia = ir.get_area()
+            if ia < best_area:
+                best_area = ia
+                best_i = idx
+    return best_i
+
+
+def _map_ocr_spans_to_image_entries(ocr_spans: list, raw_img_entries: list, page_rect: fitz.Rect) -> tuple:
+    """Assign each OCR span to its tightest enclosing raster image entry."""
+    by_idx = {}
+    unassigned = []
+    if not ocr_spans or not raw_img_entries:
+        return by_idx, list(ocr_spans or [])
+    entry_rects = [(i, (e["rect"] & page_rect)) for i, e in enumerate(raw_img_entries)]
+    for sp in ocr_spans:
+        best_i = _find_tightest_image_entry(fitz.Rect(sp["bbox"]), entry_rects)
+        if best_i >= 0:
+            by_idx.setdefault(best_i, []).append(sp)
+        else:
+            unassigned.append(sp)
+    return by_idx, unassigned
+
+
+def _ocr_span_qualifies_image(spans: list) -> bool:
+    """
+    Gate rule (ISS-109): Only convert an image when OCR actually recognized real readable words inside it.
+    Guards against camera photos with stray 1-2 char OCR noise specks while converting genuine OCR'd scans/screenshots.
+    """
+    if not spans:
+        return False
+    real_words = 0
+    alpha_chars = 0
+    alnum_chars = 0
+    for s in spans:
+        t = _clean_office_text(s.get("text") or "").strip()
+        for tok in t.split():
+            cleaned_tok = re.sub(r'[^A-Za-z0-9\u0900-\u097F]', '', tok)
+            if len(cleaned_tok) >= 2 and any(ch.isalpha() for ch in cleaned_tok):
+                real_words += 1
+            alpha_chars += sum(1 for ch in cleaned_tok if ch.isalpha())
+            alnum_chars += len(cleaned_tok)
+    return (real_words >= 2 and alnum_chars >= 8 and alpha_chars >= 4) or (real_words >= 1 and alpha_chars >= 8)
+
+
+def _sample_patch_bg_rgb(rgb_arr, px0: int, py0: int, px1: int, py1: int, patch):
+    ih, iw = rgb_arr.shape[:2]
+    bx0, by0 = max(0, px0 - 3), max(0, py0 - 3)
+    bx1, by1 = min(iw, px1 + 3), min(ih, py1 + 3)
+    rims = []
+    if by0 < py0:
+        rims.append(rgb_arr[by0:py0, bx0:bx1].reshape(-1, 3))
+    if py1 < by1:
+        rims.append(rgb_arr[py1:by1, bx0:bx1].reshape(-1, 3))
+    if bx0 < px0:
+        rims.append(rgb_arr[py0:py1, bx0:px0].reshape(-1, 3))
+    if px1 < bx1:
+        rims.append(rgb_arr[py0:py1, px1:bx1].reshape(-1, 3))
+    src = np.concatenate(rims, axis=0) if rims else patch.reshape(-1, 3)
+    return np.median(src, axis=0).astype(np.float32)
+
+
+def _estimate_ink_color_and_bold(patch, bg_rgb, py0: int, py1: int, col_int: int, is_bold: bool) -> tuple:
+    dist = np.linalg.norm(patch.astype(np.float32) - bg_rgb, axis=2)
+    ink_mask = dist >= max(30.0, float(np.percentile(dist, 85)) * 0.70)
+    if np.count_nonzero(ink_mask) >= 4:
+        ink_px = patch[ink_mask]
+        ink_d = dist[ink_mask]
+        core = ink_px[ink_d >= float(np.percentile(ink_d, 50))]
+        med = np.median(core if core.size else ink_px, axis=0)
+        rc, gc, bc = int(round(float(med[0]))), int(round(float(med[1]))), int(round(float(med[2])))
+        chroma = max(rc, gc, bc) - min(rc, gc, bc)
+        bg_lum = 0.299 * float(bg_rgb[0]) + 0.587 * float(bg_rgb[1]) + 0.114 * float(bg_rgb[2])
+        if bg_lum >= 128.0 and chroma < 24 and max(rc, gc, bc) < 95:
+            rc, gc, bc = 31, 35, 40
+        elif bg_lum < 110.0 and chroma < 24 and min(rc, gc, bc) > 205:
+            rc, gc, bc = 255, 255, 255
+        col_int = ((rc & 255) << 16) | ((gc & 255) << 8) | (bc & 255)
+    if not is_bold and cv2 is not None and np.count_nonzero(ink_mask) >= 12:
+        try:
+            dt = cv2.distanceTransform(ink_mask.astype(np.uint8) * 255, cv2.DIST_L2, 3)
+            nz = dt[dt > 0]
+            if nz.size > 0 and (float(np.percentile(nz, 80)) / max(8.0, float(py1 - py0))) >= 0.098:
+                is_bold = True
+        except Exception:
+            pass
+    return col_int, is_bold
+
+
+def _sample_ocr_span_visual_style(sp: dict, img_rect: fitz.Rect, rgb_arr, gray_arr) -> dict:
+    """Recover ink color and bold weight for an OCR span from host pixels."""
+    out = dict(sp)
+    out["render_mode"] = 0
+    sr = fitz.Rect(sp["bbox"])
+    orig_flags = int(sp.get("flags", 0) or 0)
+    orig_font = str(sp.get("font") or "Helvetica")
+    is_bold = bool(orig_flags & 16) or ("bold" in orig_font.lower())
+    col_int = int(sp.get("color", 0) or 0)
+
+    if rgb_arr is None or gray_arr is None or img_rect.width <= 1.0 or img_rect.height <= 1.0:
+        if is_bold:
+            out["flags"] = orig_flags | 16
+        return out
+
+    ih, iw = rgb_arr.shape[:2]
+    sx, sy = iw / float(img_rect.width), ih / float(img_rect.height)
+    px0 = max(0, min(iw - 1, int(round((sr.x0 - img_rect.x0) * sx))))
+    py0 = max(0, min(ih - 1, int(round((sr.y0 - img_rect.y0) * sy))))
+    px1 = max(px0 + 1, min(iw, int(round((sr.x1 - img_rect.x0) * sx))))
+    py1 = max(py0 + 1, min(ih, int(round((sr.y1 - img_rect.y0) * sy))))
+    out["_px_bbox"] = (px0, py0, px1, py1)
+    patch = rgb_arr[py0:py1, px0:px1]
+    if patch.size == 0:
+        return out
+
+    bg_rgb = _sample_patch_bg_rgb(rgb_arr, px0, py0, px1, py1, patch)
+    col_int, is_bold = _estimate_ink_color_and_bold(patch, bg_rgb, py0, py1, col_int, is_bold)
+    out["color"] = col_int
+    out["flags"] = (orig_flags | 16) if is_bold else (orig_flags & ~16)
+    if is_bold and "bold" not in orig_font.lower():
+        out["font"] = "Helvetica-Bold"
+    elif not is_bold and orig_font.lower() in ("helv", ""):
+        out["font"] = "Helvetica"
+    return out
+
+
+def _ocr_cluster_1d_positions(proj_1d, min_len_px: float, cluster_gap: int = 8) -> list:
+    idxs = np.where(proj_1d >= min_len_px)[0]
+    if idxs.size == 0:
+        return []
+    pos = []
+    grp = [int(idxs[0])]
+    for v in idxs[1:]:
+        if int(v) - grp[-1] <= cluster_gap:
+            grp.append(int(v))
+        else:
+            pos.append(float(sum(grp)) / len(grp))
+            grp = [int(v)]
+    pos.append(float(sum(grp)) / len(grp))
+    return pos
+
+
+def _ocr_sample_region_fill_hex(rgb_arr, paper_rgb, x0: int, y0: int, x1: int, y1: int) -> str:
+    """Samples clean interior fill hex distinct from page paper (returns '' when same as paper)."""
+    if rgb_arr is None or x1 <= x0 + 6 or y1 <= y0 + 6:
+        return ""
+    ih, iw = rgb_arr.shape[:2]
+    rx0, ry0 = max(0, x0 + 4), max(0, y0 + 4)
+    rx1, ry1 = min(iw, x1 - 4), min(ih, y1 - 4)
+    if rx1 <= rx0 + 4 or ry1 <= ry0 + 4:
+        return ""
+    # Sample interior perimeter strips so dark text inside the card does
+    band = max(3, min(10, (rx1 - rx0) // 6, (ry1 - ry0) // 6))
+    strips = [
+        rgb_arr[ry0:ry0 + band, rx0:rx1].reshape(-1, 3),
+        rgb_arr[ry1 - band:ry1, rx0:rx1].reshape(-1, 3),
+        rgb_arr[ry0:ry1, rx0:rx0 + band].reshape(-1, 3),
+        rgb_arr[ry0:ry1, rx1 - band:rx1].reshape(-1, 3),
+    ]
+    all_px = np.concatenate([s for s in strips if s.size > 0], axis=0)
+    if all_px.size == 0:
+        return ""
+    med = np.median(all_px, axis=0)
+    if paper_rgb is not None and float(np.linalg.norm(med - paper_rgb)) < 16.0:
+        return ""
+    return f"{int(round(float(med[0]))):02X}{int(round(float(med[1]))):02X}{int(round(float(med[2]))):02X}"
+
+
+def _ocr_infer_columns_from_spans(spans: list, tx_pt: float, tw_pt: float) -> list:
+    """Infers consistent vertical column split points for horizontal-ruled or borderless OCR tables."""
+    if len(spans) < 4:
+        return []
+    # Build horizontal coverage histogram in 2pt bins across the table width
+    n_bins = max(16, int(math.ceil(tw_pt / 2.0)))
+    cov = [0] * n_bins
+    for sp in spans:
+        b0 = max(0, min(n_bins - 1, int((float(sp["bbox"][0]) - tx_pt) / 2.0)))
+        b1 = max(b0 + 1, min(n_bins, int(math.ceil((float(sp["bbox"][2]) - tx_pt) / 2.0))))
+        for bi in range(b0, b1):
+            cov[bi] += 1
+    # Locate wide zero-coverage gutters (>= 12pt = 6 bins) strictly
+    nz = [i for i, c in enumerate(cov) if c > 0]
+    if not nz:
+        return []
+    lo_b, hi_b = nz[0], nz[-1]
+    splits = []
+    run_start = -1
+    for bi in range(lo_b, hi_b + 1):
+        if cov[bi] == 0:
+            if run_start < 0:
+                run_start = bi
+        else:
+            if run_start >= 0 and (bi - run_start) >= 6:
+                splits.append(tx_pt + (run_start + bi) * 1.0)
+            run_start = -1
+    if not splits:
+        return []
+    return [tx_pt] + splits + [tx_pt + tw_pt]
+
+
+def _ocr_spans_inside_rect(enriched_spans: list, used_ids: set, r_pdf: fitz.Rect, pad: float = 3.0) -> list:
+    return [
+        sp for sp in enriched_spans
+        if id(sp) not in used_ids
+        and (r_pdf.x0 - pad) <= 0.5 * (sp["bbox"][0] + sp["bbox"][2]) <= (r_pdf.x1 + pad)
+        and (r_pdf.y0 - pad) <= 0.5 * (sp["bbox"][1] + sp["bbox"][3]) <= (r_pdf.y1 + pad)
+    ]
+
+
+def _ocr_pad_axis_edges(positions: list, span_px: int) -> list:
+    if not positions:
+        return positions
+    if positions[0] > 12:
+        positions.insert(0, 0.0)
+    if (span_px - positions[-1]) > 12:
+        positions.append(float(span_px))
+    return positions
+
+
+def _ocr_build_ruled_table_struct(ctx: dict, tx: int, ty: int, r_pdf: fitz.Rect, inside: list, row_ys: list, col_xs: list, inferred_cols: list, is_full_grid: bool):
+    n_r = len(row_ys) - 1
+    sx_pt, sy_pt = ctx["sx_pt"], ctx["sy_pt"]
+    img_rect = ctx["img_rect"]
+    col_xs_pt = [img_rect.x0 + (tx + cx) * sx_pt for cx in col_xs] if is_full_grid else inferred_cols
+    col_xs_px = [tx + cx for cx in col_xs] if is_full_grid else [(cx_pt - img_rect.x0) / max(1e-6, sx_pt) for cx_pt in inferred_cols]
+    n_c = len(col_xs_pt) - 1
+    if not (2 <= n_r <= 80 and 2 <= n_c <= 18):
+        return None
+    row_ys_pt = [img_rect.y0 + (ty + ry) * sy_pt for ry in row_ys]
+    row_ys_px = [ty + ry for ry in row_ys]
+    cells = [[[] for _ in range(n_c)] for _ in range(n_r)]
+    fills = [["" for _ in range(n_c)] for _ in range(n_r)]
+    for sp in inside:
+        scx = 0.5 * (sp["bbox"][0] + sp["bbox"][2])
+        scy = 0.5 * (sp["bbox"][1] + sp["bbox"][3])
+        rh = min(range(n_r), key=lambda r: 0.0 if row_ys_pt[r] <= scy <= row_ys_pt[r + 1] else min(abs(scy - row_ys_pt[r]), abs(scy - row_ys_pt[r + 1])))
+        ch = min(range(n_c), key=lambda c: 0.0 if col_xs_pt[c] <= scx <= col_xs_pt[c + 1] else min(abs(scx - col_xs_pt[c]), abs(scx - col_xs_pt[c + 1])))
+        cells[rh][ch].append(sp)
+    for rr in range(n_r):
+        for cc in range(n_c):
+            fills[rr][cc] = _ocr_sample_region_fill_hex(
+                ctx["rgb_arr"], ctx["paper_rgb"],
+                int(col_xs_px[cc]), int(row_ys_px[rr]),
+                int(col_xs_px[cc + 1]), int(row_ys_px[rr + 1]),
+            )
+    return {
+        "rect": r_pdf, "row_ys_pt": row_ys_pt, "col_xs_pt": col_xs_pt,
+        "cells": cells, "fills": fills, "style": "grid" if is_full_grid else "h_ruled",
+    }
+
+
+def _ocr_classify_ruled_contour(ctx: dict, rect_px: tuple, h_lines, v_lines, consumed_px: list, enriched_spans: list, res: dict):
+    tx, ty, tw_px, th_px = rect_px
+    if any(abs(tx - a) <= 6 and abs(ty - b) <= 6 and abs((tx + tw_px) - c) <= 6 and abs((ty + th_px) - d) <= 6 for (a, b, c, d) in consumed_px):
+        return
+    r_pdf = ctx["px_to_pdf"](tx, ty, tx + tw_px, ty + th_px)
+    inside = _ocr_spans_inside_rect(enriched_spans, res["used_span_ids"], r_pdf, pad=3.0)
+    if not inside:
+        return
+    ih, iw = ctx["ih"], ctx["iw"]
+    row_ys = _ocr_pad_axis_edges(_ocr_cluster_1d_positions(h_lines[ty:ty + th_px, tx:tx + tw_px].sum(axis=1) / 255.0, max(20.0, tw_px * 0.28), max(6, int(ih * 0.006))), th_px)
+    col_xs = _ocr_pad_axis_edges(_ocr_cluster_1d_positions(v_lines[ty:ty + th_px, tx:tx + tw_px].sum(axis=0) / 255.0, max(16.0, th_px * 0.24), max(6, int(iw * 0.007))), tw_px)
+    is_full_grid = (len(row_ys) >= 3 and len(col_xs) >= 3 and len(inside) >= 2)
+    inferred_cols = _ocr_infer_columns_from_spans(inside, r_pdf.x0, r_pdf.width) if (not is_full_grid and len(row_ys) >= 3 and len(inside) >= 4) else []
+    if is_full_grid or len(inferred_cols) >= 3:
+        tbl = _ocr_build_ruled_table_struct(ctx, tx, ty, r_pdf, inside, row_ys, col_xs, inferred_cols, is_full_grid)
+        if tbl is not None:
+            res["used_span_ids"].update(id(sp) for sp in inside)
+            res["tables"].append(tbl)
+            consumed_px.append((tx, ty, tx + tw_px, ty + th_px))
+        return
+    if len(row_ys) >= 2 and len(col_xs) >= 2 and not any((r_pdf & t["rect"]).get_area() >= 0.35 * max(1.0, t["rect"].get_area()) for t in res["tables"]):
+        fill_hex = _ocr_sample_region_fill_hex(ctx["rgb_arr"], ctx["paper_rgb"], tx, ty, tx + tw_px, ty + th_px)
+        if tw_px > iw * 0.88 and th_px > ih * 0.72 and not fill_hex:
+            return
+        res["used_span_ids"].update(id(sp) for sp in inside)
+        res["boxes"].append({"rect": r_pdf, "spans": inside, "fill_hex": fill_hex, "stroke_hex": fill_hex or "CBD5E1"})
+        consumed_px.append((tx, ty, tx + tw_px, ty + th_px))
+
+
+def _ocr_detect_ruled_structures(ctx: dict, enriched_spans: list, res: dict):
+    gray_arr, iw, ih = ctx["gray_arr"], ctx["iw"], ctx["ih"]
+    if gray_arr is None or cv2 is None or iw < 60 or ih < 40:
+        return None
+    try:
+        bw = cv2.adaptiveThreshold(cv2.GaussianBlur(gray_arr, (3, 3), 0), 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 25, 9)
+        h_lines = cv2.morphologyEx(bw, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (max(26, iw // 18), 1)))
+        v_lines = cv2.morphologyEx(bw, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, max(22, ih // 20))))
+        grid_u = cv2.dilate(cv2.bitwise_or(h_lines, v_lines), cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5)), iterations=1)
+        contours, _ = cv2.findContours(grid_u, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
+        cands = []
+        for cnt in contours:
+            tx, ty, tw_px, th_px = cv2.boundingRect(cnt)
+            if tw_px >= max(36, int(iw * 0.14)) and th_px >= max(18, int(ih * 0.035)) and not (tw_px > iw * 0.96 and th_px > ih * 0.96):
+                cands.append((tx, ty, tw_px, th_px))
+        cands.sort(key=lambda r: r[2] * r[3])
+        consumed_px = []
+        for rect_px in cands:
+            _ocr_classify_ruled_contour(ctx, rect_px, h_lines, v_lines, consumed_px, enriched_spans, res)
+        return grid_u
+    except Exception as exc_og:
+        LOGGER.debug("OCR raster table/box detection notice: %s", exc_og)
+        return None
+
+
+def _ocr_try_add_shaded_box(ctx: dict, cnt, existing: list, enriched_spans: list, res: dict):
+    iw, ih = ctx["iw"], ctx["ih"]
+    bx, by, bw_px, bh_px = cv2.boundingRect(cnt)
+    if bw_px < max(54, int(iw * 0.16)) or bh_px < max(24, int(ih * 0.035)) or (bw_px > iw * 0.94 and bh_px > ih * 0.86):
+        return
+    if (float(cv2.contourArea(cnt)) / float(max(1, bw_px * bh_px))) < 0.72:
+        return
+    r_pdf = ctx["px_to_pdf"](bx, by, bx + bw_px, by + bh_px)
+    if any((r_pdf & er).get_area() >= 0.30 * max(1.0, min(r_pdf.get_area(), er.get_area())) for er in existing):
+        return
+    inside = _ocr_spans_inside_rect(enriched_spans, res["used_span_ids"], r_pdf, pad=2.0)
+    fill_hex = _ocr_sample_region_fill_hex(ctx["rgb_arr"], ctx["paper_rgb"], bx, by, bx + bw_px, by + bh_px) if inside else ""
+    if inside and fill_hex:
+        res["used_span_ids"].update(id(sp) for sp in inside)
+        res["boxes"].append({"rect": r_pdf, "spans": inside, "fill_hex": fill_hex, "stroke_hex": fill_hex})
+        existing.append(r_pdf)
+
+
+def _ocr_detect_shaded_boxes(ctx: dict, enriched_spans: list, res: dict):
+    rgb_arr, paper_rgb, iw, ih = ctx["rgb_arr"], ctx["paper_rgb"], ctx["iw"], ctx["ih"]
+    if rgb_arr is None or cv2 is None or paper_rgb is None or iw < 60 or ih < 40:
+        return
+    try:
+        diff_bg = np.linalg.norm(rgb_arr.astype(np.float32) - paper_rgb.astype(np.float32), axis=2)
+        tinted = (diff_bg >= 22.0).astype(np.uint8) * 255
+        tinted = cv2.morphologyEx(tinted, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (19, 13)))
+        tinted = cv2.morphologyEx(tinted, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (15, 11)))
+        scnts, _ = cv2.findContours(tinted, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    except Exception as exc_sh:
+        LOGGER.debug("OCR shaded card detection notice: %s", exc_sh)
+        return
+    existing = [t["rect"] for t in res["tables"]] + [b["rect"] for b in res["boxes"]]
+    for cnt in scnts:
+        _ocr_try_add_shaded_box(ctx, cnt, existing, enriched_spans, res)
+
+
+def _ocr_flush_borderless_run(buf: list, res: dict):
+    if len(buf) < 3:
+        return
+    flat_sp = [sp for ln in buf for sp in ln["spans"]]
+    rx0 = min(ln["bbox"][0] for ln in buf)
+    ry0 = min(ln["bbox"][1] for ln in buf)
+    rx1 = max(ln["bbox"][2] for ln in buf)
+    ry1 = max(ln["bbox"][3] for ln in buf)
+    cols_pt = _ocr_infer_columns_from_spans(flat_sp, rx0 - 2.0, (rx1 - rx0) + 4.0)
+    if len(cols_pt) < 3 or len(cols_pt) > 12:
+        return
+    n_r, n_c = len(buf), len(cols_pt) - 1
+    cells = [[[] for _ in range(n_c)] for _ in range(n_r)]
+    for ri, ln in enumerate(buf):
+        for sp in ln["spans"]:
+            scx = 0.5 * (sp["bbox"][0] + sp["bbox"][2])
+            ch = min(range(n_c), key=lambda c: 0.0 if cols_pt[c] <= scx <= cols_pt[c + 1] else min(abs(scx - cols_pt[c]), abs(scx - cols_pt[c + 1])))
+            cells[ri][ch].append(sp)
+    multi_rows = sum(1 for row in cells if sum(1 for cell in row if cell) >= 2)
+    if multi_rows < max(3, int(n_r * 0.65)):
+        return
+    res["used_span_ids"].update(id(sp) for sp in flat_sp)
+    res["tables"].append({
+        "rect": fitz.Rect(rx0, ry0, rx1, ry1),
+        "row_ys_pt": [ln["bbox"][1] for ln in buf] + [buf[-1]["bbox"][3]],
+        "col_xs_pt": cols_pt,
+        "cells": cells,
+        "fills": [["" for _ in range(n_c)] for _ in range(n_r)],
+        "style": "borderless",
+    })
+
+
+def _ocr_detect_borderless_tables(enriched_spans: list, res: dict):
+    rem_spans = [sp for sp in enriched_spans if id(sp) not in res["used_span_ids"]]
+    if len(rem_spans) < 6:
+        return
+    rem_lines = _merge_same_baseline_lines([{"bbox": sp["bbox"], "spans": [sp]} for sp in rem_spans], tab_gap_pt=22.0)
+    run_buf = []
+    for ln in rem_lines:
+        segs = ln.get("_tab_segments")
+        if segs and len(segs) >= 2:
+            if run_buf and (ln["bbox"][1] - run_buf[-1]["bbox"][3]) > max(22.0, run_buf[-1]["_size"] * 2.4):
+                _ocr_flush_borderless_run(run_buf, res)
+                run_buf = []
+            run_buf.append(ln)
+        else:
+            _ocr_flush_borderless_run(run_buf, res)
+            run_buf = []
+    _ocr_flush_borderless_run(run_buf, res)
+
+
+def _ocr_build_non_text_mask(ctx: dict, grid_mask, enriched_spans: list, tables: list):
+    iw, ih = ctx["iw"], ctx["ih"]
+    bw_g = cv2.adaptiveThreshold(cv2.GaussianBlur(ctx["gray_arr"], (3, 3), 0), 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 25, 11)
+    if grid_mask is not None:
+        bw_g[grid_mask > 0] = 0
+    for sp in enriched_spans:
+        pb = sp.get("_px_bbox")
+        if pb:
+            bw_g[max(0, pb[1] - 5):min(ih, pb[3] + 5), max(0, pb[0] - 6):min(iw, pb[2] + 6)] = 0
+    img_rect, sx_pt, sy_pt = ctx["img_rect"], ctx["sx_pt"], ctx["sy_pt"]
+    for t in tables:
+        tr = t["rect"]
+        bw_g[max(0, int((tr.y0 - img_rect.y0) / max(1e-6, sy_pt)) - 3):min(ih, int((tr.y1 - img_rect.y0) / max(1e-6, sy_pt)) + 3),
+             max(0, int((tr.x0 - img_rect.x0) / max(1e-6, sx_pt)) - 3):min(iw, int((tr.x1 - img_rect.x0) / max(1e-6, sx_pt)) + 3)] = 0
+    bw_g = cv2.morphologyEx(bw_g, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (11, 11)))
+    return cv2.morphologyEx(bw_g, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5)))
+
+
+def _ocr_detect_graphic_cutouts(ctx: dict, pil_img: Image.Image, grid_mask, enriched_spans: list, res: dict):
+    iw, ih = ctx["iw"], ctx["ih"]
+    if ctx["rgb_arr"] is None or ctx["gray_arr"] is None or cv2 is None or iw < 80 or ih < 60:
+        return
+    try:
+        bw_g = _ocr_build_non_text_mask(ctx, grid_mask, enriched_spans, res["tables"])
+        g_cnts, _ = cv2.findContours(bw_g, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    except Exception as exc_gx:
+        LOGGER.debug("OCR non-text graphic cutout notice: %s", exc_gx)
+        return
+    for cnt in g_cnts:
+        gx, gy, gw, gh = cv2.boundingRect(cnt)
+        if gw < 24 or gh < 18 or (gw * gh) < 620 or (gw * gh) > (iw * ih * 0.25):
+            continue
+        if (float(np.count_nonzero(bw_g[gy:gy + gh, gx:gx + gw])) / float(max(1, gw * gh))) < 0.16:
+            continue
+        g_pdf = ctx["px_to_pdf"](gx, gy, gx + gw, gy + gh)
+        if any(g_pdf.intersects(fitz.Rect(sp["bbox"])) for sp in enriched_spans):
+            continue
+        buf_g = io.BytesIO()
+        pil_img.crop((max(0, gx - 2), max(0, gy - 2), min(iw, gx + gw + 2), min(ih, gy + gh + 2))).save(buf_g, format="PNG")
+        res["graphics"].append({"rect": g_pdf, "png": buf_g.getvalue()})
+
+
+def _detect_ocr_raster_structures(pil_img: Image.Image, img_rect: fitz.Rect, enriched_spans: list) -> dict:
+    """Detect tables, bordered/shaded boxes, and graphic cutouts inside an OCR image."""
+    res = {"tables": [], "boxes": [], "graphics": [], "used_span_ids": set()}
+    if not enriched_spans:
+        return res
+    rgb_arr = np.array(pil_img.convert("RGB"), dtype=np.uint8) if np is not None else None
+    gray_arr = cv2.cvtColor(rgb_arr, cv2.COLOR_RGB2GRAY) if (rgb_arr is not None and cv2 is not None) else None
+    ih, iw = (rgb_arr.shape[:2] if rgb_arr is not None else (pil_img.height, pil_img.width))
+    sx_pt = float(img_rect.width) / float(max(1, iw))
+    sy_pt = float(img_rect.height) / float(max(1, ih))
+    paper_rgb = None
+    if rgb_arr is not None:
+        flat = rgb_arr.reshape(-1, 3)
+        luma = flat.mean(axis=1)
+        bright = flat[luma >= np.percentile(luma, 65)]
+        paper_rgb = np.median(bright, axis=0) if bright.size else np.array([250.0, 250.0, 250.0])
+    ctx = {
+        "rgb_arr": rgb_arr, "gray_arr": gray_arr, "paper_rgb": paper_rgb,
+        "ih": ih, "iw": iw, "sx_pt": sx_pt, "sy_pt": sy_pt, "img_rect": img_rect,
+        "px_to_pdf": lambda a, b, c, d: fitz.Rect(img_rect.x0 + a * sx_pt, img_rect.y0 + b * sy_pt, img_rect.x0 + c * sx_pt, img_rect.y0 + d * sy_pt),
+    }
+    grid_mask = _ocr_detect_ruled_structures(ctx, enriched_spans, res)
+    _ocr_detect_shaded_boxes(ctx, enriched_spans, res)
+    _ocr_detect_borderless_tables(enriched_spans, res)
+    _ocr_detect_graphic_cutouts(ctx, pil_img, grid_mask, enriched_spans, res)
+    return res
+
+
+def _ocr_table_cell_align(ln: dict, c_x0: float, c_x1: float) -> str:
+    l_txt = (ln.get("_text") or "").strip()
+    lx0, lx1 = float(ln["bbox"][0]), float(ln["bbox"][2])
+    lg, rg = max(0.0, lx0 - c_x0), max(0.0, c_x1 - lx1)
+    if re.match(r'^[\$\u20b9\u20ac\u00a3\-+]?\d[\d,\.]*%?$', l_txt) and lg > rg + 8.0:
+        return "right"
+    if abs(0.5 * (lx0 + lx1) - 0.5 * (c_x0 + c_x1)) <= 8.0 and lg > 10.0 and rg > 10.0:
+        return "center"
+    return "left"
+
+
+def _build_ocr_table_cell_xml(c_spans: list, f_hex: str, c_tw: int, c_x0: float, c_x1: float, annot_overlays: list) -> str:
+    shd = f'<w:shd w:val="clear" w:color="auto" w:fill="{f_hex}"/>' if f_hex else ''
+    c_lines = _merge_same_baseline_lines([{"bbox": sp["bbox"], "spans": [sp]} for sp in c_spans], tab_gap_pt=40.0) if c_spans else []
+    p_xmls = []
+    for ln in c_lines:
+        runs = _extract_rich_runs_from_lines([ln], annot_overlays, preserve_breaks=False)
+        if runs:
+            jc = _ocr_table_cell_align(ln, c_x0, c_x1)
+            p_xmls.append(f'<w:p><w:pPr><w:spacing w:before="20" w:after="40"/><w:jc w:val="{jc}"/></w:pPr>{"".join(runs)}</w:p>')
+    if not p_xmls:
+        p_xmls.append('<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:p>')
+    return (
+        f'<w:tc><w:tcPr><w:tcW w:w="{c_tw}" w:type="dxa"/>{shd}'
+        f'<w:tcMar><w:top w:w="70" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="70" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tcMar>'
+        f'<w:vAlign w:val="center"/></w:tcPr>{"".join(p_xmls)}</w:tc>'
+    )
+
+
+def _build_ocr_table_row_xml(r: int, row_cells: list, row_fills: list, col_tws: list, col_xs: list, style: str, annot_overlays: list) -> str:
+    tr_pr = '<w:trPr><w:tblHeader/></w:trPr>' if r == 0 else ''
+    tc_xmls = []
+    for c, c_spans in enumerate(row_cells):
+        f_hex = row_fills[c] if c < len(row_fills) else ""
+        if r == 0 and not f_hex and style != "borderless":
+            f_hex = "F1F5F9"
+        tc_xmls.append(_build_ocr_table_cell_xml(c_spans, f_hex, col_tws[c], float(col_xs[c]), float(col_xs[c + 1]), annot_overlays))
+    return f'<w:tr>{tr_pr}{"".join(tc_xmls)}</w:tr>'
+
+
+def _build_ocr_table_docx_xml(tbl_struct: dict, avail_w_pt: float, annot_overlays: list) -> str:
+    """Render a detected OCR table into native OOXML <w:tbl>."""
+    col_xs, cells, fills = tbl_struct["col_xs_pt"], tbl_struct["cells"], tbl_struct["fills"]
+    style = tbl_struct.get("style", "grid")
+    n_r, n_c = len(cells), len(col_xs) - 1
+    if n_r < 1 or n_c < 1:
+        return ""
+    raw_ws = [max(24.0, float(col_xs[c + 1] - col_xs[c])) for c in range(n_c)]
+    tot_raw = max(1.0, sum(raw_ws))
+    tot_tw = max(1200, int(round(min(avail_w_pt, max(avail_w_pt * 0.55, float(tbl_struct["rect"].width))) * 20.0)))
+    col_tws = [max(420, int(round(tot_tw * (w / tot_raw)))) for w in raw_ws]
+    bdr_color = "94A3B8" if style == "grid" else "CBD5E1"
+    v_bdr = f'<w:left w:val="single" w:sz="4" w:space="0" w:color="{bdr_color}"/><w:right w:val="single" w:sz="4" w:space="0" w:color="{bdr_color}"/>' if style == "grid" else '<w:left w:val="none"/><w:right w:val="none"/>'
+    iv_bdr = f'<w:insideV w:val="single" w:sz="4" w:space="0" w:color="{bdr_color}"/>' if style == "grid" else '<w:insideV w:val="none"/>'
+    tbl_bdr = (
+        f'<w:tblBorders>'
+        f'<w:top w:val="single" w:sz="6" w:space="0" w:color="{bdr_color}"/>'
+        f'<w:bottom w:val="single" w:sz="6" w:space="0" w:color="{bdr_color}"/>'
+        f'<w:insideH w:val="single" w:sz="4" w:space="0" w:color="{bdr_color}"/>'
+        f'{v_bdr}{iv_bdr}</w:tblBorders>'
+    )
+    grid_xml = ''.join(f'<w:gridCol w:w="{tw}"/>' for tw in col_tws)
+    tr_xmls = [_build_ocr_table_row_xml(r, cells[r], fills[r] if r < len(fills) else [], col_tws, col_xs, style, annot_overlays) for r in range(n_r)]
+    return f'<w:tbl><w:tblPr><w:tblW w:w="{tot_tw}" w:type="dxa"/>{tbl_bdr}</w:tblPr><w:tblGrid>{grid_xml}</w:tblGrid>{"".join(tr_xmls)}</w:tbl>'
+
+
+def _build_ocr_box_cell_xml(bx: dict, cw_tw: int, body_median_sz: float, page_rect: fitz.Rect, annot_overlays: list) -> str:
+    br = bx["rect"]
+    fhex = bx.get("fill_hex") or ""
+    shex = bx.get("stroke_hex") or (fhex or "CBD5E1")
+    shd = f'<w:shd w:val="clear" w:color="auto" w:fill="{fhex}"/>' if fhex else ''
+    bdr = (
+        f'<w:tcBorders>'
+        f'<w:top w:val="single" w:sz="6" w:space="0" w:color="{shex}"/>'
+        f'<w:left w:val="single" w:sz="6" w:space="0" w:color="{shex}"/>'
+        f'<w:bottom w:val="single" w:sz="6" w:space="0" w:color="{shex}"/>'
+        f'<w:right w:val="single" w:sz="6" w:space="0" w:color="{shex}"/></w:tcBorders>'
+    )
+    b_lines = _merge_same_baseline_lines([{"bbox": sp["bbox"], "spans": [sp]} for sp in bx["spans"]], tab_gap_pt=24.0)
+    b_pgs = _reconstruct_paragraphs_from_lines(b_lines, br.x0 + 4.0, br.x1 - 4.0, body_median_sz, [], page_rect)
+    p_xmls = [
+        f'<w:p><w:pPr><w:spacing w:before="0" w:after="80" w:line="252" w:lineRule="auto"/></w:pPr>{"".join(runs)}</w:p>'
+        for runs in (_extract_rich_runs_from_lines(pg, annot_overlays, preserve_breaks=False) for pg in b_pgs) if runs
+    ] or ['<w:p/>']
+    return (
+        f'<w:tc><w:tcPr><w:tcW w:w="{cw_tw}" w:type="dxa"/>{shd}{bdr}'
+        f'<w:tcMar><w:top w:w="120" w:type="dxa"/><w:left w:w="150" w:type="dxa"/><w:bottom w:w="120" w:type="dxa"/><w:right w:w="150" w:type="dxa"/></w:tcMar>'
+        f'<w:vAlign w:val="top"/></w:tcPr>{"".join(p_xmls)}</w:tc>'
+    )
+
+
+def _build_ocr_box_row_docx_xml(box_row: list, avail_w_pt: float, body_median_sz: float, page_rect: fitz.Rect, annot_overlays: list) -> str:
+    """Render horizontally aligned OCR boxes as a styled OOXML row."""
+    n_b = len(box_row)
+    if n_b == 0:
+        return ""
+    total_tw = max(1200, int(round(avail_w_pt * 20.0)))
+    gut_tw = 180 if n_b > 1 else 0
+    sum_w = max(1.0, sum(float(b["rect"].width) for b in box_row))
+    avail_tw = max(1000, total_tw - (n_b - 1) * gut_tw)
+    grid_cols, tc_xmls = [], []
+    for bi, bx in enumerate(box_row):
+        cw_tw = max(900, int(round(avail_tw * (float(bx["rect"].width) / sum_w))))
+        if bi > 0:
+            grid_cols.append(f'<w:gridCol w:w="{gut_tw}"/>')
+            tc_xmls.append(
+                f'<w:tc><w:tcPr><w:tcW w:w="{gut_tw}" w:type="dxa"/>'
+                f'<w:tcBorders><w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/><w:right w:val="none"/></w:tcBorders></w:tcPr>'
+                f'<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:p></w:tc>'
+            )
+        grid_cols.append(f'<w:gridCol w:w="{cw_tw}"/>')
+        tc_xmls.append(_build_ocr_box_cell_xml(bx, cw_tw, body_median_sz, page_rect, annot_overlays))
+    return (
+        f'<w:tbl><w:tblPr><w:tblW w:w="{total_tw}" w:type="dxa"/>'
+        f'<w:tblBorders><w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/><w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/></w:tblBorders>'
+        f'</w:tblPr><w:tblGrid>{"".join(grid_cols)}</w:tblGrid><w:tr>{"".join(tc_xmls)}</w:tr></w:tbl>'
+    )
+
+
+def _ocr_group_horizontal_rows(items: list, min_ov: float, max_x_gap: float) -> list:
+    ordered = sorted(items, key=lambda it: (round(it["rect"].y0, 1), round(it["rect"].x0, 1)))
+    used, rows = set(), []
+    for i, a in enumerate(ordered):
+        if i in used:
+            continue
+        row = [a]
+        used.add(i)
+        for j in range(i + 1, len(ordered)):
+            if j in used:
+                continue
+            b = ordered[j]
+            ov_y = min(a["rect"].y1, b["rect"].y1) - max(a["rect"].y0, b["rect"].y0)
+            if ov_y >= min_ov * max(1.0, min(a["rect"].height, b["rect"].height)) and (b["rect"].x0 >= a["rect"].x1 - max_x_gap or a["rect"].x0 >= b["rect"].x1 - max_x_gap):
+                row.append(b)
+                used.add(j)
+        row.sort(key=lambda it: it["rect"].x0)
+        rows.append(row)
+    return rows
+
+
+def _ocr_emit_table_rows(tables: list, avail_w_pt: float, annot_overlays: list, tables_exported_box: list, out_elems: list):
+    for pair in _ocr_group_horizontal_rows(tables, 0.40, 4.0):
+        if len(pair) == 1:
+            t_xml = _build_ocr_table_docx_xml(pair[0], avail_w_pt, annot_overlays)
+            if t_xml:
+                tables_exported_box[0] += 1
+                out_elems.append((pair[0]["rect"], "table", t_xml))
+            continue
+        gut_tw, tot_tw = 180, int(round(avail_w_pt * 20.0))
+        sub_w = max(120.0, (avail_w_pt - (len(pair) - 1) * 10.0) / float(len(pair)))
+        c_tw = max(1000, (tot_tw - (len(pair) - 1) * gut_tw) // len(pair))
+        gcols, tcs, union_r = [], [], fitz.Rect(pair[0]["rect"])
+        for pi_t, tp in enumerate(pair):
+            union_r |= tp["rect"]
+            sub_xml = _build_ocr_table_docx_xml(tp, sub_w, annot_overlays)
+            if sub_xml:
+                tables_exported_box[0] += 1
+            if pi_t > 0:
+                gcols.append(f'<w:gridCol w:w="{gut_tw}"/>')
+                tcs.append(f'<w:tc><w:tcPr><w:tcW w:w="{gut_tw}" w:type="dxa"/></w:tcPr><w:p/></w:tc>')
+            gcols.append(f'<w:gridCol w:w="{c_tw}"/>')
+            tcs.append(f'<w:tc><w:tcPr><w:tcW w:w="{c_tw}" w:type="dxa"/><w:vAlign w:val="top"/></w:tcPr>{sub_xml or ""}<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:p></w:tc>')
+        outer_xml = (
+            f'<w:tbl><w:tblPr><w:tblW w:w="{tot_tw}" w:type="dxa"/>'
+            f'<w:tblBorders><w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/><w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/></w:tblBorders>'
+            f'</w:tblPr><w:tblGrid>{"".join(gcols)}</w:tblGrid><w:tr>{"".join(tcs)}</w:tr></w:tbl>'
+        )
+        out_elems.append((union_r, "table", outer_xml))
+
+
+def _ocr_emit_box_rows(boxes: list, avail_w_pt: float, body_median_sz: float, page_rect: fitz.Rect, annot_overlays: list, out_elems: list):
+    for brow in _ocr_group_horizontal_rows(boxes, 0.45, 6.0):
+        b_union = fitz.Rect(brow[0]["rect"])
+        for bx in brow[1:]:
+            b_union |= bx["rect"]
+        b_xml = _build_ocr_box_row_docx_xml(brow, avail_w_pt, body_median_sz, page_rect, annot_overlays)
+        if b_xml:
+            out_elems.append((b_union, "table", b_xml))
+
+
+def _ocr_emit_free_paragraphs(rem_spans: list, img_rect: fitz.Rect, left_m: float, col_right_edge: float, avail_w_pt: float, body_median_sz: float, page_rect: fitz.Rect, annot_overlays: list, out_elems: list):
+    if not rem_spans:
+        return
+    rem_lines = _merge_same_baseline_lines([{"bbox": sp["bbox"], "spans": [sp]} for sp in rem_spans], tab_gap_pt=24.0)
+    reg_left, reg_right = max(left_m, float(img_rect.x0)), min(col_right_edge, float(img_rect.x1))
+    if reg_right - reg_left < 120.0:
+        reg_left, reg_right = left_m, col_right_edge
+    ocr_med_sz = sorted(ln["_size"] for ln in rem_lines)[len(rem_lines) // 2] if rem_lines else body_median_sz
+    col_mid = left_m + 0.5 * avail_w_pt
+    for pg in _reconstruct_paragraphs_from_lines(rem_lines, reg_left, reg_right, ocr_med_sz, [], page_rect):
+        runs_xml = _extract_rich_runs_from_lines(pg, annot_overlays, preserve_breaks=False)
+        if not runs_xml:
+            continue
+        pr = fitz.Rect(min(l["bbox"][0] for l in pg), min(l["bbox"][1] for l in pg), max(l["bbox"][2] for l in pg), max(l["bbox"][3] for l in pg))
+        lg, rg = max(0.0, pr.x0 - left_m), max(0.0, col_right_edge - pr.x1)
+        if abs(0.5 * (pr.x0 + pr.x1) - col_mid) <= 12.0 and lg > 28.0 and rg > 28.0 and len(pg) <= 2:
+            jc = "center"
+        elif lg > 72.0 and rg <= 18.0 and len(pg) <= 2:
+            jc = "right"
+        else:
+            jc = "left"
+        ind_xml = f'<w:ind w:left="{int(round(lg * 20.0))}"/>' if (jc == "left" and 8.0 < lg < avail_w_pt * 0.65) else ""
+        out_elems.append((pr, "text", {"jc": jc, "ind": ind_xml, "tabs": "", "shd": "", "p_bdr": "", "line_tw": 252, "runs": "".join(runs_xml)}))
+
+
+def _ocr_emit_graphics(graphics: list, page_rect: fitz.Rect, left_m: float, col_right_edge: float, avail_w_pt: float, register_media_fn, next_rid_box: list, doc_rels: list, doc_pr_id_box: list, out_elems: list):
+    for g in graphics:
+        gr = g["rect"] & page_rect
+        if gr.width < 10.0 or gr.height < 8.0:
+            continue
+        fname = register_media_fn(g["png"], "png")
+        rid = f"rId{next_rid_box[0]}"
+        next_rid_box[0] += 1
+        doc_rels.append((rid, 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image', f'media/{fname}'))
+        dw_pt, dh_pt = float(gr.width), float(gr.height)
+        if dw_pt > avail_w_pt * 0.6:
+            sc = (avail_w_pt * 0.6) / dw_pt
+            dw_pt, dh_pt = dw_pt * sc, dh_pt * sc
+        doc_pr_id_box[0] += 1
+        drawing_xml = _build_word_drawing_xml(rid, doc_pr_id_box[0], max(12700, int(round(dw_pt * 12700.0))), max(12700, int(round(dh_pt * 12700.0))), fname, behind_text=False)
+        mid_x = 0.5 * (gr.x0 + gr.x1)
+        g_jc = "center" if abs(mid_x - (left_m + 0.5 * avail_w_pt)) <= 24.0 else ("right" if (col_right_edge - gr.x1) <= 24.0 and (gr.x0 - left_m) > 48.0 else "left")
+        out_elems.append((gr, "image", {"jc": g_jc, "drawing": drawing_xml}))
+
+
+def _reconstruct_ocr_image_to_docx_elements(
+    img_rect: fitz.Rect, img_bytes: bytes, ocr_spans: list, avail_w_pt: float, avail_h_pt: float,
+    left_m: float, col_right_edge: float, body_median_sz: float, page_rect: fitz.Rect, annot_overlays: list,
+    register_media_fn, next_rid_box: list, doc_rels: list, doc_pr_id_box: list, tables_exported_box: list,
+) -> list:
+    """Convert an OCR'd image into editable Word tables, boxes, paragraphs, and graphic cutouts."""
+    out_elems = []
+    pil_img, rgb_arr, gray_arr = None, None, None
+    try:
+        pil_img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+        if np is not None:
+            rgb_arr = np.array(pil_img, dtype=np.uint8)
+            if cv2 is not None:
+                gray_arr = cv2.cvtColor(rgb_arr, cv2.COLOR_RGB2GRAY)
+    except Exception:
+        pil_img = None
+    enriched = [_sample_ocr_span_visual_style(sp, img_rect, rgb_arr, gray_arr) for sp in ocr_spans]
+    struct = _detect_ocr_raster_structures(pil_img, img_rect, enriched) if pil_img is not None else {"tables": [], "boxes": [], "graphics": [], "used_span_ids": set()}
+    _ocr_emit_table_rows(struct["tables"], avail_w_pt, annot_overlays, tables_exported_box, out_elems)
+    _ocr_emit_box_rows(struct["boxes"], avail_w_pt, body_median_sz, page_rect, annot_overlays, out_elems)
+    rem_spans = [sp for sp in enriched if id(sp) not in struct["used_span_ids"]]
+    _ocr_emit_free_paragraphs(rem_spans, img_rect, left_m, col_right_edge, avail_w_pt, body_median_sz, page_rect, annot_overlays, out_elems)
+    _ocr_emit_graphics(struct["graphics"], page_rect, left_m, col_right_edge, avail_w_pt, register_media_fn, next_rid_box, doc_rels, doc_pr_id_box, out_elems)
+
+    return out_elems
 
 
 def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, page_range='all', current_page=0):
@@ -4537,7 +5427,7 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
             pg_w_tw = int(round(pw * 20.0))
             pg_h_tw = int(round(ph * 20.0))
             orient_attr = ' w:orient="landscape"' if pw > ph + 10.0 else ''
-            # Keep comfortable top/bottom margins when native headers/footers are present so Word never overlaps body
+            # Keep comfortable top/bottom margins when native headers/footers are
             eff_top = max(top_m, 54.0 if hdr_rid else 36.0)
             eff_bot = max(bot_m, 54.0 if ftr_rid else 36.0)
             parts = ['<w:sectPr>']
@@ -4556,7 +5446,7 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
             parts.append('</w:sectPr>')
             return ''.join(parts)
 
-        # Pre-check which pages share a repeating section (enables dynamic PAGE/SECTIONPAGES fields)
+        # Pre-check which pages share a repeating section
         def _page_section_key(pi: int):
             hf = per_page_hf[pi]
             return (hf["geom_key"], hf["hdr_sig"], hf["ftr_sig"])
@@ -4581,7 +5471,7 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
             hdr_y_cut = float(hf_info["hdr_y_cut"])
             ftr_y_cut = float(hf_info["ftr_y_cut"])
 
-            # Reuse drawings & visual lines already extracted once in _detect_doc_running_hf_and_margins!
+            # Reuse drawings & visual lines already extracted once in
             drawings = hf_info.pop("drawings", None)
             if drawings is None:
                 try:
@@ -4619,19 +5509,33 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
             except Exception:
                 pass
 
-            # 2. Reuse pre-merged visual lines on this page, excluding running header/footer bands
+            # 2. Reuse pre-merged visual lines on this page, separating genuine
+            hidden_ocr_rects = _get_page_hidden_ocr_rects(page)
             all_vis_lines = hf_info.pop("all_vis_lines", None)
             if all_vis_lines is None:
                 text_dict = page.get_text("dict", flags=_DOCX_TEXT_FLAGS) or {}
                 raw_text_blocks = [b for b in text_dict.get("blocks", []) if b.get("type") == 0 and b.get("lines")]
                 all_raw_lines = [ln for b in raw_text_blocks for ln in b.get("lines", [])]
                 all_vis_lines = _merge_same_baseline_lines(all_raw_lines, tab_gap_pt=24.0)
+            if hidden_ocr_rects:
+                # Filter out lines made purely of hidden OCR spans so they are routed
+                filtered_vis = []
+                for ln in all_vis_lines:
+                    vis_only = [
+                        sp for sp in (ln.get("spans") or [])
+                        if sp.get("render_mode", 0) != 3 and not _rect_matches_any_ocr_trace(fitz.Rect(sp["bbox"]), hidden_ocr_rects, 0.42)
+                    ]
+                    if vis_only:
+                        ln_copy = dict(ln)
+                        ln_copy["spans"] = vis_only
+                        filtered_vis.append(ln_copy)
+                all_vis_lines = filtered_vis
             body_vis_lines = [
                 ln for ln in all_vis_lines
                 if (ln["bbox"][1] >= hdr_y_cut - 1.0 or not hf_info["hdr_lines"])
                 and (ln["bbox"][3] <= ftr_y_cut + 1.0 or not hf_info["ftr_lines"])
             ]
-            # Extra filter: exclude exact header/footer lines already placed in <w:hdr>/<w:ftr>
+            # Extra filter: exclude exact header/footer lines already placed in
             hdr_line_boxes = [fitz.Rect(h["bbox"]) for h in hf_info["hdr_lines"]]
             ftr_line_boxes = [fitz.Rect(f["bbox"]) for f in hf_info["ftr_lines"]]
             body_vis_lines = [
@@ -4640,8 +5544,9 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                 and not any((fitz.Rect(ln["bbox"]) & fb).get_area() >= 0.65 * max(1.0, fitz.Rect(ln["bbox"]).get_area()) for fb in ftr_line_boxes)
             ]
             text_rects = [fitz.Rect(ln["bbox"]) for ln in body_vis_lines]
+            page_ocr_spans = _extract_page_ocr_hidden_spans(page, hidden_ocr_rects, text_rects) if hidden_ocr_rects else []
 
-            # 3. Extract STRICTLY VERIFIED multi-column tables (generic multi-column pre-filter skips pure prose/code pages!)
+            # 3. Extract STRICTLY VERIFIED multi-column tables
             table_objs = []
             table_rects = []
             body_draw_count = 0
@@ -4696,9 +5601,9 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                 try:
                     t_clip = fitz.Rect(0.0, max(0.0, hdr_y_cut), pw, min(ph, ftr_y_cut))
                     if has_grid_geometry or has_ruled_multi_col:
-                        finder = page.find_tables(clip=t_clip)
+                        finder = _safe_find_tables(page, clip=t_clip)
                     else:
-                        finder = page.find_tables(clip=t_clip, vertical_strategy="text", horizontal_strategy="text")
+                        finder = _safe_find_tables(page, clip=t_clip, vertical_strategy="text", horizontal_strategy="text")
                     for tbl in (finder.tables if finder else []):
                         if _is_verified_pdf_table(page, tbl, drawings):
                             tr = fitz.Rect(tbl.bbox)
@@ -4709,8 +5614,9 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                 except Exception as exc_t:
                     LOGGER.debug("export_to_docx find_tables page %d notice: %s", p_idx, exc_t)
 
-            # 4. Extract CLEAN ISOLATED raster images via fast get_images + get_image_rects + XRef cache!
+            # 4. Extract CLEAN ISOLATED raster images via fast get_images +
             body_image_items = []  # {'rect': Rect, 'png': bytes, 'ext': 'png'|'jpg', 'behind': bool}
+            ocr_reconstruct_items = []  # {'rect': Rect, 'img_bytes': bytes, 'ocr_spans': list}
             hdr_logo_item = None
             seen_img_boxes = []
             seen_xref_rects = {}  # xref -> list of rects
@@ -4745,7 +5651,8 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                         })
 
                 raw_img_entries.sort(key=lambda inf: inf["width"] * inf["height"], reverse=True)
-                for info in raw_img_entries:
+                ocr_by_img_idx, unassigned_ocr_spans = _map_ocr_spans_to_image_entries(page_ocr_spans, raw_img_entries, page.rect)
+                for entry_idx, info in enumerate(raw_img_entries):
                     ir = info["rect"] & page.rect
                     if ir.width < 12.0 or ir.height < 10.0:
                         continue
@@ -4768,6 +5675,15 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                     seen_img_boxes.append(ir)
                     seen_xref_rects.setdefault(ix, []).append(ir)
 
+                    matched_ocr = ocr_by_img_idx.get(entry_idx) or []
+                    if _ocr_span_qualifies_image(matched_ocr):
+                        ocr_reconstruct_items.append({
+                            "rect": ir,
+                            "img_bytes": img_bytes,
+                            "ocr_spans": matched_ocr,
+                        })
+                        continue
+
                     if ir.get_area() >= 0.78 * p_area:
                         if len(body_vis_lines) <= 10:
                             body_image_items.append({"rect": fitz.Rect(0, 0, pw, ph), "png": img_bytes, "ext": img_ext, "behind": True})
@@ -4782,6 +5698,11 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                         continue
 
                     body_image_items.append({"rect": ir, "png": img_bytes, "ext": img_ext, "behind": False})
+                # Preserve any orphan OCR spans not inside a direct image rect as
+                if unassigned_ocr_spans:
+                    for uo in unassigned_ocr_spans:
+                        uo["render_mode"] = 0
+                    body_vis_lines.extend(_merge_same_baseline_lines([{"bbox": uo["bbox"], "spans": [uo]} for uo in unassigned_ocr_spans], tab_gap_pt=24.0))
             except Exception as exc_im:
                 LOGGER.debug("export_to_docx image_info page %d notice: %s", p_idx, exc_im)
 
@@ -4795,7 +5716,7 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                 for vr, v_png in _render_vector_clips_no_text(doc, p_idx, vec_rects_body, dpi=150):
                     body_image_items.append({"rect": vr, "png": v_png, "ext": "png", "behind": False})
 
-            # 5. Stable document-aware margins (never distorted by page numbers or single indented pages!)
+            # 5. Stable document-aware margins
             left_m = max(36.0, min(78.0, float(doc_analysis["doc_left_m"])))
             if body_vis_lines:
                 p_min_x = min(ln["bbox"][0] for ln in body_vis_lines)
@@ -4840,10 +5761,10 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                     f'<w:r>{_build_word_drawing_xml(rid, doc_pr_id_box[0], cx_emu, cy_emu, fname, behind_text=True)}</w:r></w:p>'
                 )
 
-            # Assemble page body elements as (rect, kind, builder_payload) for true reading order + real vertical spacing!
+            # Assemble page body elements as (rect, kind, builder_payload) for
             elements = []
 
-            # A) Verified Tables — group horizontally side-by-side tables into a borderless 2-col layout table! (Issue 15)
+            # A) Verified Tables
             tbl_entries = []
             for tbl in table_objs:
                 tr = fitz.Rect(tbl.bbox)
@@ -4870,7 +5791,7 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                         tables_exported += 1
                         elements.append((row_pair[0][0], "table", tbl_xml))
                 else:
-                    # Render side-by-side tables inside a clean borderless outer Word layout table
+                    # Render side-by-side tables inside a clean borderless outer Word
                     gutter_tw = 200
                     total_tw = int(round(avail_w_pt * 20.0))
                     n_cols = len(row_pair)
@@ -4899,7 +5820,7 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                     )
                     elements.append((union_r, "table", outer_xml))
 
-            # A2) Multi-Card / Box Grids & Callout Boxes (2x2, 3-up cards -> real styled Word grid cells!) (Issue 15)
+            # A2) Multi-Card / Box Grids & Callout Boxes
             card_rects_consumed = []
             try:
                 import layout_container_engine as _lce_docx
@@ -4933,15 +5854,19 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                                 f'<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:p></w:tc>'
                             )
                         grid_cols_c.append(f'<w:gridCol w:w="{cw_tw}"/>')
-                        fhex = _rgb_tuple_to_hex6(cc["fill_color"]) if cc.get("fill_color") else None
-                        shex = _rgb_tuple_to_hex6(cc["stroke_color"]) if cc.get("stroke_color") else "CBD5E1"
+                        fhex = _rgb_tuple_to_hex6(cc["fill_color"]) if cc.get("fill_color") else ""
+                        if not fhex or fhex == "FFFFFF":
+                            sampled_hex = _sample_card_interior_fill_hex(page, cb)
+                            if sampled_hex and sampled_hex != "FFFFFF":
+                                fhex = sampled_hex
+                        shex = _rgb_tuple_to_hex6(cc["stroke_color"]) if cc.get("stroke_color") else (fhex or "CBD5E1")
                         shd_c = f'<w:shd w:val="clear" w:color="auto" w:fill="{fhex}"/>' if fhex else ''
                         acc_l = cc.get("accent_left")
                         left_bdr = (
                             f'<w:left w:val="single" w:sz="24" w:space="0" w:color="{_rgb_tuple_to_hex6(acc_l["color"])}"/>'
                             if (acc_l and acc_l.get("color")) else f'<w:left w:val="single" w:sz="6" w:space="0" w:color="{shex}"/>'
                         )
-                        # Check for colored top accent bar on top of card (e.g. Phase I / II / III cards)
+                        # Check for colored top accent bar on top of card (e.g
                         top_bdr = f'<w:top w:val="single" w:sz="6" w:space="0" w:color="{shex}"/>'
                         for d_top in drawings:
                             dr_t = d_top.get("rect")
@@ -4957,18 +5882,58 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                             f'<w:bottom w:val="single" w:sz="6" w:space="0" w:color="{shex}"/>'
                             f'<w:right w:val="single" w:sz="6" w:space="0" w:color="{shex}"/></w:tcBorders>'
                         )
-                        # Gather lines strictly inside this card and reconstruct crisp paragraphs
-                        card_lns = [
-                            ln for ln in body_vis_lines
-                            if fitz.Rect(ln["bbox"]).intersects(cb)
-                            and (fitz.Rect(ln["bbox"]) & cb).get_area() >= 0.45 * max(1.0, fitz.Rect(ln["bbox"]).get_area())
-                        ]
+                        # Detect internal horizontal divider rules strictly inside this card
+                        card_h_rules = []
+                        for d_hr in drawings:
+                            dr_h = d_hr.get("rect")
+                            if not dr_h:
+                                continue
+                            if (
+                                0.2 <= float(dr_h.height) <= 2.8
+                                and float(dr_h.width) >= float(cb.width) * 0.42
+                                and float(dr_h.x0) >= float(cb.x0) + 2.0
+                                and float(dr_h.x1) <= float(cb.x1) - 2.0
+                                and float(dr_h.y0) >= float(cb.y0) + 8.0
+                                and float(dr_h.y1) <= float(cb.y1) - 8.0
+                            ):
+                                hr_col = d_hr.get("fill") or d_hr.get("color")
+                                hr_hex = _rgb_tuple_to_hex6(hr_col) if hr_col else "D1D9E0"
+                                card_h_rules.append((0.5 * (float(dr_h.y0) + float(dr_h.y1)), hr_hex or "D1D9E0"))
+                        card_h_rules.sort(key=lambda x: x[0])
+
+                        # Extract lines strictly clipped inside this card rect
+                        card_lns = _extract_card_scoped_lines(page, cb, _DOCX_TEXT_FLAGS)
+                        if not card_lns:
+                            card_lns = [
+                                ln for ln in body_vis_lines
+                                if fitz.Rect(ln["bbox"]).intersects(cb)
+                                and (fitz.Rect(ln["bbox"]) & cb).get_area() >= 0.60 * max(1.0, fitz.Rect(ln["bbox"]).get_area())
+                            ]
                         card_pgs = _reconstruct_paragraphs_from_lines(card_lns, cb.x0 + 4.0, cb.x1 - 4.0, body_median_sz, [], page.rect)
                         cell_p_xmls = []
-                        for cpg in card_pgs:
+                        used_rule_idxs = set()
+                        for cpg_idx, cpg in enumerate(card_pgs):
                             c_runs = _extract_rich_runs_from_lines(cpg, annot_overlays, preserve_breaks=False)
-                            if c_runs:
-                                cell_p_xmls.append(f'<w:p><w:pPr><w:spacing w:before="0" w:after="80" w:line="252" w:lineRule="auto"/></w:pPr>{"".join(c_runs)}</w:p>')
+                            if not c_runs:
+                                continue
+                            pg_y1 = max(float(ln["bbox"][3]) for ln in cpg)
+                            next_y0 = (
+                                min(float(ln["bbox"][1]) for ln in card_pgs[cpg_idx + 1])
+                                if (cpg_idx + 1) < len(card_pgs) else float(cb.y1)
+                            )
+                            p_bdr_xml = ""
+                            for r_idx, (ry, rhex) in enumerate(card_h_rules):
+                                if r_idx in used_rule_idxs:
+                                    continue
+                                if (pg_y1 - 2.0) <= ry <= (next_y0 + 2.0):
+                                    p_bdr_xml = (
+                                        f'<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="6" w:color="{rhex}"/></w:pBdr>'
+                                    )
+                                    used_rule_idxs.add(r_idx)
+                                    break
+                            cell_p_xmls.append(
+                                f'<w:p><w:pPr>{p_bdr_xml}<w:spacing w:before="0" w:after="80" w:line="252" w:lineRule="auto"/></w:pPr>{"".join(c_runs)}</w:p>'
+                            )
                         if not cell_p_xmls:
                             cell_p_xmls.append('<w:p/>')
                         tc_xmls_c.append(
@@ -5022,18 +5987,43 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                 drawing_xml = _build_word_drawing_xml(rid, doc_pr_id_box[0], cx_emu, cy_emu, fname, behind_text=False)
                 elements.append((clip_r, "image", {"jc": img_jc, "drawing": drawing_xml}))
 
-            # C) Body Text Lines outside Verified Tables & Already-Rendered Card Grids -> Zero Duplication!
+            # B2) Reconstruct OCR'd Raster Images into Editable Word Tables
+            if ocr_reconstruct_items:
+                _rid_box = [next_rid]
+                _tbl_box = [tables_exported]
+                for ocr_it in ocr_reconstruct_items:
+                    try:
+                        rec_elems = _reconstruct_ocr_image_to_docx_elements(
+                            ocr_it["rect"],
+                            ocr_it["img_bytes"],
+                            ocr_it["ocr_spans"],
+                            avail_w_pt,
+                            avail_h_pt,
+                            left_m,
+                            col_right_edge,
+                            body_median_sz,
+                            page.rect,
+                            annot_overlays,
+                            _register_media_png,
+                            _rid_box,
+                            doc_rels,
+                            doc_pr_id_box,
+                            _tbl_box,
+                        )
+                        elements.extend(rec_elems)
+                    except Exception as exc_ocr_dx:
+                        LOGGER.debug("export_to_docx OCR image reconstruction notice on page %d: %s", p_idx, exc_ocr_dx)
+                next_rid = _rid_box[0]
+                tables_exported = _tbl_box[0]
+
+            # C) Body Text Lines outside Verified Tables & Already-Rendered Card
             excluded_regions = list(table_rects) + list(card_rects_consumed)
             non_tbl_lines = [
                 ln for ln in body_vis_lines
-                if not any(
-                    fitz.Rect(ln["bbox"]).intersects(tr)
-                    and (fitz.Rect(ln["bbox"]) & tr).get_area() > 0.45 * max(1.0, fitz.Rect(ln["bbox"]).get_area())
-                    for tr in excluded_regions
-                )
+                if not _line_consumed_by_regions(ln["bbox"], excluded_regions)
             ]
 
-            # Detect established left-indent / bullet column stops on this page (prevents false center alignment!)
+            # Detect established left-indent / bullet column stops on this page
             x0_buckets = {}
             for ln in non_tbl_lines:
                 bk = int(round(ln["bbox"][0] / 4.0)) * 4
@@ -5056,7 +6046,7 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                 mid_lns = [l for l in non_tbl_lines if l not in top_lns and l not in bot_lns]
                 ml = [l for l in mid_lns if 0.5 * (l["bbox"][0] + l["bbox"][2]) <= mid_x_pg]
                 mr = [l for l in mid_lns if 0.5 * (l["bbox"][0] + l["bbox"][2]) > mid_x_pg]
-                # Render genuine 2-column narrative blocks side-by-side in a borderless 2-column Word layout table! (Issue 15)
+                # Render genuine 2-column narrative blocks side-by-side in a
                 ml_pgs = _reconstruct_paragraphs_from_lines(ml, left_m, mid_x_pg - 6.0, body_median_sz, drawings, page.rect)
                 mr_pgs = _reconstruct_paragraphs_from_lines(mr, mid_x_pg + 6.0, col_right_edge, body_median_sz, drawings, page.rect)
                 if ml_pgs and mr_pgs:
@@ -5107,7 +6097,7 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                 p_rect = fitz.Rect(pr_x0, pr_y0, pr_x1, pr_y1)
                 first_x0 = pg_lines[0]["bbox"][0]
 
-                # Strict generic alignment classifier (eliminates false centering on indented bullets/body!)
+                # Strict generic alignment classifier
                 lg = max(0.0, pr_x0 - left_m)
                 rg = max(0.0, col_right_edge - pr_x1)
                 p_mid = 0.5 * (pr_x0 + pr_x1)
@@ -5158,7 +6148,7 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                         uniq_ts = sorted(set(tab_stops), key=lambda t: t[1])
                         tabs_xml = '<w:tabs>' + ''.join(f'<w:tab w:val="{tv}" w:pos="{tp}"/>' for tv, tp in uniq_ts) + '</w:tabs>'
 
-                # Preserve shaded callout / code block background + left accent border cleanly!
+                # Preserve shaded callout / code block background + left accent
                 shd_xml = ""
                 p_bdr_xml = ""
                 fill_hex = _sample_rect_fill_hex(drawings, p_rect, page.rect)
@@ -5218,7 +6208,7 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                     f'<w:t>[Page {p_idx + 1} Notes]</w:t></w:r>{c_ends}</w:p>',
                 ))
 
-            # Order body elements cleanly (preserving 2-column reading order when applicable)
+            # Order body elements cleanly
             if is_two_col:
                 ordered = elements  # Already ordered top -> left col -> right col -> bottom
             else:
@@ -5229,12 +6219,11 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                 body_xml.append(bg_x)
 
             # Emit body elements with REAL vertical spacing computed from actual PDF y-deltas!
-            # (Preserves user Push Down / Enter gaps and document section whitespace faithfully!)
             prev_y1 = top_m
             for idx_e, (e_rect, e_kind, e_data) in enumerate(ordered):
                 if idx_e == 0:
                     gap_pt = max(0.0, float(e_rect.y0) - top_m)
-                    # Cap first-element top offset cleanly (allow real cover/pushed spacing up to 240pt!)
+                    # Cap first-element top offset cleanly
                     before_tw = min(4800, int(round(gap_pt * 20.0))) if gap_pt >= 6.0 else 0
                 else:
                     raw_gap = float(e_rect.y0) - prev_y1
@@ -5262,7 +6251,7 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                     body_xml.append(e_data)
                 prev_y1 = max(prev_y1, float(e_rect.y1))
 
-            # Build section XML ONLY at real section boundaries (avoids creating unused orphan header/footer XML parts!)
+            # Build section XML ONLY at real section boundaries
             cur_sk = _page_section_key(p_idx)
             is_last_page = (p_idx == total_pages - 1)
             nxt_sk = _page_section_key(p_idx + 1) if not is_last_page else None
@@ -5398,7 +6387,7 @@ def _parse_excel_typed_value(raw_str: str):
     s = _sanitize_xml_text(raw_str).strip()
     if not s:
         return ("", None, False)
-    # Collapse internal newlines only for numeric detection; keep multiline strings intact
+    # Collapse internal newlines only for numeric detection
     if "\n" in s:
         return (s, None, False)
 
@@ -5414,7 +6403,7 @@ def _parse_excel_typed_value(raw_str: str):
         except ValueError:
             pass
 
-    # 2. Currency or Accounting Negative: e.g. $1,234.56, ₹ 45,000, ($1,200.00), (450.50), Rs. 1,200
+    # 2. Currency or Accounting Negative: e.g. $1,234.56, ₹ 45,000
     s_norm = s.strip()
     is_acct_neg = s_norm.startswith('(') and s_norm.endswith(')')
     s_inner = s_norm[1:-1].strip() if is_acct_neg else s_norm
@@ -5427,11 +6416,11 @@ def _parse_excel_typed_value(raw_str: str):
         sym = m_cur.group(1) or ""
         num_str = m_cur.group(2)
         has_prefix_word = bool(re.search(r'(?:Rs\.?|INR|USD|EUR|GBP)', s, flags=re.I))
-        # Preserve leading-zero codes like "00123" unless formatted as currency/decimal
+        # Preserve leading-zero codes like "00123" unless formatted as
         digits_only = num_str.lstrip('+-').replace(',', '')
         if not sym and not has_prefix_word and not is_acct_neg and '.' not in digits_only and len(digits_only) > 1 and digits_only.startswith('0'):
             return (s, None, False)
-        # Preserve huge reference/account numbers (> 15 digits lose IEEE-754 precision in Excel!)
+        # Preserve huge reference/account numbers
         if len(digits_only.replace('.', '')) > 15:
             return (s, None, False)
         try:
@@ -5493,7 +6482,7 @@ def _extract_borderless_stream_tables(page: fitz.Page) -> list:
         if not placed:
             v_rows.append({"yc": yc, "h": wh, "words": [w]})
 
-    # 2. Split each visual row into horizontal clusters separated by >= 14pt column gaps
+    # 2. Split each visual row into horizontal clusters separated by >=
     row_clusters = []
     for vr in v_rows:
         ws = sorted(vr["words"], key=lambda x: x[0])
@@ -5518,7 +6507,7 @@ def _extract_borderless_stream_tables(page: fitz.Page) -> list:
             ]
         })
 
-    # 3. Group contiguous bands of multi-column rows (>= 2 columns) into table candidates
+    # 3. Group contiguous bands of multi-column rows (>= 2 columns) into
     bands = []
     cur_band = []
     for rc in row_clusters:
@@ -5682,7 +6671,7 @@ def _detect_tables_on_page_for_xlsx(page, drawings=None):
     page_tables = []
     # Stage 1: Native PyMuPDF lattice tables
     try:
-        finder = page.find_tables()
+        finder = _safe_find_tables(page)
         for tbl in (finder.tables if finder else []):
             if not _is_verified_pdf_table(page, tbl, drawings):
                 continue
@@ -5692,7 +6681,7 @@ def _detect_tables_on_page_for_xlsx(page, drawings=None):
     except Exception as exc:
         LOGGER.debug("table lattice detection skipped: %s", exc)
 
-    # Stage 1.5: Modern borderless-vertical zebra / segmented-rule / booktabs table detector
+    # Stage 1.5: Modern borderless-vertical zebra / segmented-rule /
     card_info = None
     try:
         import layout_container_engine as _lce
@@ -5710,7 +6699,7 @@ def _detect_tables_on_page_for_xlsx(page, drawings=None):
     except Exception as exc_z:
         LOGGER.debug("table zebra/ruled detection skipped: %s", exc_z)
 
-    # Stage 2: Borderless text-stream fallback (strictly guarded against side-by-side card grids)
+    # Stage 2: Borderless text-stream fallback
     if not page_tables:
         try:
             cand_tables = _extract_borderless_stream_tables(page)
@@ -6019,7 +7008,7 @@ def export_to_xlsx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                         }
                 page_rgb_arr = None
             else:
-                # Strictly tables-only export: never dump unrelated prose pages into Excel!
+                # Strictly tables-only export: never dump unrelated prose pages into Excel
                 last_tbl_ctx = None
 
         if tables_found == 0 or sheets_added == 0:
@@ -6139,8 +7128,7 @@ def _sample_existing_pdf_bg_rgb(existing_pdf_bytes: bytes, target_page_index: in
 
             tgt_page = doc[t_idx]
             rgb = _page_corner_rgb(tgt_page)
-            # If the selected target page is an uncolored empty blank page inside a tinted document,
-            # inherit the neighboring page's background tint cleanly!
+            # If the selected target page is an uncolored empty blank page inside
             is_white = all(c >= 0.98 for c in rgb)
             is_empty_page = (
                 len((tgt_page.get_text("text") or "").strip()) == 0
@@ -6255,7 +7243,7 @@ def _reconstruct_image_as_editable_pdf_page(
 
     page = out_doc.new_page(width=pw, height=ph)
 
-    # 1. Paint exact document page background color (wrapped in /PDFEditorBg so it can be re-tinted anytime!)
+    # 1. Paint exact document page background color
     r_bg, g_bg, b_bg = [max(0.0, min(1.0, float(v))) for v in doc_bg_rgb]
     bg_stream = (
         f"/PDFEditorBg BMC\nq\n{r_bg:.4f} {g_bg:.4f} {b_bg:.4f} rg\n"
@@ -6280,7 +7268,7 @@ def _reconstruct_image_as_editable_pdf_page(
         paper_rgb = np.array([245.0, 245.0, 245.0]) if np is not None else None
         paper_luma = 245.0
 
-    # Prepare crisp vector fonts (Regular, Bold, and Devanagari if Indic words detected)
+    # Prepare crisp vector fonts
     reg_fp, bold_fp = _find_clean_sans_font_pair()
     fn_reg, fobj_reg = "helv", fitz.Font("helv")
     fn_bold, fobj_bold = "hebo", fitz.Font("hebo")
@@ -6331,7 +7319,7 @@ def _reconstruct_image_as_editable_pdf_page(
             # 25th percentile darkest ink avoids anti-aliased edge washout
             c25 = np.percentile(ink_pixels, 25, axis=0)
             r_c, g_c, b_c = float(c25[0]), float(c25[1]), float(c25[2])
-            # Snap near-neutral dark gray/charcoal ink to crisp readable dark slate/black
+            # Snap near-neutral dark gray/charcoal ink to crisp readable dark
             chroma = max(r_c, g_c, b_c) - min(r_c, g_c, b_c)
             if chroma < 24.0 and max(r_c, g_c, b_c) < 110.0:
                 col_out = (0.06, 0.08, 0.12)
@@ -6381,9 +7369,7 @@ def _reconstruct_image_as_editable_pdf_page(
             "used": False,
         })
 
-    # ------------------------------------------------------------------
     # 2. DETECT & RECONSTRUCT EDITABLE VECTOR TABLES (OpenCV Grid Detection)
-    # ------------------------------------------------------------------
     reconstructed_tables = []
     table_px_boxes = []
     if gray_arr is not None and cv2 is not None:
@@ -6433,7 +7419,7 @@ def _reconstruct_image_as_editable_pdf_page(
                     if (tw_px - col_xs_rel[-1]) > 14:
                         col_xs_rel.append(float(tw_px))
 
-                # Also handle horizontal-only ruled bills (e.g., header divider + row dividers without vertical borders)
+                # Also handle horizontal-only ruled bills
                 if len(row_ys_rel) < 3 or len(col_xs_rel) < 2:
                     continue
                 n_r = len(row_ys_rel) - 1
@@ -6467,7 +7453,7 @@ def _reconstruct_image_as_editable_pdf_page(
                     grid_cells[r_hit][c_hit].append(w)
                     w["used"] = True
 
-                # Draw crisp native vector table directly onto the PDF page + build Interactive Table Editor metadata
+                # Draw crisp native vector table directly onto the PDF page + build
                 shape = page.new_shape()
                 border_col = (0.28, 0.34, 0.42)
                 header_fill_hex = None
@@ -6560,9 +7546,7 @@ def _reconstruct_image_as_editable_pdf_page(
         except Exception as exc_tbl:
             LOGGER.debug("Insert-as-Text table reconstruction notice: %s", exc_tbl)
 
-    # ------------------------------------------------------------------
-    # 3. EXTRACT NON-TEXT GRAPHICS, LOGOS & SIGNATURES (MATCHED TO DOC BACKGROUND!)
-    # ------------------------------------------------------------------
+    # 3. EXTRACT NON-TEXT GRAPHICS, LOGOS & SIGNATURES
     graphics_count = 0
     if rgb_arr is not None and cv2 is not None:
         try:
@@ -6604,7 +7588,7 @@ def _reconstruct_image_as_editable_pdf_page(
                 if ink_ratio < 0.025 or ink_ratio > 0.96:
                     continue
 
-                # Build clean RGBA cutout with transparent paper background so it blends natively onto doc_bg_rgb!
+                # Build clean RGBA cutout with transparent paper background so it
                 crop_rgb = rgb_arr[gy:gy + gh_px, gx:gx + gw_px]
                 crop_dist = np.linalg.norm(crop_rgb.astype(np.float32) - paper_rgb.astype(np.float32), axis=2)
                 alpha_f = np.clip((crop_dist - 24.0) / 34.0, 0.0, 1.0)
@@ -6621,9 +7605,7 @@ def _reconstruct_image_as_editable_pdf_page(
         except Exception as exc_gfx:
             LOGGER.debug("Insert-as-Text graphics cutout notice: %s", exc_gfx)
 
-    # ------------------------------------------------------------------
-    # 4. RECONSTRUCT EDITABLE NATIVE VECTOR TEXT (FONT SIZE, BOLD, COLOR, ALIGNMENT)
-    # ------------------------------------------------------------------
+    # 4. RECONSTRUCT EDITABLE NATIVE VECTOR TEXT
     free_words = [w for w in word_objs if not w["used"]]
     free_words.sort(key=lambda w: (w["cy"], w["x0"]))
     vis_lines = []
@@ -6648,7 +7630,7 @@ def _reconstruct_image_as_editable_pdf_page(
         ems = sorted(it["em_est"] for it in ws)
         line_em = ems[len(ems) // 2]
 
-        # Split visual line into coherent phrases across large column/tab gaps so aligned fields stay exact
+        # Split visual line into coherent phrases across large column/tab
         phrases = [[ws[0]]]
         for w in ws[1:]:
             prev_w = phrases[-1][-1]
@@ -6686,7 +7668,7 @@ def _reconstruct_image_as_editable_pdf_page(
             else:
                 use_fn, use_fobj = fn_reg, fobj_reg
 
-            # Keep rendered width neatly inside measured phrase width without overlapping adjacent column
+            # Keep rendered width neatly inside measured phrase width without
             try:
                 tw_meas = float(use_fobj.text_length(txt, fontsize=fs))
             except Exception:
@@ -6694,7 +7676,7 @@ def _reconstruct_image_as_editable_pdf_page(
             if tw_meas > p_box_w * 1.25 and tw_meas > 1.0:
                 fs = max(6.0, fs * min(1.0, (p_box_w * 1.15) / tw_meas))
 
-            # Center single-phrase heading lines nicely if visually centered on the page
+            # Center single-phrase heading lines nicely if visually centered on
             draw_x = p_x0
             if len(phrases) == 1 and p_x0 > 45.0 and abs(((p_x0 + p_x1) * 0.5) - (pw * 0.5)) <= 18.0:
                 try:
@@ -6751,7 +7733,7 @@ def images_to_pdf(
     reconstructed_tables_all = []  # [{'pageOffset': int, 'tableData': dict}]
     try:
         pages_added = 0
-        # When insert_as_text is requested, verify OCR engine & sample open PDF's page background color
+        # When insert_as_text is requested, verify OCR engine & sample open
         use_text_recon = bool(insert_as_text)
         ocr_ok, ocr_engine, ocr_exe = _detect_ocr_capability() if (use_text_recon or run_ocr) else (False, None, None)
         if use_text_recon and not ocr_ok:
@@ -6777,7 +7759,7 @@ def images_to_pdf(
                     im = ImageOps.exif_transpose(im)
                     im = im.convert('RGB')
 
-                    # Cap huge smartphone originals cleanly at 2800px max edge for fast sharp processing
+                    # Cap huge smartphone originals cleanly at 2800px max edge for fast
                     max_side = max(im.width, im.height)
                     if max_side > 2800:
                         sc = 2800.0 / float(max_side)
@@ -6889,7 +7871,7 @@ def images_to_pdf(
                     'summaryText': " • ".join(ocr_parts),
                 })
 
-        # Merge into existing open PDF if requested, preserving ALL existing pages cleanly!
+        # Merge into existing open PDF if requested, preserving ALL existing
         merged_into_existing = False
         inserted_at_index = 0
         final_page_count = pages_added
@@ -6938,9 +7920,7 @@ def images_to_pdf(
         img_doc.close()
 
 
-# =============================================================================
 # FEATURE 7: VISUAL PDF COMPARE (SIDE-BY-SIDE VERSION DIFF)
-# =============================================================================
 
 def _merge_boxes(boxes, pad=2.0):
     if not boxes:
@@ -7114,7 +8094,7 @@ def compare_pdfs(old_bytes: bytes, new_bytes: bytes, password=None):
                     })
                     change_id += 1
 
-                # Structural Paragraph Merge / Split, Typography Formatting & Vector Box Diffs (Issue 26)
+                # Structural Paragraph Merge / Split, Typography Formatting & Vector
                 o_paras, o_styles, o_vboxes = _collect_page_structural_profile(doc_old[p_idx])
                 n_paras, n_styles, n_vboxes = _collect_page_structural_profile(doc_new[p_idx])
 
@@ -7193,7 +8173,7 @@ def compare_pdfs(old_bytes: bytes, new_bytes: bytes, password=None):
                     })
                     change_id += 1
 
-                # RGB Visual Pixel Diff (always surfaces layout/box/shading diffs even alongside text diffs!)
+                # RGB Visual Pixel Diff
                 if np is not None:
                     try:
                         im_o = Image.open(io.BytesIO(doc_old[p_idx].get_pixmap(dpi=72, alpha=False).tobytes("png"))).convert("RGB")
@@ -7265,9 +8245,7 @@ def compare_pdfs(old_bytes: bytes, new_bytes: bytes, password=None):
         doc_new.close()
 
 
-# =============================================================================
 # FEATURE 8: BOOKMARKS (TOC) EDITOR & CLICKABLE HYPERLINKS
-# =============================================================================
 
 def _find_toc_page_indices(doc: fitz.Document) -> list:
     """Detect 0-based page indices of printable ToC pages stamped by PDF Master Editor Pro."""
@@ -7582,7 +8560,7 @@ def insert_toc_page_into_pdf(
 
         user_bms = _read_user_bookmarks_from_doc(doc)
 
-        # 1. Remove any prior generated /PDFEditorTocPage first & unshift entry/bookmark page numbers cleanly
+        # 1. Remove any prior generated /PDFEditorTocPage first & unshift
         old_toc_indices = _find_toc_page_indices(doc)
         if old_toc_indices:
             def _unshift(pnum_1based: int) -> int:
@@ -7692,8 +8670,7 @@ def insert_toc_page_into_pdf(
             s_rec['page'] = _shift(rec['page'])
             shifted_entries.append(s_rec)
 
-        # 5. Insert blank ToC pages FIRST, then fetch each page FRESH by index (`doc[insert_pos + pg_k]`)
-        #    (PyMuPDF invalidates previously returned Page wrappers whenever doc.new_page() mutates the page tree!)
+        # 5. Insert blank ToC pages FIRST, then fetch each page FRESH by index
         for k in range(num_toc_pages):
             doc.new_page(pno=insert_pos + k, width=pw, height=ph)
 
@@ -7729,7 +8706,7 @@ def insert_toc_page_into_pdf(
                 overlay=True,
             )
 
-            # Render each ToC entry row + clickable LINK_GOTO annotation!
+            # Render each ToC entry row + clickable LINK_GOTO annotation
             page_num_col_w = 34.0 if show_page_numbers else 0.0
             for (orig_rec, fs, row_h, y_top) in chunk:
                 lv = orig_rec['level']
@@ -7785,7 +8762,7 @@ def insert_toc_page_into_pdf(
                         overlay=True,
                     )
 
-                # Native clickable LINK_GOTO covering full row width!
+                # Native clickable LINK_GOTO covering full row width
                 target_idx = shifted_pg - 1
                 target_h = page_heights[target_idx] if 0 <= target_idx < len(page_heights) else ph
                 y_dest = max(0.0, min(target_h, float(orig_rec.get('y', 0.0) or 0.0)))
@@ -7810,7 +8787,7 @@ def insert_toc_page_into_pdf(
                 overlay=True,
             )
 
-            # Tag this page cleanly with /PDFEditorTocPage marked-content marker so detection is 100% reliable!
+            # Tag this page cleanly with /PDFEditorTocPage marked-content marker
             marker_xref = doc.get_new_xref()
             doc.update_object(marker_xref, "<<>>")
             doc.update_stream(marker_xref, b"/PDFEditorTocPage BMC\nEMC\n")
@@ -7818,7 +8795,7 @@ def insert_toc_page_into_pdf(
             c_xrefs.append(marker_xref)
             doc.xref_set_key(tp.xref, "Contents", "[" + " ".join(f"{x} 0 R" for x in c_xrefs) + "]")
 
-        # 6. Synchronize PDF /Outlines (ToC) and /PDFEditorUserBookmarks to shifted page numbers!
+        # 6. Synchronize PDF /Outlines (ToC) and /PDFEditorUserBookmarks to
         doc.set_toc(_toc_items_to_pymupdf_list(doc, shifted_entries))
         if user_bms:
             for ub in user_bms:
@@ -7958,7 +8935,7 @@ def auto_generate_bookmarks(pdf_bytes: bytes, options: dict = None, password=Non
                 'message': 'Choose whether to Replace existing entries, Smart Merge (keep existing + add new), or Append after existing.',
             })
 
-        # Step 1: Tagged PDF Structure Tree
+        # Tagged PDF Structure Tree
         tag_headings = _extract_struct_tree_headings(doc)
         if len(tag_headings) >= 2 and not require_numbering:
             # Normalize levels cleanly
@@ -7986,7 +8963,7 @@ def auto_generate_bookmarks(pdf_bytes: bytes, options: dict = None, password=Non
                 'summary': f'Extracted {len(norm)} heading(s) directly from Tagged PDF structure tree.',
             }
 
-        # Step 2: Heuristic Visual Scanner
+        # Heuristic Visual Scanner
         scanned_pages = []
         page_lines = {}
         font_size_weights = {}
@@ -8002,12 +8979,11 @@ def auto_generate_bookmarks(pdf_bytes: bytes, options: dict = None, password=Non
             ph = max(1.0, float(page.rect.height))
             p_drawings = page.get_drawings() or []
 
-            # ISS-042: Full multi-stage table detection (PyMuPDF lattice + zebra/ruled + borderless stream tables)
-            # so bold rows inside modern zebra/ruled tables (e.g. Page 4 matrix) NEVER leak into bookmarks!
+            # Full multi-stage table detection
             t_rects = []
             if exclude_tables:
                 try:
-                    tf = page.find_tables()
+                    tf = _safe_find_tables(page)
                     for tb in (getattr(tf, 'tables', None) or []):
                         if tb and getattr(tb, 'bbox', None):
                             t_rects.append(fitz.Rect(tb.bbox))
@@ -8080,7 +9056,7 @@ def auto_generate_bookmarks(pdf_bytes: bytes, options: dict = None, password=Non
                         cx_m = (lb.x0 + lb.x1) * 0.5
                         cy_m = (lb.y0 + lb.y1) * 0.5
                         in_tbl_m = any(tr.x0 - 2 <= cx_m <= tr.x1 + 2 and tr.y0 - 2 <= cy_m <= tr.y1 + 2 for tr in t_rects)
-                        # Weight non-table prose more strongly so compact table footnotes don't distort body font baseline
+                        # Weight non-table prose more strongly so compact table footnotes
                         if not in_tbl_m and fsize >= 8.5:
                             sb = round(fsize * 2.0) / 2.0
                             font_size_weights[sb] = font_size_weights.get(sb, 0) + len(clean_text) * (2 if not is_bold else 1)
@@ -8156,8 +9132,7 @@ def auto_generate_bookmarks(pdf_bytes: bytes, options: dict = None, password=Non
             t_rects = table_rects_by_page.get(p_idx) or []
             b_rects = box_rects_by_page.get(p_idx) or []
 
-            # Step 2a: Filter margins, repeating headers/footers, table cells/captions/multi-col rows, and merge wrapped lines
-            # Pre-count horizontal siblings sharing the same Y-band so tabular rows/badges are caught reliably (ISS-042)
+            # Filter margins, repeating headers/footers, table
             y_row_groups = {}
             for ln in lines:
                 yb_key = int(round(float(ln['bbox'].y0) / 4.0))
@@ -8177,7 +9152,7 @@ def auto_generate_bookmarks(pdf_bytes: bytes, options: dict = None, password=Non
                 cx = (lb.x0 + lb.x1) * 0.5
                 cy = (lb.y0 + lb.y1) * 0.5
                 in_table = any(tr.x0 - 4 <= cx <= tr.x1 + 4 and tr.y0 - 4 <= cy <= tr.y1 + 4 for tr in t_rects)
-                # Also exclude table title/caption header bars sitting immediately atop a detected table (within 24pt)
+                # Also exclude table title/caption header bars sitting immediately
                 is_table_caption = False
                 if exclude_tables and t_rects:
                     for tr in t_rects:
@@ -8185,7 +9160,7 @@ def auto_generate_bookmarks(pdf_bytes: bytes, options: dict = None, password=Non
                             if table_caption_re.match(ln['text']) or ln['size'] <= body_size * 1.18:
                                 is_table_caption = True
                                 break
-                # Exclude multi-column horizontal table cells / badge strips sharing the same Y-row at compact font sizes
+                # Exclude multi-column horizontal table cells / badge strips sharing
                 is_tabular_row = False
                 if exclude_tables and ln['size'] <= body_size * 1.18:
                     yb_key = int(round(float(lb.y0) / 4.0))
@@ -8197,7 +9172,7 @@ def auto_generate_bookmarks(pdf_bytes: bytes, options: dict = None, password=Non
                             if peer is not ln and (peer['bbox'].x0 >= lb.x1 - 2 or peer['bbox'].x1 <= lb.x0 + 2)
                         )
                         if distinct_cols >= 1 and not re.match(r'^(?:left|right)\s+column\b', ln['text'], re.I):
-                            # If any peer on this row is inside/near a table OR there are 3+ columns OR short status cell
+                            # If any peer on this row is inside/near a table OR there are 3+
                             near_tbl = any(
                                 tr.y0 - 30 <= cy <= tr.y1 + 12 for tr in t_rects
                             )
@@ -8221,7 +9196,7 @@ def auto_generate_bookmarks(pdf_bytes: bytes, options: dict = None, password=Non
                 ln_copy['gap_above'] = gap_above
                 filtered.append(ln_copy)
 
-            # Merge consecutive wrapped lines sharing exact font, size (~0.6pt), color, and tight gap < 1.3x line height
+            # Merge consecutive wrapped lines sharing exact font, size (~0.6pt)
             merged = []
             for ln in filtered:
                 if merged:
@@ -8249,14 +9224,14 @@ def auto_generate_bookmarks(pdf_bytes: bytes, options: dict = None, password=Non
                         continue
                 merged.append(ln)
 
-            # Step 2b: Score each candidate line
+            # Score each candidate line
             for ln in merged:
                 txt = ln['text']
                 if len(txt) < min_chars or len(txt) > max_chars:
                     continue
                 if pure_noise_re.match(txt):
                     continue
-                # Ignore lowercase continuation lines, prose sentences, or non-bold subtitle fragments
+                # Ignore lowercase continuation lines, prose sentences, or non-bold
                 has_num = bool(numbering_re.match(txt))
                 if require_numbering and not has_num:
                     continue
@@ -8301,7 +9276,7 @@ def auto_generate_bookmarks(pdf_bytes: bytes, options: dict = None, password=Non
                     score += 1
                     reasons.append('ALL CAPS')
 
-                # Suppress ordinary callout/card titles unless box headings enabled or clearly large/numbered
+                # Suppress ordinary callout/card titles unless box headings enabled
                 if ln['in_box']:
                     if not include_box_headings and not (is_very_large or (is_large and has_num)):
                         if score >= 5 and ln['is_bold'] and (is_large or has_num):
@@ -8345,9 +9320,7 @@ def auto_generate_bookmarks(pdf_bytes: bytes, options: dict = None, password=Non
                     'selected': sel,
                 })
 
-        # Step 2c: Cluster distinct heading tiers -> Level 1..max_depth & normalize hierarchy cleanly
-        # Merge large chapter/display titles (>= 16.5pt) into top tier (H1) so 18pt chapter headings are NEVER
-        # placed deeper than 10pt numbered subsections (1.1, 2.1, 3.1 -> H2)!
+        # Cluster distinct heading tiers -> Level 1..max_depth & normalize
         def _norm_tier_size(sz_val: float) -> float:
             if sz_val >= 16.5:
                 return 18.0
@@ -8443,7 +9416,7 @@ def extract_top_document_colors(pdf_bytes: bytes, max_colors: int = 5, password=
         total = len(doc)
         if total == 0:
             return {'success': True, 'colors': []}
-        # Sample up to 20 evenly distributed pages for fast extraction even on huge PDFs
+        # Sample up to 20 evenly distributed pages for fast extraction even
         if total <= 20:
             sample_indices = list(range(total))
         else:
@@ -8458,7 +9431,7 @@ def extract_top_document_colors(pdf_bytes: bytes, max_colors: int = 5, password=
             r = max(0, min(255, int(round(r255))))
             g = max(0, min(255, int(round(g255))))
             b = max(0, min(255, int(round(b255))))
-            # Skip near-pure white page paper color so swatches stay useful for visible text
+            # Skip near-pure white page paper color so swatches stay useful for
             if r >= 246 and g >= 246 and b >= 246:
                 return
             key = (r // 18, g // 18, b // 18)
@@ -8507,7 +9480,7 @@ def extract_top_document_colors(pdf_bytes: bytes, max_colors: int = 5, password=
             r = int(round(sr / wt))
             g = int(round(sg / wt))
             b = int(round(sb / wt))
-            # Ensure picked swatches are visually distinct (Euclidean RGB distance >= 38)
+            # Ensure picked swatches are visually distinct
             if any(((r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2) < (38 ** 2) for pr, pg, pb in picked):
                 continue
             picked.append((r, g, b))
@@ -8558,7 +9531,7 @@ def insert_styled_blank_page(pdf_bytes: bytes, insert_at_index: int = -1, ref_pa
         pw = float(ref_page.rect.width)
         ph = float(ref_page.rect.height)
 
-        # 1. Detect reference page background color (paint order is bottom-to-top, so LAST full-page fill wins!)
+        # 1. Detect reference page background color
         bg_rgb = (1.0, 1.0, 1.0)
         bg_detected = False
         try:
@@ -8587,7 +9560,7 @@ def insert_styled_blank_page(pdf_bytes: bytes, insert_at_index: int = -1, ref_pa
         bg_hex = f"#{int(round(bg_rgb[0]*255)):02X}{int(round(bg_rgb[1]*255)):02X}{int(round(bg_rgb[2]*255)):02X}"
         is_white_bg = all(c >= 0.985 for c in bg_rgb)
 
-        # 2. Extract header/footer spans and thin divider rules from reference page (top <= 9.5%, bottom >= 90.5%)
+        # 2. Extract header/footer spans and thin divider rules from
         header_spans = []
         footer_spans = []
         hf_rules = []
@@ -8662,7 +9635,7 @@ def insert_styled_blank_page(pdf_bytes: bytes, insert_at_index: int = -1, ref_pa
             doc.xref_set_key(new_page.xref, "Contents", f"[{bg_xref} 0 R]")
 
         def _update_page_num_text(txt: str) -> str:
-            # Update "Page X of Y" / "X / Y" / "Page X" / standalone page number matching ref_pnum
+            # Update "Page X of Y" / "X / Y" / "Page X" / standalone page number
             s = re.sub(
                 rf'(\bpage\s+){ref_pnum}(\s+of\s+){old_total}\b',
                 rf'\g<1>{new_pnum}\g<2>{new_total}',
@@ -8808,9 +9781,7 @@ def add_link(pdf_bytes: bytes, page_index: int, rect: list, link_type: str, targ
         doc.close()
 
 
-# =============================================================================
 # FEATURE 9: ONE-CLICK FLATTEN PDF & PRIVACY METADATA SANITIZER
-# =============================================================================
 
 def inspect_metadata(pdf_bytes: bytes, password=None):
     doc = _open_pdf_bytes(pdf_bytes, password)
@@ -8917,9 +9888,7 @@ def flatten_sanitize(pdf_bytes: bytes, options: dict, password=None):
         doc.close()
 
 
-# =============================================================================
-# FEATURE 10A: DOCUMENT SEARCH & REPLACE (NATIVE PDF TEXT + CARDS/BOXES + OCR)
-# =============================================================================
+# FEATURE 10A: DOCUMENT SEARCH & REPLACE
 
 def search_pdf_text(pdf_bytes: bytes, find_text: str, match_case: bool = False, password=None):
     """
@@ -8946,7 +9915,7 @@ def search_pdf_text(pdf_bytes: bytes, find_text: str, match_case: bool = False, 
             occ = 0
             seen_rects = []
 
-            # 1. Native PyMuPDF search_for (searches cards, Form XObjects, tables, OCR layer)
+            # 1. Native PyMuPDF search_for
             quads = page.search_for(query, flags=fitz.TEXT_DEHYPHENATE) or []
             for r in quads:
                 if match_case:
@@ -8963,7 +9932,7 @@ def search_pdf_text(pdf_bytes: bytes, find_text: str, match_case: bool = False, 
                 seen_rects.append(r)
                 occ += 1
 
-            # 2. Fallback for letter-spaced headings/cards where PDF streams insert spaces between letters
+            # 2. Fallback for letter-spaced headings/cards where PDF streams
             if len(query) >= 3:
                 try:
                     tdict = page.get_text("dict") or {}
@@ -9065,7 +10034,7 @@ def search_replace_pdf(pdf_bytes: bytes, find_text: str, replace_text: str, matc
             if not matched_rects:
                 continue
 
-            # Collect original font size & color from overlapping spans before redacting
+            # Collect original font size & color from overlapping spans before
             text_dict = page.get_text("dict") or {}
             all_spans = []
             for blk in text_dict.get("blocks", []):
@@ -9094,7 +10063,7 @@ def search_replace_pdf(pdf_bytes: bytes, find_text: str, replace_text: str, matc
                 fname = "hebo" if (is_bold and not is_italic) else ("heit" if (is_italic and not is_bold) else ("hebi" if (is_bold and is_italic) else "helv"))
                 origin_y = float(best_sp["origin"][1]) if (best_sp and best_sp.get("origin")) else (r.y1 - max(1.5, r.height * 0.18))
                 jobs.append((r, fs, rgb, fname, origin_y))
-                # Use fill=None (transparent text-only redaction) so dark cards/colored boxes stay 100% intact!
+                # Use fill=None (transparent text-only redaction) so dark
                 page.add_redact_annot(fitz.Rect(r.x0 - 0.5, r.y0 + 0.3, r.x1 + 0.5, r.y1 - 0.3), fill=None)
 
             no_gfx_sr = getattr(fitz, 'PDF_REDACT_LINE_ART_NONE', 0)
@@ -9123,9 +10092,7 @@ def search_replace_pdf(pdf_bytes: bytes, find_text: str, replace_text: str, matc
         doc.close()
 
 
-# =============================================================================
 # FEATURE 10B: BATCH MULTI-PDF STUDIO
-# =============================================================================
 
 def batch_process_pdfs(files_list: list, operation: str, options: dict):
     if not files_list:
@@ -9242,9 +10209,7 @@ def batch_process_pdfs(files_list: list, operation: str, options: dict):
     }
 
 
-# =============================================================================
-# FEATURE 11: ENHANCE QUALITY SUITE (ERRORS, FONT SMOOTHING, IMAGES, UNIFORMITY)
-# =============================================================================
+# FEATURE 11: ENHANCE QUALITY SUITE
 
 def _extract_xref_pil_rgba(doc, xref: int):
     """Safely extracts an image XRef as PIL Image (RGB or RGBA with smask preserved), resilient to truncated streams."""
@@ -9315,7 +10280,7 @@ def _sanitize_image_xref(doc, xref: int, target_colorspace: str = "/DeviceRGB") 
         elif tp_i == "none":
             doc.xref_set_key(xref, "Interpolate", "true")
 
-        # 2. Replace indirect /ICCBased ColorSpace injected by PyMuPDF insert_image with direct DeviceRGB/DeviceGray
+        # 2. Replace indirect /ICCBased ColorSpace injected by PyMuPDF
         if target_colorspace:
             tp_cs, val_cs = doc.xref_get_key(xref, "ColorSpace")
             if tp_cs in ("xref", "array") and ("ICCBased" in val_cs or tp_cs == "xref"):
@@ -9327,7 +10292,7 @@ def _sanitize_image_xref(doc, xref: int, target_colorspace: str = "/DeviceRGB") 
                     doc.xref_set_key(xref, "ColorSpace", target_colorspace)
                     fixed += 1
 
-        # 3. Strip any remaining keys whose value is literally 'null' without touching the binary image stream
+        # 3. Strip any remaining keys whose value is literally 'null' without
         keys = doc.xref_get_keys(xref)
         has_null_key = False
         kept_entries = []
@@ -9386,7 +10351,7 @@ def _encode_pil_for_pdf(pil_img: Image.Image, has_alpha: bool = False, prefer_pn
             out_im.save(buf, format="JPEG", quality=92, subsampling=0)
             return buf.getvalue()
         except OSError:
-            # Safe fallback: non-optimized JPEG, or lossless PNG if JPEG encoder rejects dimensions
+            # Safe fallback: non-optimized JPEG, or lossless PNG if JPEG encoder
             try:
                 buf = io.BytesIO()
                 out_im.copy().save(buf, format="JPEG", quality=90, optimize=False)
@@ -9411,10 +10376,10 @@ def _is_text_like_raster(rgb_arr) -> bool:
     dark_ratio = float(np.mean(gray < 115))
     hsv = cv2.cvtColor(small, cv2.COLOR_RGB2HSV)
     low_sat_ratio = float(np.mean(hsv[:, :, 1] < 45))
-    # Document/text images have mostly bright neutral paper + sharp dark strokes
+    # Document/text images have mostly bright neutral paper + sharp dark
     if bright_ratio >= 0.45 and low_sat_ratio >= 0.60 and 0.004 <= dark_ratio <= 0.45:
         return True
-    # Also detect screenshots with light UI background and sharp bimodal contrast
+    # Also detect screenshots with light UI background and sharp bimodal
     edges = cv2.Canny(gray, 70, 170)
     edge_ratio = float(np.mean(edges > 0))
     return bright_ratio >= 0.38 and low_sat_ratio >= 0.55 and edge_ratio >= 0.025
@@ -9457,20 +10422,20 @@ def _sharpen_and_smooth_raster_text(pil_img: Image.Image, strength: str = "balan
                 alpha_band = alpha_band.resize((nw, nh), _PIL_LANCZOS)
             methods.append(f"{up_factor:.1f}x Lanczos upscale")
 
-    # 2. Edge-preserving bilateral smoothing (removes jagged compression halos while keeping glyph edges sharp)
+    # 2. Edge-preserving bilateral smoothing
     sigma_c = {"gentle": 18, "balanced": 28, "strong": 38}.get(strength, 28)
     arr = cv2.bilateralFilter(arr, d=5, sigmaColor=sigma_c, sigmaSpace=sigma_c)
     methods.append("edge-preserving bilateral smoothing")
 
-    # 3. Gentle stroke-repair on dark text pixels (reconnects dotted/broken letters without altering photos)
+    # 3. Gentle stroke-repair on dark text pixels
     lab = cv2.cvtColor(arr, cv2.COLOR_RGB2LAB)
     l_ch = lab[:, :, 0]
     if strength in ("balanced", "strong"):
-        # Morphological erosion on L-channel darkens 1px gaps inside dark strokes; blend ONLY inside dark text neighborhood
+        # Morphological erosion on L-channel darkens 1px gaps inside dark strokes
         k_sz = 2 if strength == "balanced" else 3
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_sz, k_sz))
         closed_dark = cv2.erode(l_ch, kernel, iterations=1)
-        # Apply gently only where pixels are near dark strokes (avoid thickening bright areas)
+        # Apply gently only where pixels are near dark strokes
         dark_mask = (l_ch < 175).astype(np.float32)
         blend_w = 0.22 if strength == "balanced" else 0.35
         l_repaired = l_ch.astype(np.float32) * (1.0 - dark_mask * blend_w) + closed_dark.astype(np.float32) * (dark_mask * blend_w)
@@ -9520,11 +10485,11 @@ def _enhance_embedded_image_pil(
     h, w = arr.shape[:2]
     is_doc_like = _is_text_like_raster(arr)
 
-    # 1. Background shadow cleanup on document/scan images (keeps colored logos/ink vivid!)
+    # 1. Background shadow cleanup on document/scan images
     if bg_cleanup and is_doc_like:
         cleaned_pil = _clean_scan_illumination(Image.fromarray(arr, mode="RGB"))
         clean_arr = np.array(cleaned_pil, dtype=np.uint8)
-        # Blend by strength so 'gentle' stays subtle while 'balanced'/'strong' fully whiten gray shadows
+        # Blend by strength so 'gentle' stays subtle while
         mix = {"gentle": 0.55, "balanced": 0.85, "strong": 1.0}.get(strength, 0.85)
         arr = np.clip(arr.astype(np.float32) * (1.0 - mix) + clean_arr.astype(np.float32) * mix, 0, 255).astype(np.uint8)
         applied.append("background shadow cleanup")
@@ -9541,7 +10506,7 @@ def _enhance_embedded_image_pil(
             arr = cv2.bilateralFilter(arr, d=5, sigmaColor=sc_bil, sigmaSpace=sc_bil)
             applied.append("fast edge-preserving de-noising")
 
-    # 3. Smart upscaling on low-resolution images (low DPI or small pixel width)
+    # 3. Smart upscaling on low-resolution images
     if upscale_denoise and (eff_dpi < 165.0 or max(h, w) < 900) and max(h, w) < 1800:
         up_scale = 2.0 if (eff_dpi < 115.0 or max(h, w) < 650) else 1.5
         nw = min(2800, int(round(w * up_scale)))
@@ -9552,13 +10517,13 @@ def _enhance_embedded_image_pil(
                 alpha_band = alpha_band.resize((nw, nh), _PIL_LANCZOS)
             applied.append(f"{up_scale:.1f}x smart upscale")
 
-    # 4. CLAHE local contrast + unsharp mask sharpening on Lab L-channel (preserves natural color fidelity)
+    # 4. CLAHE local contrast + unsharp mask sharpening on Lab L-channel
     lab = cv2.cvtColor(arr, cv2.COLOR_RGB2LAB)
     l_ch = lab[:, :, 0]
     clip_lim = {"gentle": 1.3, "balanced": 1.8, "strong": 2.4}.get(strength, 1.8)
     clahe = cv2.createCLAHE(clipLimit=clip_lim, tileGridSize=(8, 8))
     l_clahe = clahe.apply(l_ch)
-    # Blend CLAHE smoothly so photos & documents both look natural, never over-cooked
+    # Blend CLAHE smoothly so photos & documents both look natural, never
     c_mix = 0.35 if is_doc_like else (0.40 if strength == "gentle" else (0.55 if strength == "balanced" else 0.72))
     l_out = np.clip(l_ch.astype(np.float32) * (1.0 - c_mix) + l_clahe.astype(np.float32) * c_mix, 0, 255).astype(np.uint8)
 
@@ -9605,9 +10570,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
             else (f"all {total_pages} page(s)" if target_count == total_pages else f"{target_count} selected page(s)")
         )
 
-        # ------------------------------------------------------------------
         # STAGE A: REVIEW DOCUMENT FOR ERRORS & AUTO-REPAIR
-        # ------------------------------------------------------------------
         if stage == 'review_errors':
             errors_found = 0
             errors_fixed = 0
@@ -9627,7 +10590,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                 errors_found += broken_xrefs
                 issues.append(f"{broken_xrefs} malformed XRef object(s) detected")
 
-            # 2. Check & repair page boxes, content streams, invalid annotations, and font maps
+            # 2. Check & repair page boxes, content streams, invalid annotations
             streams_cleaned = 0
             cropbox_fixed = 0
             bad_annots_removed = 0
@@ -9650,7 +10613,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                     errors_found += 1
                     failures.append(f"Page {p_idx + 1} box check: {str(ex_box)[:60]}")
 
-                # 2b. Clean & sanitize page content streams (repairs syntax/operator anomalies)
+                # 2b. Clean & sanitize page content streams
                 try:
                     page.clean_contents(sanitize=True)
                     streams_cleaned += 1
@@ -9670,7 +10633,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                 except Exception:
                     pass
 
-                # 2d. Inspect embedded fonts for missing Unicode mapping (warning only — never replaces fonts!)
+                # 2d. Inspect embedded fonts for missing Unicode mapping (warning only
                 try:
                     for f_rec in doc.get_page_fonts(p_idx):
                         f_xref = f_rec[0]
@@ -9681,7 +10644,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                 except Exception:
                     pass
 
-                # 2e. Inspect embedded image streams for corruption or invalid Adobe-breaking dictionary keys (e.g. /Interpolate null)
+                # 2e. Inspect embedded image streams for corruption or invalid
                 try:
                     for img_t in page.get_images(full=True):
                         ix = img_t[0]
@@ -9694,7 +10657,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                             corrupt_images += 1
                             failures.append(f"Corrupt image stream xref {ix} on Page {p_idx + 1}")
                         else:
-                            # Auto-repair invalid '/Interpolate null' or stray null keys on Image XObjects
+                            # Auto-repair invalid '/Interpolate null' or stray null keys on Image
                             raw_img_obj = doc.xref_object(ix, compressed=False) or ""
                             if " null" in raw_img_obj:
                                 errors_found += 1
@@ -9767,9 +10730,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                 'updatedPdfBase64': base64.b64encode(out_bytes).decode('ascii'),
             }
 
-        # ------------------------------------------------------------------
-        # STAGE B: SMOOTHEN FONTS & SHARPEN TEXT (ZERO FONT CHANGES!)
-        # ------------------------------------------------------------------
+        # STAGE B: SMOOTHEN FONTS & SHARPEN TEXT (ZERO FONT CHANGES)
         if stage == 'smoothen_fonts':
             vector_pages = 0
             preserved_fonts = set()
@@ -9879,9 +10840,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                 'updatedPdfBase64': base64.b64encode(out_bytes).decode('ascii'),
             }
 
-        # ------------------------------------------------------------------
-        # STAGE C: IMAGE ENHANCEMENTS (UPSCALE, DE-NOISE, SHADOWS, DESKEW/TRIM, SHARPEN)
-        # ------------------------------------------------------------------
+        # STAGE C: IMAGE ENHANCEMENTS
         if stage == 'enhance_images':
             bg_cleanup = bool(opts.get('bgCleanup', True))
             upscale_denoise = bool(opts.get('upscaleDenoise', True))
@@ -9891,7 +10850,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
             failures = []
             applied_set = []
 
-            # Optional deskew & dark scan border trimming on SCANNED target pages ONLY (skips born-digital pages!)
+            # Optional deskew & dark scan border trimming on SCANNED target pages ONLY
             if deskew_crop:
                 try:
                     base_bytes = _save_pdf_bytes(doc, garbage=1)
@@ -9984,9 +10943,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                 'updatedPdfBase64': base64.b64encode(out_bytes).decode('ascii'),
             }
 
-        # ------------------------------------------------------------------
-        # STAGE D: DOCUMENT UNIFORMITY PROFILE (ANALYZE DOMINANT STYLE FOR HARMONIZATION)
-        # ------------------------------------------------------------------
+        # STAGE D: DOCUMENT UNIFORMITY PROFILE
         if stage == 'uniformity_profile':
             style_weights = {}
             line_ratios = []
@@ -10104,9 +11061,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                 'summary': f"Matched dominant style: {clean_font} {dom_size}pt ({dom_color}), stroke {dom_sw}pt ({dom_sc}).",
             }
 
-        # ------------------------------------------------------------------
         # STAGE E: DOCUMENT UNIFORMITY LAYOUT (ALIGN TABLES/IMAGES & FIX SPACING)
-        # ------------------------------------------------------------------
         if stage == 'uniformity_layout':
             table_align = str(opts.get('tableAlign') or '').strip().lower()
             image_align = str(opts.get('imageAlign') or '').strip().lower()
@@ -10127,11 +11082,11 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                 page = doc[p_idx]
                 pw = float(page.rect.width)
 
-                # Run expensive page.find_tables() AT MOST ONCE per page and share across table_align & fix_spacing!
+                # Run expensive page.find_tables() AT MOST ONCE per page and share
                 cached_tables = []
                 if table_align in ('left', 'center', 'right') or fix_spacing:
                     try:
-                        finder = page.find_tables()
+                        finder = _safe_find_tables(page)
                         cached_tables = list(finder.tables) if (finder and getattr(finder, 'tables', None)) else []
                     except Exception:
                         cached_tables = []
@@ -10140,7 +11095,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                     try:
                         tables = cached_tables
                         ph = float(page.rect.height)
-                        # Only align genuine multi-cell tables (>=4 substantial cells >=18x12pt, never 1x1 callouts with thin accent bars!)
+                        # Only align genuine multi-cell tables
                         def _is_genuine_table(tbl_obj):
                             sub_c = [
                                 fitz.Rect(cb) for cb in (getattr(tbl_obj, 'cells', None) or [])
@@ -10164,7 +11119,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                                 if abs(target_x0 - tb.x0) < 3.0:
                                     continue
                                 dst_r = fitz.Rect(target_x0, tb.y0, target_x0 + tb.width, tb.y1)
-                                # Safety check: skip shifting if destination overlaps unrelated outside text!
+                                # Safety check: skip shifting if destination overlaps unrelated
                                 collides_text = False
                                 for _blk in (page.get_text("dict") or {}).get("blocks", []):
                                     if _blk.get("type") != 0:
@@ -10185,7 +11140,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                                     continue
                                 clip_doc = fitz.open(stream=src_snap, filetype='pdf')
                                 try:
-                                    # Cleanly strip out-of-table content on clip_doc so no neighbor text/images bleed in
+                                    # Cleanly strip out-of-table content on clip_doc so no neighbor
                                     cp = clip_doc[p_idx]
                                     pr_c = cp.rect
                                     outer_strips = [
@@ -10220,7 +11175,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                     try:
                         ph = float(page.rect.height)
                         pg_area_ia = max(1.0, pw * ph)
-                        # Snapshot non-empty text rects so we never shift an image onto text!
+                        # Snapshot non-empty text rects so we never shift an image onto text
                         txt_rects_ia = []
                         for _blk in (page.get_text("dict") or {}).get("blocks", []):
                             if _blk.get("type") == 0 and _blk.get("bbox"):
@@ -10233,7 +11188,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                             if xr <= 0 or not bbox or len(bbox) != 4:
                                 continue
                             raw_ir = fitz.Rect(bbox)
-                            # Skip off-page/negative-coord artifacts, tiny icons, full-page covers, or giant banners
+                            # Skip off-page/negative-coord artifacts, tiny icons, full-page
                             if raw_ir.y0 < -2.0 or raw_ir.y1 > ph + 4.0:
                                 continue
                             ir = raw_ir & page.rect
@@ -10245,12 +11200,12 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                             if abs(target_x0 - ir.x0) < 3.0:
                                 continue
                             new_r = fitz.Rect(target_x0, ir.y0, target_x0 + ir.width, ir.y1)
-                            # Skip if moving image horizontally would collide with text sitting beside it!
+                            # Skip if moving image horizontally would collide with text sitting
                             if any(new_r.intersects(_tr) and not ir.intersects(_tr) for _tr in txt_rects_ia):
                                 continue
                             pil_im, has_alpha, _ = _extract_xref_pil_rgba(doc, xr)
                             img_bytes = _encode_pil_for_pdf(pil_im, has_alpha=has_alpha, prefer_png=has_alpha)
-                            # Transparent redaction removes ONLY the old image occurrence without painting a white box over page graphics/text!
+                            # Transparent redaction removes ONLY the old image occurrence without
                             page.add_redact_annot(ir, fill=None)
                             no_gfx_ia = getattr(fitz, 'PDF_REDACT_LINE_ART_NONE', 0)
                             keep_txt_ia = getattr(fitz, 'PDF_REDACT_TEXT_NONE', 1)
@@ -10265,7 +11220,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
 
                 if fix_spacing:
                     try:
-                        # Exclude invisible OCR text spans (render_mode == 3) so we NEVER turn hidden OCR text into visible duplicate text!
+                        # Exclude invisible OCR text spans (render_mode == 3) so we NEVER
                         hidden_ocr_rects_fs = []
                         try:
                             for _tr in (page.get_texttrace() or []):
@@ -10274,13 +11229,13 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                         except Exception:
                             pass
 
-                        # Reuse table regions already scanned once above so we never double-scan page.find_tables()!
+                        # Reuse table regions already scanned once above so we never
                         table_rects = [
                             fitz.Rect(tb_obj.bbox) for tb_obj in cached_tables
                             if getattr(tb_obj, 'bbox', None)
                         ]
 
-                        # Extract visible word-level tokens with exact geometry, baseline origin & style across ALL blocks
+                        # Extract visible word-level tokens with exact geometry, baseline
                         raw_dict = page.get_text("rawdict") or {}
                         word_tokens = []
                         line_uid = 0
@@ -10367,7 +11322,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                             if not placed:
                                 visual_lines.append({'base_y': wt['base_y'], 'size': wt['size'], 'words': [wt]})
 
-                        # Resolve exact or closest available font across fonts_cache/, legacy fonts/, and OS/Ubuntu apt system fonts
+                        # Resolve exact or closest available font across fonts_cache/, legacy
                         base_dir_cf = os.path.dirname(os.path.abspath(__file__))
                         cache_dirs_cf = [
                             os.environ.get('PDFEDITOR_FONTS_CACHE_DIR') or '',
@@ -10381,7 +11336,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                             if ck in _uf_cache:
                                 return _uf_cache[ck]
                             low = ck[0]
-                            # Try server.py's full fonts_cache + Ubuntu/Windows system font resolver if loaded
+                            # Try server.py's full fonts_cache + Ubuntu/Windows system font
                             try:
                                 import sys as _sys_cf
                                 srv_mod = _sys_cf.modules.get('__main__') or _sys_cf.modules.get('server')
@@ -10428,8 +11383,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                             _uf_cache[ck] = res
                             return res
 
-                        # Merge intra-word kerning splits (e.g. "Fi"+"le" or "Note"+":") from the same PDF line
-                        # when there is NO space char and gap is normal touching character spacing (-0.6..0.20*sp)
+                        # Merge intra-word kerning splits (e.g
                         for vl in visual_lines:
                             ws_raw = sorted(vl['words'], key=lambda w: w['x0'])
                             merged_ws = []
@@ -10459,7 +11413,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                                 merged_ws.append(w)
                             vl['words'] = merged_ws
 
-                        # Detect real multi-column tab stops (>= 3 visual lines starting a right column at same X ±3pt)
+                        # Detect real multi-column tab stops
                         col_stop_counts = {}
                         for vl in visual_lines:
                             ws = vl['words']
@@ -10474,7 +11428,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                             ws = vl['words']
                             if len(ws) < 2:
                                 continue
-                            # Split into prose segments ONLY at genuine column tab stops, key-value colons, or extreme jumps
+                            # Split into prose segments ONLY at genuine column tab stops
                             segs = [[ws[0]]]
                             for idx_w in range(1, len(ws)):
                                 prev_w = ws[idx_w - 1]
@@ -10505,8 +11459,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                                 except Exception:
                                     normal_sp = max(2.0, med_sz * 0.27)
 
-                                # Only normalize genuinely broken spacing (literal double spaces, huge broken gaps from edits, or colliding words)
-                                # — NEVER rewrite clean justified paragraphs or well-typeset born-digital lines!
+                                # Only normalize genuinely broken spacing
                                 has_wide_gap = any(g > max(normal_sp * 2.8, normal_sp + 5.5) for g in gaps)
                                 has_jammed_gap = any(g < -0.5 for g in gaps)
                                 has_uneven_spread = (len(gaps) >= 3 and (max(gaps) - min(gaps)) > max(5.5, normal_sp * 2.4))
@@ -10528,7 +11481,7 @@ def enhance_pdf_stage(pdf_bytes: bytes, stage: str, options: dict = None, passwo
                             page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=no_gfx)
 
                             for seg_rect, seg, base_y in segments_to_fix:
-                                # Group consecutive words with identical style into seamless single-spaced runs
+                                # Group consecutive words with identical style into seamless
                                 runs = []
                                 for wi_s, w in enumerate(seg):
                                     fn, fp, fobj = _pick_uniform_font(w['font'], w['is_b'], w['is_i'])
@@ -10619,8 +11572,7 @@ def _neutralize_fullpage_white_backdrops(doc: fitz.Document, page: fitz.Page) ->
     if not has_white_full:
         return 0
 
-    # Anchor directly on PDF `re f/B` tokens (avoids scanning millions of non-rect coordinates -> <2ms/page!)
-    # Match ISO PDF real numbers including leading-dot Chrome/Skia decimals (e.g. `.0667 .0941 .1569 rg`) and CMYK `k`.
+    # Anchor directly on PDF `re f/B` tokens
     _num = rb'[-+]?(?:\d+(?:\.\d*)?|\.\d+)'
     re_paint_pat = re.compile(rb'(?<=\s)re(?:\s+h)?\s+(f\*?|B\*?)(?=\s|$)')
     color_before_pat = re.compile(
@@ -10745,12 +11697,12 @@ def apply_page_background(pdf_bytes: bytes, color_hex: str = '#ffffff', page_ran
 
         for p_idx in indices:
             page = doc[p_idx]
-            # 1. Remove any prior /PDFEditorBg background layer so changing colors repeatedly always works!
+            # 1. Remove any prior /PDFEditorBg background layer so changing
             _strip_pdfeditor_bg_markers(doc, page)
-            # 2. Neutralize any opaque full-page backdrop rects in the page stream so new color shows cleanly
+            # 2. Neutralize any opaque full-page backdrop rects in the page
             _neutralize_fullpage_white_backdrops(doc, page)
 
-            # 3. Prepend clean marked background fill (works identically on blank content-less pages & full pages!)
+            # 3. Prepend clean marked background fill
             mb = page.mediabox
             r, g, b = rgb
             bg_stream = (
@@ -10774,8 +11726,7 @@ def apply_page_background(pdf_bytes: bytes, color_hex: str = '#ffffff', page_ran
             new_contents = [bg_xref] + existing_contents
             doc.xref_set_key(page.xref, "Contents", "[" + " ".join(f"{x} 0 R" for x in new_contents) + "]")
 
-            # 4. Self-verify with a fast 18-DPI corner probe: if an opaque white Form XObject still hides the fill,
-            #    automatically apply a clean /BM /Multiply /PDFEditorBg layer so the chosen color is guaranteed visible!
+            # 4. Self-verify with a fast 18-DPI corner probe: if an opaque white
             if not is_target_white and np is not None:
                 try:
                     pix = page.get_pixmap(dpi=18, alpha=False)
@@ -10802,9 +11753,40 @@ def apply_page_background(pdf_bytes: bytes, color_hex: str = '#ffffff', page_ran
         doc.close()
 
 
-# =============================================================================
-# UNIFIED HTTP ROUTE DISPATCHER (CALLED FROM server.py CustomHTTPRequestHandler.do_POST)
-# =============================================================================
+# UNIFIED HTTP ROUTE DISPATCHER
+
+def _sanitize_log_text(val, max_len: int = 240) -> str:
+    return ' '.join(str(val or '').replace('\r', ' ').replace('\n', ' ').split())[:max_len]
+
+
+def _failure_audit_code_for_route(path: str) -> str:
+    mapping = {
+        '/api/export-docx': 'CONVERT_EXPORT_DOCX_FAILED',
+        '/api/export-xlsx': 'CONVERT_EXPORT_XLSX_FAILED',
+        '/api/export-images': 'CONVERT_EXPORT_IMAGES_FAILED',
+        '/api/ocr-pdf': 'CONVERT_OCR_FAILED',
+        '/api/split-extract-pdf': 'PAGES_SPLIT_EXTRACT_FAILED',
+        '/api/images-to-pdf': 'CONVERT_IMAGES_TO_PDF_FAILED',
+        '/api/enhance-pdf': 'ENHANCE_PDF_FAILED',
+    }
+    return mapping.get(path, 'COMMERCIAL_ACTION_FAILED')
+
+
+def _record_commercial_failure(handler, audit_fn, path: str, err_msg: str, code: str = 'COMMERCIAL_API_ERR', filename: str = ''):
+    """ISS-092: Guarantees export & commercial failures are logged to server logs AND Audit Ledger."""
+    clean_err = _sanitize_log_text(err_msg, 240) or 'Unknown error'
+    clean_file = _sanitize_log_text(filename, 80)
+    detail = f"{path} failed{f' ({clean_file})' if clean_file else ''}: {clean_err}"
+    LOGGER.error("[%s] %s", code, detail)
+    try:
+        handler.log_event('ERROR', code, detail)
+    except Exception as log_exc:
+        LOGGER.debug("log_event failed: %s", log_exc)
+    try:
+        audit_fn(_failure_audit_code_for_route(path), detail)
+    except Exception as aud_exc:
+        LOGGER.debug("Failure audit skipped: %s", aud_exc)
+
 
 def _send_json(handler, status_code: int, payload: dict):
     body = json.dumps(payload).encode('utf-8')
@@ -11171,6 +12153,13 @@ def handle_post_route(handler, content_length: int, verified_sid: str = None, ap
             return False
 
         status = 200 if res.get('success') else 400
+        if not res.get('success'):
+            _record_commercial_failure(
+                handler, _audit, path,
+                res.get('error') or 'Operation returned unsuccessful status',
+                code=str(res.get('code') or 'COMMERCIAL_ACTION_FAILED'),
+                filename=str(payload.get('filename') or ''),
+            )
         _send_json(handler, status, res)
         return True
     except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
@@ -11179,17 +12168,22 @@ def handle_post_route(handler, content_length: int, verified_sid: str = None, ap
     except Exception as exc:
         if job_sandbox is not None and isinstance(exc, job_sandbox.SandboxJobError):
             try:
-                handler.log_event('WARNING', exc.code, f"Sandboxed heavy job aborted on {path}: {exc}")
+                _record_commercial_failure(
+                    handler, _audit, path, str(exc),
+                    code=str(exc.code or 'SANDBOX_ERROR'),
+                    filename=str(payload.get('filename') or ''),
+                )
                 _send_json(handler, exc.http_status, {'success': False, 'code': exc.code, 'error': str(exc)})
             except Exception:
                 pass
             return True
         tb = traceback.format_exc()
         LOGGER.error("Commercial route %s error: %s\n%s", path, exc, tb)
-        try:
-            handler.log_event('ERROR', 'COMMERCIAL_API_ERR', f"{path} failed: {exc}")
-        except Exception as log_exc:
-            LOGGER.debug("log_event failed: %s", log_exc)
+        _record_commercial_failure(
+            handler, _audit, path, str(exc),
+            code='COMMERCIAL_API_ERR',
+            filename=str(payload.get('filename') or ''),
+        )
         try:
             _send_json(handler, 500, {'success': False, 'error': str(exc)})
         except Exception:

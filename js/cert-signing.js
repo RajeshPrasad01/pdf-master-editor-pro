@@ -18,7 +18,7 @@
   let customPlacedRect = null; // { pageIndex, canvasRect: [x0, y0, x1, y1] }
   let placementCleanup = null;
 
-  // Volatile in-memory upload buffers (strictly cleared after every sign/close!)
+  // Volatile in-memory upload buffers
   let pendingPfxReadPromise = null;
   let pendingSigImgReadPromise = null;
   let volatileCreds = {
@@ -198,9 +198,7 @@
 
   async function resolvePdfBytesForSigning() {
     if (!hasOpenDoc()) return null;
-    // CRITICAL MULTI-PARTY RULE: If the PDF already carries an intact digital signature and there
-    // are no uncommitted visual edits, send the exact untouched raw signed bytes so IncrementalPdfFileWriter
-    // appends Signature2/Signature3 without invalidating Signature1's /ByteRange hash!
+    // MULTI-PARTY RULE: If the PDF already carries an intact digital
     const alreadySigned = Boolean(lastVerifyResult && lastVerifyResult.signed && lastVerifyResult.signatureCount > 0);
     if (global.engine._certSignedExactBytes && !hasPendingVisualEdits()) {
       return new Uint8Array(global.engine._certSignedExactBytes.slice(0));
@@ -214,7 +212,6 @@
         if (rawBuf) return new Uint8Array(rawBuf);
       }
     }
-    // ALWAYS SIGN LAST RULE: For unsigned docs (or docs with uncommitted text/table/drawing edits),
     // commit & bake all pending edits BEFORE running cryptographic /ByteRange signing!
     if (typeof global.engine.exportPDF === 'function') {
       const baked = await global.engine.exportPDF({ skipReEncryption: true });
@@ -551,7 +548,7 @@
         let y0 = Math.min(startY, endY) / z;
         let x1 = Math.max(startX, endX) / z;
         let y1 = Math.max(startY, endY) / z;
-        // If user single-clicked instead of dragging, place a clean standard 210x68 pt signature box centered at click
+        // If user single-clicked instead of dragging, place a clean standard
         if ((x1 - x0) < 40 || (y1 - y0) < 24) {
           const pwPt = (pm && pm.width) || 595.28;
           const phPt = (pm && pm.height) || 841.89;
@@ -659,11 +656,11 @@
       const stem = origName.replace(/\.pdf$/i, '').replace(/_signed$/i, '');
       lastSignedFilename = `${stem}_signed.pdf`;
 
-      // Immediately wipe private key bytes & passphrase from volatile browser RAM + DOM inputs!
+      // Immediately wipe private key bytes & passphrase from volatile
       wipeVolatileCredentials();
       customPlacedRect = null;
 
-      // Apply exact signed PDF bytes into workspace without modifying a single byte of the signed stream!
+      // Apply exact signed PDF bytes into workspace without modifying a
       if (global.CommercialFeatures && typeof global.CommercialFeatures.applyMutatedPdfExternal === 'function') {
         await global.CommercialFeatures.applyMutatedPdfExternal(
           data.updatedPdfBase64,
@@ -676,12 +673,12 @@
         if (typeof global.renderAllPages === 'function') await global.renderAllPages(true);
         if (typeof global.renderThumbnails === 'function') await global.renderThumbnails();
       }
-      // Preserve exact signed bytes so clicking Save PDF returns byte-for-byte intact signed PDF!
+      // Preserve exact signed bytes so clicking Save PDF returns
       if (global.engine) {
         global.engine._certSignedExactBytes = signedU8.slice(0);
       }
 
-      // Render clear cryptographic receipt inside modal with 1-click byte-exact download & signature locator
+      // Render clear cryptographic receipt inside modal with 1-click
       const placedPageIdx = Number(data.pageIndex || 0);
       const placedRect = Array.isArray(data.rect) ? data.rect : null;
       const posLabels = {
@@ -725,7 +722,7 @@
         });
       }
 
-      // Immediately refresh Left Drawer cryptographic signature verification panel & locate placed box
+      // Immediately refresh Left Drawer cryptographic signature
       const vr = await verifyOpenDocument(true);
       const latestVerifiedSig = (vr && Array.isArray(vr.signatures) && vr.signatures.length)
         ? vr.signatures[vr.signatures.length - 1]
@@ -805,7 +802,7 @@
       document.getElementById('modal-cert-testgen')?.classList.add('active');
     });
 
-    // Auto-verify whenever user switches to Cert Sign tab on desktop rail or mobile drawer
+    // Auto-verify whenever user switches to Cert Sign tab on desktop rail
     document.getElementById('sidebar-tab-cert-sign')?.addEventListener('click', () => {
       if (hasOpenDoc()) verifyOpenDocument(true);
     });

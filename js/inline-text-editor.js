@@ -43,26 +43,35 @@
       if (this.initialized) return;
       this.initialized = true;
 
-      // Track non-collapsed text selections made in either PDF.js textLayer or inline overlay
+      // Track non-collapsed text selections made in either PDF.js textLayer
       document.addEventListener('selectionchange', () => {
         const sel = window.getSelection();
-        if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+        if (!sel || sel.rangeCount === 0) return;
         const range = sel.getRangeAt(0);
         const common = range.commonAncestorContainer;
         const ancestorEl = common.nodeType === Node.ELEMENT_NODE ? common : common.parentElement;
+        if (this.activeEditor && this.activeEditor.inputEl && ancestorEl && this.activeEditor.inputEl.contains(ancestorEl)) {
+          const offs = this._measureSelectionOffsetsInEl(this.activeEditor.inputEl, range);
+          if (offs) {
+            this.activeEditor._savedSelectionOffsets = offs;
+            this._syncToolbarToCaretRun(offs);
+          }
+          return;
+        }
+        if (sel.isCollapsed) return;
         if (ancestorEl && (ancestorEl.closest('.inline-text-overlay-layer') || ancestorEl.closest('.textLayer'))) {
           this.lastActiveRange = range.cloneRange();
           this.lastActiveRangeTimestamp = Date.now();
         }
       });
 
-      // Clicking outside the active inline editor commits if user modified text/style, or cancels cleanly if unchanged
+      // Clicking outside the active inline editor commits if user modified
       document.addEventListener('mousedown', (e) => {
         if (!this.activeEditor) return;
         const target = e.target;
         if (!target) return;
 
-        // Allow clicks inside the active editor, its drag handle, its Apply/Cancel bar, or formatting/menu toolbars
+        // Allow clicks inside the active editor, its drag handle, its
         if (
           (this.activeEditor.inputEl && this.activeEditor.inputEl.contains(target)) ||
           (this.activeEditor.dragHandleEl && this.activeEditor.dragHandleEl.contains(target)) ||
@@ -73,6 +82,9 @@
           target.closest('#secondary-toolbar') ||
           target.closest('.secondary-toolbar') ||
           target.closest('.winword-format-bar') ||
+          target.closest('.opt2-topbar') ||
+          target.closest('.opt2-color-anchor') ||
+          target.closest('.opt2-color-popover') ||
           target.closest('.pro-slim-header') ||
           target.closest('.pro-dropdown-panel') ||
           target.closest('#contextual-feature-bar') ||
@@ -83,7 +95,7 @@
 
         // Check whether the user actually edited the text or formatting
         const ed = this.activeEditor;
-        const curTxt = (ed.inputEl ? (ed.inputEl.innerText || ed.inputEl.textContent || '') : '').replace(/\r/g, '').replace(/\u00a0/g, ' ');
+        const curTxt = this._getCleanEditorText(ed.inputEl);
         const sp = ed.span || {};
         const origBold = Boolean(sp.isBold || (sp.fontWeight && sp.fontWeight >= 600));
         const origItalic = Boolean(sp.isItalic || sp.fontStyle === 'italic');
@@ -97,22 +109,23 @@
           Boolean(st.underline) !== origU ||
           Boolean(st.strikethrough) !== origS ||
           ed.hasMoved ||
+          Boolean(ed.userStyleOverrides && Object.keys(ed.userStyleOverrides).length > 0) ||
           Math.abs((st.fontSize || 12) - this.sanitizeMetric(sp.size, 12)) > 0.25 ||
           String(st.color || '').toLowerCase() !== String(sp.color || '#000000').toLowerCase() ||
           String(st.fontFamily || '').toLowerCase() !== String(sp.font || 'Helvetica').toLowerCase()
         );
 
-        // Suppress the immediately following mouseup so closing/committing an editor never accidentally opens another!
+        // Suppress the immediately following mouseup so closing/committing an
         this._suppressNextMouseUpUntil = Date.now() + 350;
         if (hasEdits) {
           this.commitActiveEditor();
         } else {
-          // Clicking outside without edits cancels cleanly and restores original PDF text immediately
+          // Clicking outside without edits cancels cleanly and restores
           this.cancelActiveEditor();
         }
       }, true);
 
-      // Escape key ALWAYS cancels active editor cleanly; Shift+Enter in Edit Text mode triggers Option 1 Push Down
+      // Escape key ALWAYS cancels active editor cleanly
       window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && this.activeEditor) {
           e.preventDefault();
@@ -284,10 +297,18 @@
 
       this._applyStyleToActiveInput = applyStyleToActiveInput;
 
-      // Keep focus inside active inline editor when clicking formatting buttons
+      // Keep focus & live selection inside active inline editor when
       [btnBold, btnItalic, btnUnderline, btnStrike].forEach(b => {
         if (!b) return;
         b.addEventListener('mousedown', (e) => {
+          if (this.activeEditor && this.activeEditor.inputEl) {
+            e.preventDefault();
+          }
+        });
+      });
+
+      document.querySelectorAll('.color-swatch').forEach(sw => {
+        sw.addEventListener('mousedown', (e) => {
           if (this.activeEditor && this.activeEditor.inputEl) {
             e.preventDefault();
           }
@@ -317,7 +338,7 @@
           if (!this.activeEditor || !this.activeEditor.inputEl) return;
           e.preventDefault();
           e.stopImmediatePropagation();
-          const cur = this.activeEditor.editStyle.isBold;
+          const cur = btnBold.classList.contains('active');
           this.applyFormattingCommand('bold', !cur);
         });
       }
@@ -327,7 +348,7 @@
           if (!this.activeEditor || !this.activeEditor.inputEl) return;
           e.preventDefault();
           e.stopImmediatePropagation();
-          const cur = this.activeEditor.editStyle.isItalic;
+          const cur = btnItalic.classList.contains('active');
           this.applyFormattingCommand('italic', !cur);
         });
       }
@@ -337,7 +358,7 @@
           if (!this.activeEditor || !this.activeEditor.inputEl) return;
           e.preventDefault();
           e.stopImmediatePropagation();
-          const cur = this.activeEditor.editStyle.underline;
+          const cur = btnUnderline.classList.contains('active');
           this.applyFormattingCommand('underline', !cur);
         });
       }
@@ -347,7 +368,7 @@
           if (!this.activeEditor || !this.activeEditor.inputEl) return;
           e.preventDefault();
           e.stopImmediatePropagation();
-          const cur = this.activeEditor.editStyle.strikethrough;
+          const cur = btnStrike.classList.contains('active');
           this.applyFormattingCommand('strikethrough', !cur);
         });
       }
@@ -382,6 +403,406 @@
       });
     }
 
+    _cssColorToHex(colStr, fallback = '#000000') {
+      const s = String(colStr || '').trim();
+      if (!s) return fallback;
+      if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toLowerCase();
+      if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+        return ('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toLowerCase();
+      }
+      const m = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+      if (m) {
+        const toH = (n) => Math.max(0, Math.min(255, parseInt(n, 10) || 0)).toString(16).padStart(2, '0');
+        return `#${toH(m[1])}${toH(m[2])}${toH(m[3])}`;
+      }
+      return fallback;
+    }
+
+    _buildRichRunFromSpan(sp, textOverride = null) {
+      const isBold = Boolean(sp && (sp.isBold || (sp.fontWeight && sp.fontWeight >= 600)));
+      const isItalic = Boolean(sp && (sp.isItalic || sp.fontStyle === 'italic'));
+      const dec = String((sp && sp.textDecoration) || '');
+      return {
+        text: textOverride !== null ? String(textOverride) : String((sp && sp.text) || ''),
+        fontFamily: (sp && (sp._userFont || sp.font)) || 'Helvetica',
+        fontSize: this.sanitizeMetric(sp && sp.size, 12),
+        color: this._cssColorToHex(sp && sp.color, '#000000'),
+        isBold,
+        isItalic,
+        underline: dec.includes('underline'),
+        strikethrough: dec.includes('line-through')
+      };
+    }
+
+    _hasMultiStyleRuns(runs) {
+      if (!Array.isArray(runs) || runs.length < 2) return false;
+      const nonEmpty = runs.filter((r) => r && r.text && r.text !== '\n');
+      if (nonEmpty.length < 2) return false;
+      const f = nonEmpty[0];
+      return nonEmpty.some((r) => (
+        String(r.color || '').toLowerCase() !== String(f.color || '').toLowerCase() ||
+        Boolean(r.isBold) !== Boolean(f.isBold) ||
+        Boolean(r.isItalic) !== Boolean(f.isItalic) ||
+        Boolean(r.underline) !== Boolean(f.underline) ||
+        Boolean(r.strikethrough) !== Boolean(f.strikethrough) ||
+        Math.abs((r.fontSize || 12) - (f.fontSize || 12)) > 0.35 ||
+        String(r.fontFamily || '').toLowerCase() !== String(f.fontFamily || '').toLowerCase()
+      ));
+    }
+
+    _renderRichRunsIntoEditor(inputEl, richRuns, zoom) {
+      inputEl.textContent = '';
+      const z = zoom || this.currentZoom || window.currentZoom || 1;
+      for (const run of richRuns) {
+        if (!run || !run.text) continue;
+        if (run.text === '\n') {
+          inputEl.appendChild(document.createTextNode('\n'));
+          continue;
+        }
+        const spEl = document.createElement('span');
+        spEl.dataset.iteRichRun = '1';
+        spEl.dataset.iteColor = this._cssColorToHex(run.color, '#000000');
+        spEl.dataset.iteFontFamily = run.fontFamily || 'Helvetica';
+        spEl.dataset.iteFontSizePt = String(this.sanitizeMetric(run.fontSize, 12));
+        spEl.dataset.iteBold = run.isBold ? '1' : '0';
+        spEl.dataset.iteItalic = run.isItalic ? '1' : '0';
+        spEl.dataset.iteUnderline = run.underline ? '1' : '0';
+        spEl.dataset.iteStrike = run.strikethrough ? '1' : '0';
+        spEl.style.color = spEl.dataset.iteColor;
+        spEl.style.fontWeight = run.isBold ? '700' : '400';
+        spEl.style.fontStyle = run.isItalic ? 'italic' : 'normal';
+        const pxSz = Math.max(6, Math.round(this.sanitizeMetric(run.fontSize, 12) * z * 100) / 100);
+        spEl.style.fontSize = `${pxSz}px`;
+        spEl.style.fontFamily = this.getFontCSS({ font: run.fontFamily, isBold: run.isBold, isItalic: run.isItalic });
+        const decs = [];
+        if (run.underline) decs.push('underline');
+        if (run.strikethrough) decs.push('line-through');
+        if (decs.length) spEl.style.textDecoration = decs.join(' ');
+        spEl.textContent = run.text;
+        inputEl.appendChild(spEl);
+      }
+    }
+
+    _deriveElementStyle(el, inherited, sanitizeFamForStyle, z) {
+      const next = { ...inherited };
+      const tag = (el.tagName || '').toUpperCase();
+      if (tag === 'B' || tag === 'STRONG') next.isBold = true;
+      if (tag === 'I' || tag === 'EM') next.isItalic = true;
+      if (tag === 'U') next.underline = true;
+      if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL') next.strikethrough = true;
+
+      const ds = el.dataset || {};
+      const st = el.style || {};
+      if (ds.iteColor) next.color = this._cssColorToHex(ds.iteColor, next.color);
+      else if (st.color) next.color = this._cssColorToHex(st.color, next.color);
+      else if (tag === 'FONT' && el.getAttribute('color')) next.color = this._cssColorToHex(el.getAttribute('color'), next.color);
+
+      if (ds.iteBold !== undefined) next.isBold = ds.iteBold === '1';
+      else if (st.fontWeight) next.isBold = st.fontWeight === 'bold' || Number.parseInt(st.fontWeight, 10) >= 600;
+
+      if (ds.iteItalic !== undefined) next.isItalic = ds.iteItalic === '1';
+      else if (st.fontStyle) next.isItalic = st.fontStyle === 'italic' || st.fontStyle === 'oblique';
+
+      if (ds.iteUnderline !== undefined) next.underline = ds.iteUnderline === '1';
+      if (ds.iteStrike !== undefined) next.strikethrough = ds.iteStrike === '1';
+      if (st.textDecoration) {
+        if (st.textDecoration.includes('underline')) next.underline = true;
+        if (st.textDecoration.includes('line-through')) next.strikethrough = true;
+      }
+
+      if (ds.iteFontSizePt) next.fontSize = this.sanitizeMetric(Number.parseFloat(ds.iteFontSizePt), next.fontSize);
+      else if (st.fontSize && st.fontSize.endsWith('px')) {
+        const px = Number.parseFloat(st.fontSize);
+        if (px > 0 && z > 0) next.fontSize = Math.round((px / z) * 100) / 100;
+      }
+
+      if (ds.iteFontFamily) next.fontFamily = sanitizeFamForStyle(ds.iteFontFamily, next.isBold);
+      else if (st.fontFamily) {
+        const firstFam = String(st.fontFamily).split(',')[0].replace(/['"]/g, '').trim();
+        if (firstFam) next.fontFamily = sanitizeFamForStyle(firstFam, next.isBold);
+      }
+      return next;
+    }
+
+    _extractRichRunsFromEditorEl(inputEl, fallbackStyle, sanitizeFamForStyle, zoom) {
+      const z = zoom || this.currentZoom || window.currentZoom || 1;
+      const out = [];
+      const baseStyle = {
+        fontFamily: sanitizeFamForStyle(fallbackStyle.fontFamily, Boolean(fallbackStyle.isBold)),
+        fontSize: this.sanitizeMetric(fallbackStyle.fontSize, 12),
+        color: this._cssColorToHex(fallbackStyle.color, '#000000'),
+        isBold: Boolean(fallbackStyle.isBold),
+        isItalic: Boolean(fallbackStyle.isItalic),
+        underline: Boolean(fallbackStyle.underline),
+        strikethrough: Boolean(fallbackStyle.strikethrough)
+      };
+
+      const pushText = (rawTxt, st) => {
+        const clean = String(rawTxt || '').replace(/\r/g, '').replace(/\u00a0/g, ' ').replace(/\u200b/g, '');
+        if (!clean) return;
+        out.push({
+          text: clean,
+          fontFamily: sanitizeFamForStyle(st.fontFamily, st.isBold),
+          fontSize: st.fontSize,
+          color: st.color,
+          isBold: Boolean(st.isBold),
+          isItalic: Boolean(st.isItalic),
+          underline: Boolean(st.underline),
+          strikethrough: Boolean(st.strikethrough),
+          letterSpacing: 0,
+          wordSpacing: 0
+        });
+      };
+
+      const walk = (node, curStyle) => {
+        if (!node) return;
+        if (node.nodeType === Node.TEXT_NODE) {
+          pushText(node.textContent, curStyle);
+          return;
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) return;
+        const tag = (node.tagName || '').toUpperCase();
+        if (tag === 'BR') {
+          pushText('\n', curStyle);
+          return;
+        }
+        const isBlockTag = (tag === 'DIV' || tag === 'P') && node !== inputEl;
+        if (isBlockTag && out.length > 0 && !String(out[out.length - 1].text || '').endsWith('\n')) {
+          pushText('\n', curStyle);
+        }
+        const nextStyle = node === inputEl ? curStyle : this._deriveElementStyle(node, curStyle, sanitizeFamForStyle, z);
+        const children = Array.from(node.childNodes || []);
+        for (let ci = 0; ci < children.length; ci++) {
+          const child = children[ci];
+          const isTrailingSentinelBr = isBlockTag && ci === children.length - 1 && child.nodeType === Node.ELEMENT_NODE && child.tagName === 'BR' && children.length > 1;
+          if (!isTrailingSentinelBr) walk(child, nextStyle);
+        }
+      };
+
+      walk(inputEl, baseStyle);
+      return out;
+    }
+
+    _getCleanEditorText(inputEl) {
+      if (!inputEl) return '';
+      return (inputEl.innerText || inputEl.textContent || '')
+        .replace(/\r/g, '')
+        .replace(/\u00a0/g, ' ')
+        .replace(/\u200b/g, '');
+    }
+
+    _measureSelectionOffsetsInEl(inputEl, range) {
+      if (!inputEl || !range) return null;
+      try {
+        const preStart = document.createRange();
+        preStart.selectNodeContents(inputEl);
+        preStart.setEnd(range.startContainer, range.startOffset);
+        const preEnd = document.createRange();
+        preEnd.selectNodeContents(inputEl);
+        preEnd.setEnd(range.endContainer, range.endOffset);
+        const norm = (s) => String(s || '').replace(/\r/g, '').replace(/\u00a0/g, ' ').replace(/\u200b/g, '');
+        const start = norm(preStart.toString()).length;
+        const end = norm(preEnd.toString()).length;
+        const total = norm(inputEl.textContent || '').length;
+        return {
+          start: Math.max(0, Math.min(start, total)),
+          end: Math.max(0, Math.min(end, total)),
+          total
+        };
+      } catch (_) {
+        return null;
+      }
+    }
+
+    _getActiveEditorSelectionOffsets(inputEl) {
+      if (!inputEl) return { start: 0, end: 0, total: 0 };
+      const total = String(inputEl.textContent || '').replace(/\r/g, '').replace(/\u00a0/g, ' ').replace(/\u200b/g, '').length;
+      const sel = window.getSelection ? window.getSelection() : null;
+      if (sel && sel.rangeCount > 0) {
+        const rng = sel.getRangeAt(0);
+        const anc = rng.commonAncestorContainer;
+        const ancEl = anc && anc.nodeType === Node.ELEMENT_NODE ? anc : (anc && anc.parentElement);
+        if (ancEl && inputEl.contains(ancEl)) {
+          const live = this._measureSelectionOffsetsInEl(inputEl, rng);
+          if (live) {
+            if (this.activeEditor) this.activeEditor._savedSelectionOffsets = live;
+            return live;
+          }
+        }
+      }
+      const saved = this.activeEditor && this.activeEditor._savedSelectionOffsets;
+      if (saved) {
+        return {
+          start: Math.max(0, Math.min(saved.start, total)),
+          end: Math.max(0, Math.min(saved.end, total)),
+          total
+        };
+      }
+      return { start: 0, end: total, total };
+    }
+
+    _mapVisibleCharIndices(raw) {
+      const mapIdx = [];
+      for (let i = 0; i < raw.length; i++) {
+        if (raw[i] !== '\u200b') mapIdx.push(i);
+      }
+      return mapIdx;
+    }
+
+    _restoreEditorSelectionOffsets(inputEl, start, end) {
+      if (!inputEl) return;
+      try {
+        const walker = document.createTreeWalker(inputEl, NodeFilter.SHOW_TEXT, null);
+        let acc = 0;
+        let startNode = null, startOff = 0, endNode = null, endOff = 0;
+        let node = walker.nextNode();
+        while (node) {
+          const raw = node.nodeValue || '';
+          const mapIdx = this._mapVisibleCharIndices(raw);
+          const visLen = mapIdx.length;
+          if (startNode === null && start <= acc + visLen) {
+            const rel = start - acc;
+            startNode = node;
+            startOff = rel < visLen ? mapIdx[rel] : raw.length;
+          }
+          if (endNode === null && end <= acc + visLen) {
+            const rel = end - acc;
+            endNode = node;
+            endOff = rel < visLen ? mapIdx[rel] : raw.length;
+            break;
+          }
+          acc += visLen;
+          node = walker.nextNode();
+        }
+        if (!startNode || !endNode) return;
+        const rng = document.createRange();
+        rng.setStart(startNode, startOff);
+        rng.setEnd(endNode, endOff);
+        const sel = window.getSelection();
+        if (sel) {
+          sel.removeAllRanges();
+          sel.addRange(rng);
+        }
+        if (this.activeEditor) {
+          this.activeEditor._savedSelectionOffsets = { start, end, total: acc };
+        }
+      } catch (_) {}
+    }
+
+    _syncToolbarToCaretRun(offs) {
+      if (!this.activeEditor || !this.activeEditor.inputEl || !offs) return;
+      const runs = this._extractRichRunsFromEditorEl(
+        this.activeEditor.inputEl,
+        this.activeEditor.editStyle,
+        (f) => String(f || 'Helvetica').trim() || 'Helvetica',
+        this.activeEditor.zoom
+      );
+      if (!runs.length) return;
+      const probePos = offs.end > offs.start ? offs.start : Math.max(0, offs.start - 1);
+      let acc = 0;
+      let targetRun = runs[runs.length - 1];
+      for (const r of runs) {
+        const len = (r.text || '').length;
+        if (probePos < acc + len) {
+          targetRun = r;
+          break;
+        }
+        acc += len;
+      }
+      if (targetRun) {
+        this._syncToolbarToStyle(targetRun);
+      }
+    }
+
+    _mutateRunStyle(run, cmd, val) {
+      const next = { ...run };
+      if (cmd === 'fontSize') {
+        const ptSize = parseFloat(val);
+        if (ptSize && !isNaN(ptSize) && ptSize >= 4) next.fontSize = ptSize;
+      } else if (cmd === 'fontFamily') {
+        next.fontFamily = String(val || 'Helvetica').split(',')[0].replace(/['"]/g, '').trim() || 'Helvetica';
+      } else if (cmd === 'color' || cmd === 'fill') {
+        next.color = this._cssColorToHex(val, next.color || '#000000');
+      } else if (cmd === 'bold' || cmd === 'fontWeight') {
+        next.isBold = (val === 'bold' || val === true || Number(val) >= 600);
+      } else if (cmd === 'italic' || cmd === 'fontStyle') {
+        next.isItalic = (val === 'italic' || val === true);
+      } else if (cmd === 'underline') {
+        next.underline = (val === 'underline' || val === true);
+      } else if (cmd === 'strikethrough' || cmd === 'linethrough') {
+        next.strikethrough = (val === 'line-through' || val === 'strikethrough' || val === true);
+      }
+      return next;
+    }
+
+    _mergeAdjacentRichRuns(runs) {
+      const out = [];
+      for (const r of runs) {
+        if (!r || !r.text) continue;
+        const prev = out[out.length - 1];
+        const same = prev && prev.text !== '\n' && r.text !== '\n' &&
+          !r.text.includes('\u200b') && !prev.text.includes('\u200b') &&
+          String(prev.color || '').toLowerCase() === String(r.color || '').toLowerCase() &&
+          String(prev.fontFamily || '').toLowerCase() === String(r.fontFamily || '').toLowerCase() &&
+          Math.abs((prev.fontSize || 12) - (r.fontSize || 12)) < 0.05 &&
+          Boolean(prev.isBold) === Boolean(r.isBold) &&
+          Boolean(prev.isItalic) === Boolean(r.isItalic) &&
+          Boolean(prev.underline) === Boolean(r.underline) &&
+          Boolean(prev.strikethrough) === Boolean(r.strikethrough);
+        if (same) {
+          prev.text += r.text;
+        } else {
+          out.push({ ...r });
+        }
+      }
+      return out;
+    }
+
+    _splitSingleRunForRange(run, rStart, selStart, selEnd, cmd, val, result) {
+      const txt = String(run.text || '');
+      const rEnd = rStart + txt.length;
+      if (rEnd <= selStart || rStart >= selEnd) {
+        result.push({ ...run });
+        return;
+      }
+      const lo = Math.max(0, selStart - rStart);
+      const hi = Math.min(txt.length, selEnd - rStart);
+      if (lo > 0) result.push({ ...run, text: txt.slice(0, lo) });
+      if (hi > lo) result.push(this._mutateRunStyle({ ...run, text: txt.slice(lo, hi) }, cmd, val));
+      if (hi < txt.length) result.push({ ...run, text: txt.slice(hi) });
+    }
+
+    _splitRunsAtOffsets(runs, selStart, selEnd, cmd, val) {
+      const result = [];
+      let cursor = 0;
+      const isCollapsed = (selStart === selEnd);
+      let caretInserted = false;
+
+      for (const run of runs) {
+        const txt = String(run.text || '');
+        const rStart = cursor;
+        const rEnd = cursor + txt.length;
+        if (isCollapsed && !caretInserted && selStart >= rStart && selStart <= rEnd) {
+          const cut = selStart - rStart;
+          if (cut > 0) result.push({ ...run, text: txt.slice(0, cut) });
+          result.push({ ...this._mutateRunStyle(run, cmd, val), text: '\u200b', _isCaretMarker: true });
+          if (cut < txt.length) result.push({ ...run, text: txt.slice(cut) });
+          caretInserted = true;
+        } else if (isCollapsed) {
+          result.push({ ...run });
+        } else {
+          this._splitSingleRunForRange(run, rStart, selStart, selEnd, cmd, val, result);
+        }
+        cursor = rEnd;
+      }
+
+      if (isCollapsed && !caretInserted) {
+        const seed = runs[runs.length - 1] || this.activeEditor.editStyle;
+        result.push({ ...this._mutateRunStyle(seed, cmd, val), text: '\u200b', _isCaretMarker: true });
+      }
+      return this._mergeAdjacentRichRuns(result);
+    }
+
     _updateTextDecorationOnInput() {
       if (!this.activeEditor || !this.activeEditor.inputEl) return;
       const st = this.activeEditor.editStyle;
@@ -392,6 +813,10 @@
       this.activeEditor.inputEl.style.textDecoration = dec;
       this.activeEditor.inputEl.querySelectorAll('*').forEach(ch => {
         ch.style.textDecoration = dec;
+        if (ch.dataset && ch.dataset.iteRichRun) {
+          ch.dataset.iteUnderline = st.underline ? '1' : '0';
+          ch.dataset.iteStrike = st.strikethrough ? '1' : '0';
+        }
       });
     }
 
@@ -400,57 +825,117 @@
       const inputEl = this.activeEditor.inputEl;
       const st = this.activeEditor.editStyle;
       const zoom = this.activeEditor.zoom || window.currentZoom || 1;
-      const applyStyle = this._applyStyleToActiveInput || ((p, v) => { inputEl.style[p] = v; });
+      if (this.activeEditor.userStyleOverrides) {
+        this.activeEditor.userStyleOverrides[cmd] = true;
+      }
 
+      // Normalize value upfront and validate fontSize
+      let normVal = val;
       if (cmd === 'fontSize') {
         const ptSize = parseFloat(val);
         if (!ptSize || isNaN(ptSize) || ptSize < 4) return;
-        st.fontSize = ptSize;
-        const pxSize = Math.max(4, Math.round(ptSize * zoom * 100) / 100);
-        applyStyle('fontSize', `${pxSize}px`, 'fontSize', '7');
-        inputEl.style.fontSize = `${pxSize}px`;
-        const el = document.getElementById('tool-font-size');
-        if (el && document.activeElement !== el) el.value = String(Math.round(ptSize));
-      } else if (cmd === 'fontFamily') {
-        const primaryName = String(val || 'Helvetica').split(',')[0].replace(/['"]/g, '').trim();
-        st.fontFamily = primaryName;
-        st.fontCss = val;
-        applyStyle('fontFamily', val, 'fontName', primaryName);
-        inputEl.style.fontFamily = val;
+        normVal = ptSize;
       } else if (cmd === 'color' || cmd === 'fill') {
-        st.color = val;
-        applyStyle('color', val, 'foreColor', val);
-        inputEl.style.color = val;
-      } else if (cmd === 'bold' || cmd === 'fontWeight') {
-        const isBold = val === 'bold' || val === true || Number(val) >= 600;
-        st.isBold = isBold;
-        const w = isBold ? '700' : '400';
-        applyStyle('fontWeight', w, 'bold', null);
-        inputEl.style.fontWeight = w;
-        const btn = document.getElementById('btn-bold');
-        if (btn) btn.classList.toggle('active', isBold);
-      } else if (cmd === 'italic' || cmd === 'fontStyle') {
-        const isItalic = val === 'italic' || val === true;
-        st.isItalic = isItalic;
-        const fs = isItalic ? 'italic' : 'normal';
-        applyStyle('fontStyle', fs, 'italic', null);
-        inputEl.style.fontStyle = fs;
-        const btn = document.getElementById('btn-italic');
-        if (btn) btn.classList.toggle('active', isItalic);
-      } else if (cmd === 'underline') {
-        const isU = val === 'underline' || val === true;
-        st.underline = isU;
-        this._updateTextDecorationOnInput();
-        const btn = document.getElementById('btn-underline');
-        if (btn) btn.classList.toggle('active', isU);
-      } else if (cmd === 'strikethrough' || cmd === 'linethrough') {
-        const isS = val === 'line-through' || val === 'strikethrough' || val === true;
-        st.strikethrough = isS;
-        this._updateTextDecorationOnInput();
-        const btn = document.getElementById('btn-strikethrough');
-        if (btn) btn.classList.toggle('active', isS);
+        normVal = this._cssColorToHex(val, val);
       }
+
+      // Extract discrete runs from DOM preserving EVERY existing run's
+      const identityFam = (f) => String(f || 'Helvetica').trim() || 'Helvetica';
+      let currentRuns = this._extractRichRunsFromEditorEl(inputEl, st, identityFam, zoom);
+      const offs = this._getActiveEditorSelectionOffsets(inputEl);
+      const hasPartialSelection = (offs.end > offs.start) && (offs.start > 0 || offs.end < offs.total);
+      const hasCollapsedCaret = (offs.start === offs.end) && offs.total > 0;
+
+      if (currentRuns.length > 0 && (hasPartialSelection || hasCollapsedCaret)) {
+        // Surgical span-level isolation: NEVER overwrite container style or
+        const nextRuns = this._splitRunsAtOffsets(currentRuns, offs.start, offs.end, cmd, normVal);
+        this.activeEditor.hasRichMultiStyle = true;
+        this._renderRichRunsIntoEditor(inputEl, nextRuns, zoom);
+
+        if (hasCollapsedCaret) {
+          // Place caret directly inside the newly spawned styled span so newly
+          const markerSpan = Array.from(inputEl.querySelectorAll('[data-ite-rich-run]'))
+            .find((el) => (el.textContent || '').includes('\u200b'));
+          if (markerSpan && markerSpan.firstChild) {
+            try {
+              inputEl.focus({ preventScroll: true });
+              const rng = document.createRange();
+              rng.setStart(markerSpan.firstChild, markerSpan.firstChild.nodeValue.length);
+              rng.collapse(true);
+              const sel = window.getSelection();
+              if (sel) {
+                sel.removeAllRanges();
+                sel.addRange(rng);
+              }
+              this.activeEditor._savedSelectionOffsets = { start: offs.start, end: offs.start, total: offs.total };
+            } catch (_) {}
+          }
+        } else {
+          try { inputEl.focus({ preventScroll: true }); } catch (_) {}
+          this._restoreEditorSelectionOffsets(inputEl, offs.start, offs.end);
+        }
+
+        // Reflect targeted property on toolbar controls without mutating base
+        this._syncToolbarForSingleCmd(cmd, normVal);
+        this._syncEditorDimensions();
+        return;
+      }
+
+      // Full-box selection (all characters selected): update ONLY the
+      if (currentRuns.length > 0) {
+        const updatedRuns = this._mergeAdjacentRichRuns(currentRuns.map((r) => this._mutateRunStyle(r, cmd, normVal)));
+        this.activeEditor.hasRichMultiStyle = this.activeEditor.hasRichMultiStyle || this._hasMultiStyleRuns(updatedRuns);
+        this._renderRichRunsIntoEditor(inputEl, updatedRuns, zoom);
+        try { inputEl.focus({ preventScroll: true }); } catch (_) {}
+        this._restoreEditorSelectionOffsets(inputEl, 0, offs.total);
+      }
+
+      // Keep top-level editStyle in sync for full-box edits and empty boxes
+      if (cmd === 'fontSize') {
+        st.fontSize = normVal;
+        inputEl.style.fontSize = `${Math.max(4, Math.round(normVal * zoom * 100) / 100)}px`;
+      } else if (cmd === 'fontFamily') {
+        st.fontFamily = String(normVal || 'Helvetica').split(',')[0].replace(/['"]/g, '').trim();
+        st.fontCss = normVal;
+        inputEl.style.fontFamily = normVal;
+      } else if (cmd === 'color' || cmd === 'fill') {
+        st.color = normVal;
+        inputEl.style.color = normVal;
+      } else if (cmd === 'bold' || cmd === 'fontWeight') {
+        st.isBold = (normVal === 'bold' || normVal === true || Number(normVal) >= 600);
+        inputEl.style.fontWeight = st.isBold ? '700' : '400';
+      } else if (cmd === 'italic' || cmd === 'fontStyle') {
+        st.isItalic = (normVal === 'italic' || normVal === true);
+        inputEl.style.fontStyle = st.isItalic ? 'italic' : 'normal';
+      } else if (cmd === 'underline') {
+        st.underline = (normVal === 'underline' || normVal === true);
+      } else if (cmd === 'strikethrough' || cmd === 'linethrough') {
+        st.strikethrough = (normVal === 'line-through' || normVal === 'strikethrough' || normVal === true);
+      }
+      this._syncToolbarForSingleCmd(cmd, normVal);
       this._syncEditorDimensions();
+    }
+
+    _syncToolbarForSingleCmd(cmd, normVal) {
+      if (cmd === 'fontSize') {
+        const el = document.getElementById('tool-font-size');
+        if (el && document.activeElement !== el) el.value = String(Math.round(normVal));
+      } else if (cmd === 'color' || cmd === 'fill') {
+        const el = document.getElementById('tool-color');
+        if (el && /^#[0-9a-fA-F]{6}$/.test(String(normVal || ''))) el.value = normVal;
+      } else if (cmd === 'bold' || cmd === 'fontWeight') {
+        const btn = document.getElementById('btn-bold');
+        if (btn) btn.classList.toggle('active', normVal === 'bold' || normVal === true || Number(normVal) >= 600);
+      } else if (cmd === 'italic' || cmd === 'fontStyle') {
+        const btn = document.getElementById('btn-italic');
+        if (btn) btn.classList.toggle('active', normVal === 'italic' || normVal === true);
+      } else if (cmd === 'underline') {
+        const btn = document.getElementById('btn-underline');
+        if (btn) btn.classList.toggle('active', normVal === 'underline' || normVal === true);
+      } else if (cmd === 'strikethrough' || cmd === 'linethrough') {
+        const btn = document.getElementById('btn-strikethrough');
+        if (btn) btn.classList.toggle('active', normVal === 'line-through' || normVal === 'strikethrough' || normVal === true);
+      }
     }
 
     toggleActive() {
@@ -459,13 +944,16 @@
 
     setActive(active) {
       const wantActive = Boolean(active);
-      const btn = document.getElementById('tool-edit-text');
-      if (btn) {
-        btn.classList.toggle('active', wantActive);
-      }
+      ['tool-edit-text', 'btn-ww-edit-text', 'fpi-edit-text'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.classList.toggle('active', wantActive);
+          el.setAttribute('aria-pressed', wantActive ? 'true' : 'false');
+        }
+      });
 
       if (wantActive && !this.isActive) {
-        // Capture any pre-selected text from PDF.js textLayer before turning on Edit Text overlay
+        // Capture any pre-selected text from PDF.js textLayer before turning
         this.capturePreActivationSelection();
       }
 
@@ -480,7 +968,7 @@
 
       this.isActive = wantActive;
 
-      // Deactivating Edit Text mode ALWAYS cancels any uncommitted editor & restores original text
+      // Deactivating Edit Text mode ALWAYS cancels any uncommitted editor &
       if (!this.isActive) {
         this.cancelActiveEditor();
         this._evictAllEditorElements();
@@ -516,7 +1004,7 @@
 
       this.refreshAllPageOverlays().then(() => {
         if (!this.isActive) return;
-        // If the user already selected text before clicking "Edit Text", open strictly for that exact selection
+        // If the user already selected text before clicking "Edit Text", open
         if (this._preActivationSelection) {
           const pre = this._preActivationSelection;
           this._preActivationSelection = null;
@@ -537,7 +1025,7 @@
       const cy = (ry0 + ry1) / 2;
       const searchStr = pre.text.trim();
 
-      // Find span whose bbox contains/overlaps the selection center and contains the selected text
+      // Find span whose bbox contains/overlaps the selection center and
       let bestSpan = null;
       let bestDist = Infinity;
       for (const sp of (pageData.spans || [])) {
@@ -638,7 +1126,7 @@
       const zoom = window.currentZoom || 1;
       this.currentZoom = zoom;
       this._bindLazyOverlayScroll();
-      // Viewport-lazy extraction: never flood the server with 171 sequential requests on large PDFs!
+      // Viewport-lazy extraction: never flood the server with 171
       const targetIndices = this._getVisiblePageIndices(1);
       for (const i of targetIndices) {
         if (!this.isActive) return;
@@ -668,7 +1156,7 @@
             ? window._getApiEndpoint('/api/extract-page-text')
             : '/api/extract-page-text';
 
-          // Phase 2 Zero-Base64 Delta Fast Path: send ~120-byte { docId, pageUid } instead of uploading PDF bytes!
+          // Zero-Base64 Delta Fast Path: send ~120-byte { docId, pageUid }
           const smm = window.StreamingMemoryManager;
           const useStreamingDocId = Boolean(smm && smm.isStreamingEnabled() && smm.activeServerDocId && pageModel.pageUid && !password);
           let reqPayload;
@@ -680,7 +1168,7 @@
               password
             };
           } else {
-            // Option A fallback: extract ~0.35MB 1-page slice instead of uploading full document
+            // Option A fallback: extract ~0.35MB 1-page slice instead of
             let uploadBuf = pageModel.sourcePdfBytes;
             let reqPageIdx = pageModel.originalPageIndex !== undefined ? pageModel.originalPageIndex : pageIndex;
             if (!password && window.engine && window.engine.pages && window.engine.pages.length > 1
@@ -888,7 +1376,7 @@
       const padLeft = parseFloat(style.paddingLeft) || 0;
       const padTop = parseFloat(style.paddingTop) || 0;
 
-      // Render every span at its exact PDF bbox so multi-column layouts, tables & single words align 1:1 with rendered glyphs
+      // Render every span at its exact PDF bbox so multi-column layouts
       const renderSpanList = (spans && spans.length > 0) ? spans : lines.flatMap(l => l.spans || []);
       for (const span of renderSpanList) {
         if (!span || !span.text || !String(span.text).trim()) continue;
@@ -932,6 +1420,7 @@
         lineBox.addEventListener('mouseenter', () => {
           if (!this.isActive) return;
           lineBox.classList.add('flow-hover-target');
+          this._lastHoverSpan = span;
           this.hoveredLine = {
             pageIndex,
             span,
@@ -963,133 +1452,210 @@
       return !(rect.right < minX || rect.left > maxX || rect.bottom < minY || rect.top > maxY);
     }
 
-    _bindOverlaySelectionEvents(overlay, pageWrapper) {
-      overlay.addEventListener('mousedown', (e) => {
-        if (!this.isActive || e.button !== 0) return;
-        if (document.body.classList.contains('select-move-mode-active')) return;
-        this._pointerDownPos = { x: e.clientX, y: e.clientY, time: Date.now() };
-        // Clear any stale previous browser selection so a click on empty space can never resurrect an old top-of-page range
-        if (!this.activeEditor) {
-          const sel = window.getSelection();
-          if (sel && sel.rangeCount > 0) {
+    _getSpanFence(span) {
+      if (!span) return { id: 'body', type: 'body', rect: null };
+      const cType = span.containerType || (span.isOcrHidden ? 'ocr' : 'body');
+      const cId = span.containerId || cType;
+      const cRect = Array.isArray(span.containerRect) && span.containerRect.length === 4 ? span.containerRect : null;
+      return { id: cId, type: cType, rect: cRect };
+    }
+
+    _isStrictFenceType(type) {
+      return type === 'card' || type === 'table_cell' || type === 'header' || type === 'footer';
+    }
+
+    _filterRunsToAnchorFence(runs, anchorSpan) {
+      if (!runs || !runs.length || !anchorSpan) return runs || [];
+      const fence = this._getSpanFence(anchorSpan);
+      if (this._isStrictFenceType(fence.type)) {
+        const strict = runs.filter((r) => {
+          const rf = this._getSpanFence(r._spanData);
+          return rf.id === fence.id;
+        });
+        if (strict.length > 0) return strict;
+      } else if (fence.type === 'body' || fence.type === 'ocr') {
+        // Prevent body drags from accidentally scooping up isolated
+        const bodyOnly = runs.filter((r) => {
+          const rt = this._getSpanFence(r._spanData).type;
+          return rt !== 'header' && rt !== 'footer';
+        });
+        if (bodyOnly.length > 0) return bodyOnly;
+      }
+      return runs;
+    }
+
+    _expandActiveEditorScope(scopeKind) {
+      const ed = this.activeEditor;
+      if (!ed || !ed.span || ed.span._isFabricText) return false;
+      const pageIndex = ed.pageIndex;
+      const pageWrapper = ed.pageWrapper;
+      const overlay = pageWrapper ? pageWrapper.querySelector('.inline-text-overlay-layer') : null;
+      if (!overlay) return false;
+      const anchorSpan = ed.span;
+      const anchorBbox = anchorSpan.originalBbox || anchorSpan.bbox;
+      if (!anchorBbox) return false;
+
+      const allRuns = Array.from(overlay.querySelectorAll('.inline-text-run'))
+        .filter((r) => r._spanData && r._spanData.bbox);
+      const fencedRuns = this._filterRunsToAnchorFence(allRuns, anchorSpan);
+      if (!fencedRuns.length) return false;
+
+      // Find run closest to active editor's anchor
+      const aCx = 0.5 * (anchorBbox[0] + anchorBbox[2]);
+      const aCy = 0.5 * (anchorBbox[1] + anchorBbox[3]);
+      let anchorRun = fencedRuns[0];
+      let bestD = Infinity;
+      for (const r of fencedRuns) {
+        const b = r._spanData.bbox;
+        const d = Math.hypot(0.5 * (b[0] + b[2]) - aCx, 0.5 * (b[1] + b[3]) - aCy);
+        if (d < bestD) { bestD = d; anchorRun = r; }
+      }
+
+      this.cancelActiveEditor();
+      if (scopeKind === 'line') {
+        const fs = anchorSpan.size || 12;
+        const tol = Math.max(7, fs * 0.65);
+        const lineRuns = fencedRuns
+          .filter((r) => Math.abs(0.5 * (r._spanData.bbox[1] + r._spanData.bbox[3]) - aCy) <= tol)
+          .sort((a, b) => a._spanData.bbox[0] - b._spanData.bbox[0]);
+        // Keep contiguous column segment around anchorRun
+        const idxA = lineRuns.indexOf(anchorRun);
+        if (idxA !== -1) {
+          const maxGutter = Math.max(38, fs * 3.5);
+          let lo = idxA, hi = idxA;
+          while (lo > 0 && (lineRuns[lo]._spanData.bbox[0] - lineRuns[lo - 1]._spanData.bbox[2]) <= maxGutter) lo--;
+          while (hi < lineRuns.length - 1 && (lineRuns[hi + 1]._spanData.bbox[0] - lineRuns[hi]._spanData.bbox[2]) <= maxGutter) hi++;
+          return this._openMultiLineBlockFromRuns(lineRuns.slice(lo, hi + 1), pageIndex, pageWrapper);
+        }
+        return this._openMultiLineBlockFromRuns(lineRuns, pageIndex, pageWrapper);
+      }
+      if (scopeKind === 'box') {
+        return this._openMultiLineBlockFromRuns(fencedRuns, pageIndex, pageWrapper);
+      }
+      return this._openParagraphBlockForRun(anchorRun, overlay, pageIndex, pageWrapper);
+    }
+
+    _onOverlayMouseDown(e) {
+      if (!this.isActive || e.button !== 0 || document.body.classList.contains('select-move-mode-active')) return;
+      const downRun = e.target?.closest?.('.inline-text-run') || null;
+      this._dragAnchorSpan = downRun && downRun._spanData ? downRun._spanData : null;
+      this._lastHoverSpan = this._dragAnchorSpan || this._lastHoverSpan;
+      this._pointerDownPos = { x: e.clientX, y: e.clientY, time: Date.now(), altKey: !!e.altKey };
+      if (!this.activeEditor) {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0) {
+          try { sel.removeAllRanges(); } catch (_) {}
+        }
+      }
+    }
+
+    _resolveOverlayDragSelection(overlay, pageWrapper, pageIndex, downSnapshot, upX, upY, altBypass) {
+      if (!this.isActive || document.body.classList.contains('select-move-mode-active')) return;
+      if (this.activeEditor || this._isCommitting) return;
+      const dist = Math.hypot(upX - downSnapshot.x, upY - downSnapshot.y);
+      const sel = window.getSelection();
+      if (dist > 5 && sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+        const range = sel.getRangeAt(0);
+        const common = range.commonAncestorContainer;
+        const ancestorEl = common.nodeType === Node.ELEMENT_NODE ? common : common.parentElement;
+        if (ancestorEl && overlay.contains(ancestorEl)) {
+          const rRect = range.getBoundingClientRect();
+          if (this._isRectNearPointerDrag(rRect, downSnapshot, upX, upY, 45)) {
+            if (this.openEditorForSelectionRange(range, pageIndex, pageWrapper)) return;
+          } else {
             try { sel.removeAllRanges(); } catch (_) {}
           }
         }
+      }
+      if (dist <= 8) {
+        this._openWordAtClientPoint(upX, upY, pageIndex, pageWrapper, overlay, altBypass);
+      }
+    }
+
+    _ensureGlobalEditSelectAll() {
+      if (this._globalEditTextSelectAllBound) return;
+      this._globalEditTextSelectAllBound = true;
+      document.addEventListener('keydown', (ev) => {
+        if (!this.isActive || this._isCommitting || this.activeEditor) return;
+        if (!(ev.ctrlKey || ev.metaKey) || ev.shiftKey || ev.altKey) return;
+        if (ev.key !== 'a' && ev.key !== 'A') return;
+        const ae = document.activeElement;
+        if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
+        const pgIdx = (typeof window.getActivePageIndex === 'function') ? window.getActivePageIndex() : 0;
+        const pw = document.querySelector(`.page-wrapper[data-page-index="${pgIdx}"]`);
+        const ov = pw ? pw.querySelector('.inline-text-overlay-layer') : null;
+        if (!pw || !ov) return;
+        const allRuns = Array.from(ov.querySelectorAll('.inline-text-run')).filter((r) => r._spanData && r._spanData.bbox);
+        if (!allRuns.length) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        let chosenRuns = allRuns;
+        if (this._lastHoverSpan && this._lastHoverSpan.pageIndex === pgIdx) {
+          const hf = this._getSpanFence(this._lastHoverSpan);
+          if (this._isStrictFenceType(hf.type)) {
+            const boxOnly = allRuns.filter((r) => this._getSpanFence(r._spanData).id === hf.id);
+            if (boxOnly.length > 0) chosenRuns = boxOnly;
+          }
+        }
+        this._openMultiLineBlockFromRuns(chosenRuns, pgIdx, pw);
       });
+    }
+
+    _bindOverlaySelectionEvents(overlay, pageWrapper) {
+      overlay.addEventListener('mousedown', (e) => this._onOverlayMouseDown(e));
 
       overlay.addEventListener('mouseup', (e) => {
-        if (!this.isActive || e.button !== 0) return;
-        if (document.body.classList.contains('select-move-mode-active')) return;
-        if (this._isCommitting || (this._suppressNextMouseUpUntil && Date.now() < this._suppressNextMouseUpUntil)) {
-          return;
-        }
-        if (this.activeEditor && this.activeEditor.inputEl && this.activeEditor.inputEl.contains(e.target)) {
-          return;
-        }
-        const pageIndex = parseInt(overlay.dataset.pageIndex, 10);
-        if (isNaN(pageIndex) || pageIndex < 0) return;
-        const downSnapshot = this._pointerDownPos ? { ...this._pointerDownPos } : { x: e.clientX, y: e.clientY };
-        const upX = e.clientX;
-        const upY = e.clientY;
-
-        // Defer 1 tick so browser finalizes Selection range on drag or double-click
-        setTimeout(() => {
-          if (!this.isActive || document.body.classList.contains('select-move-mode-active')) return;
-          if (this.activeEditor || this._isCommitting) return;
-
-          const dist = Math.hypot(upX - downSnapshot.x, upY - downSnapshot.y);
-          const sel = window.getSelection();
-          if (dist > 5 && sel && sel.rangeCount > 0 && !sel.isCollapsed) {
-            const range = sel.getRangeAt(0);
-            const common = range.commonAncestorContainer;
-            const ancestorEl = common.nodeType === Node.ELEMENT_NODE ? common : common.parentElement;
-            if (ancestorEl && overlay.contains(ancestorEl)) {
-              const rRect = range.getBoundingClientRect();
-              // Strict proximity guard: reject browser-snapped ranges far away from where the user actually dragged!
-              if (this._isRectNearPointerDrag(rRect, downSnapshot, upX, upY, 45)) {
-                const opened = this.openEditorForSelectionRange(range, pageIndex, pageWrapper);
-                if (opened) return;
-              } else {
-                try { sel.removeAllRanges(); } catch (_) {}
-              }
-            }
-          }
-
-          // Collapsed single click (or drag that missed text): strictly hit-test ONLY the exact word directly under the cursor
-          if (dist <= 8) {
-            this._openWordAtClientPoint(upX, upY, pageIndex, pageWrapper, overlay);
-          }
-        }, 10);
+        if (!this.isActive || e.button !== 0 || document.body.classList.contains('select-move-mode-active')) return;
+        if (this._isCommitting || (this._suppressNextMouseUpUntil && Date.now() < this._suppressNextMouseUpUntil)) return;
+        if (this.activeEditor?.inputEl?.contains(e.target)) return;
+        const pageIndex = Number.parseInt(overlay.dataset.pageIndex, 10);
+        if (Number.isNaN(pageIndex) || pageIndex < 0) return;
+        const downSnapshot = this._pointerDownPos ? { ...this._pointerDownPos } : { x: e.clientX, y: e.clientY, altKey: !!e.altKey };
+        const altBypass = Boolean(e.altKey || downSnapshot.altKey);
+        setTimeout(() => this._resolveOverlayDragSelection(overlay, pageWrapper, pageIndex, downSnapshot, e.clientX, e.clientY, altBypass), 10);
       });
 
       overlay.addEventListener('dblclick', (e) => {
-        if (!this.isActive || this._isCommitting) return;
-        if (this.activeEditor && this.activeEditor.inputEl && this.activeEditor.inputEl.contains(e.target)) {
-          return;
-        }
+        if (!this.isActive || this._isCommitting || this.activeEditor?.inputEl?.contains(e.target)) return;
         e.stopPropagation();
-        const pageIndex = parseInt(overlay.dataset.pageIndex, 10);
-        if (isNaN(pageIndex) || pageIndex < 0) return;
-
-        if (this.activeEditor) {
-          this.cancelActiveEditor();
-        }
-        this._openWordAtClientPoint(e.clientX, e.clientY, pageIndex, pageWrapper, overlay);
+        const pageIndex = Number.parseInt(overlay.dataset.pageIndex, 10);
+        if (Number.isNaN(pageIndex) || pageIndex < 0) return;
+        if (this.activeEditor) this.cancelActiveEditor();
+        this._openWordAtClientPoint(e.clientX, e.clientY, pageIndex, pageWrapper, overlay, !!e.altKey);
       });
 
-      // Triple-click selects an entire paragraph block for multi-line editing / move / merge / indent (Issue 27)
       overlay.addEventListener('click', (e) => {
-        if (!this.isActive || this._isCommitting || e.detail !== 3) return;
-        if (this.activeEditor && this.activeEditor.inputEl && this.activeEditor.inputEl.contains(e.target)) {
-          return;
-        }
-        const pageIndex = parseInt(overlay.dataset.pageIndex, 10);
-        if (isNaN(pageIndex) || pageIndex < 0) return;
-        const targetRun = e.target && e.target.closest ? e.target.closest('.inline-text-run') : null;
-        if (!targetRun || !targetRun._spanData) return;
+        if (!this.isActive || this._isCommitting || e.detail !== 3 || this.activeEditor?.inputEl?.contains(e.target)) return;
+        const pageIndex = Number.parseInt(overlay.dataset.pageIndex, 10);
+        const targetRun = e.target?.closest?.('.inline-text-run') || null;
+        if (Number.isNaN(pageIndex) || pageIndex < 0 || !targetRun || !targetRun._spanData) return;
         e.preventDefault();
         e.stopPropagation();
         if (this.activeEditor) this.cancelActiveEditor();
         this._openParagraphBlockForRun(targetRun, overlay, pageIndex, pageWrapper);
       });
 
-      // Bind one global Ctrl+A listener in Edit Text mode to select all editable text on active page (Issue 27)
-      if (!this._globalEditTextSelectAllBound) {
-        this._globalEditTextSelectAllBound = true;
-        document.addEventListener('keydown', (ev) => {
-          if (!this.isActive || this._isCommitting || this.activeEditor) return;
-          if (!(ev.ctrlKey || ev.metaKey) || ev.shiftKey || ev.altKey) return;
-          if (ev.key !== 'a' && ev.key !== 'A') return;
-          const ae = document.activeElement;
-          if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
-          const pgIdx = (typeof window.getActivePageIndex === 'function') ? window.getActivePageIndex() : 0;
-          const pw = document.querySelector(`.page-wrapper[data-page-index="${pgIdx}"]`);
-          const ov = pw ? pw.querySelector('.inline-text-overlay-layer') : null;
-          if (!pw || !ov) return;
-          const allRuns = Array.from(ov.querySelectorAll('.inline-text-run')).filter((r) => r._spanData && r._spanData.bbox);
-          if (!allRuns.length) return;
-          ev.preventDefault();
-          ev.stopPropagation();
-          this._openMultiLineBlockFromRuns(allRuns, pgIdx, pw);
-        });
-      }
+      this._ensureGlobalEditSelectAll();
     }
 
     _openParagraphBlockForRun(anchorRun, overlay, pageIndex, pageWrapper) {
       const anchorSpan = anchorRun._spanData;
       if (!anchorSpan || !anchorSpan.bbox) return false;
-      const allRuns = Array.from(overlay.querySelectorAll('.inline-text-run'))
+      const allRunsRaw = Array.from(overlay.querySelectorAll('.inline-text-run'))
         .filter((r) => r._spanData && r._spanData.bbox);
+      // Hard-fence paragraph expansion strictly inside active
+      const allRuns = this._filterRunsToAnchorFence(allRunsRaw, anchorSpan);
       let paraRuns = [];
       if (anchorSpan.blockId !== undefined && anchorSpan.blockId !== null && String(anchorSpan.blockId) !== '') {
         paraRuns = allRuns.filter((r) => String(r._spanData.blockId) === String(anchorSpan.blockId));
       }
       if (paraRuns.length <= 1) {
-        // Fallback: group contiguous lines within 1.8x font-size vertical gap and matching horizontal column
+        // Fallback: group contiguous lines within 1.8x font-size vertical gap
         const fs = anchorSpan.size || 12;
         const maxGap = Math.max(12, fs * 1.8);
-        const colLeft = anchorSpan.bbox[0] - 40;
-        const colRight = anchorSpan.bbox[2] + 180;
+        const fence = this._getSpanFence(anchorSpan);
+        const colLeft = fence.rect ? fence.rect[0] - 2 : anchorSpan.bbox[0] - 40;
+        const colRight = fence.rect ? fence.rect[2] + 2 : anchorSpan.bbox[2] + 180;
         const sorted = allRuns
           .filter((r) => r._spanData.bbox[2] >= colLeft && r._spanData.bbox[0] <= colRight)
           .sort((a, b) => (a._spanData.bbox[1] - b._spanData.bbox[1]) || (a._spanData.bbox[0] - b._spanData.bbox[0]));
@@ -1115,7 +1681,7 @@
         if (Math.abs(ay - by) > tol) return ay - by;
         return a._spanData.bbox[0] - b._spanData.bbox[0];
       });
-      // Group into visual lines and join with spaces within a line and '\n' across lines
+      // Group into visual lines and join with spaces within a line and '\n'
       const lines = [];
       for (const r of sorted) {
         const sp = r._spanData;
@@ -1128,19 +1694,35 @@
           lines.push({ cy, spans: [sp] });
         }
       }
-      const lineTexts = lines.map((ln) => {
+      const richSourceRuns = [];
+      const lineTexts = lines.map((ln, lineIdx) => {
         ln.spans.sort((a, b) => a.bbox[0] - b.bbox[0]);
+        if (lineIdx > 0 && richSourceRuns.length > 0) {
+          richSourceRuns.push({ ...richSourceRuns[richSourceRuns.length - 1], text: '\n' });
+        }
         let t = '';
         for (let i = 0; i < ln.spans.length; i++) {
           const sp = ln.spans[i];
           const s = sp.text || '';
+          let leadSp = '';
           if (i > 0) {
             const gap = sp.bbox[0] - ln.spans[i - 1].bbox[2];
-            if (gap > Math.max(1.5, (sp.size || 12) * 0.16) && !t.endsWith(' ') && !s.startsWith(' ')) t += ' ';
+            if (gap > Math.max(1.5, (sp.size || 12) * 0.16) && !t.endsWith(' ') && !s.startsWith(' ')) {
+              leadSp = ' ';
+            }
           }
-          t += s;
+          const seg = leadSp + s;
+          t += seg;
+          if (seg) richSourceRuns.push(this._buildRichRunFromSpan(sp, seg));
         }
-        return t.trimEnd();
+        // Trim trailing whitespace on visual line without dropping per-span colors
+        const trimmed = t.trimEnd();
+        const trimDelta = t.length - trimmed.length;
+        if (trimDelta > 0 && richSourceRuns.length > 0) {
+          const lastR = richSourceRuns[richSourceRuns.length - 1];
+          lastR.text = lastR.text.slice(0, Math.max(0, lastR.text.length - trimDelta));
+        }
+        return trimmed;
       });
       const combinedText = lineTexts.join('\n').trim();
       if (!combinedText) return false;
@@ -1159,7 +1741,8 @@
         originalBbox: [...unionBbox],
         origin: [unionX0, firstSpan.origin ? firstSpan.origin[1] : unionY0 + (firstSpan.size || 12) * 0.85],
         _isMultiLineBlock: true,
-        _coveredBboxes: sorted.map((r) => [...r._spanData.bbox])
+        _coveredBboxes: sorted.map((r) => [...r._spanData.bbox]),
+        _richSourceRuns: richSourceRuns.filter((r) => r && r.text)
       };
       return this.openEditorForSubstring({
         span: syntheticSpan,
@@ -1177,42 +1760,41 @@
      * Strictly hit-tests ONLY the text span directly under (clientX, clientY) within a tight tolerance.
      * NEVER snaps to a distant span at the top of the page (fixes the top-of-page jump bug).
      */
-    _openWordAtClientPoint(clientX, clientY, pageIndex, pageWrapper, overlay) {
-      // PASS 0: Check newly inserted Fabric Textbox / IText objects sitting on top of the PDF page
-      // so "Insert Text" -> "Edit Text" works seamlessly on the exact same Edit Text workflow!
-      try {
-        const pm = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
-        const fc = pm && pm.fabricCanvas ? pm.fabricCanvas : null;
-        const upperCanvas = pageWrapper ? pageWrapper.querySelector('.upper-canvas') : null;
-        if (fc && upperCanvas) {
-          const z = window.currentZoom || this.currentZoom || 1;
-          const uRect = upperCanvas.getBoundingClientRect();
-          const ptX = (clientX - uRect.left) / z;
-          const ptY = (clientY - uRect.top) / z;
-          const objs = fc.getObjects().slice().reverse();
-          for (const obj of objs) {
-            if (!obj || obj.visible === false) continue;
-            const t = String(obj.type || '').toLowerCase();
-            if (t !== 'textbox' && t !== 'i-text' && t !== 'text') continue;
-            if (!String(obj.text || '').trim()) continue;
-            const ow = (typeof obj.getScaledWidth === 'function') ? obj.getScaledWidth() : (obj.width || 60);
-            const oh = (typeof obj.getScaledHeight === 'function') ? obj.getScaledHeight() : (obj.height || 20);
-            let ox0 = Number(obj.left || 0);
-            let oy0 = Number(obj.top || 0);
-            if (obj.originX === 'center') ox0 -= ow / 2;
-            else if (obj.originX === 'right') ox0 -= ow;
-            if (obj.originY === 'center') oy0 -= oh / 2;
-            else if (obj.originY === 'bottom') oy0 -= oh;
-            if (ptX >= ox0 - 8 && ptX <= ox0 + ow + 8 && ptY >= oy0 - 8 && ptY <= oy0 + oh + 8) {
-              return this._openEditorForFabricText(obj, pageIndex, pageWrapper, z, [ox0, oy0, ox0 + ow, oy0 + oh]);
+    _openWordAtClientPoint(clientX, clientY, pageIndex, pageWrapper, overlay, skipTopLayer = false) {
+      // PASS 0: Check top-layer Fabric Textbox / IText objects (moved
+      if (!skipTopLayer) {
+        try {
+          const pm = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
+          const fc = pm && pm.fabricCanvas ? pm.fabricCanvas : null;
+          const upperCanvas = pageWrapper ? pageWrapper.querySelector('.upper-canvas') : null;
+          if (fc && upperCanvas) {
+            const z = window.currentZoom || this.currentZoom || 1;
+            const uRect = upperCanvas.getBoundingClientRect();
+            const ptX = (clientX - uRect.left) / z;
+            const ptY = (clientY - uRect.top) / z;
+            const objs = fc.getObjects().slice().reverse();
+            for (const obj of objs) {
+              if (!obj || obj.visible === false) continue;
+              const t = String(obj.type || '').toLowerCase();
+              if (t !== 'textbox' && t !== 'i-text' && t !== 'text') continue;
+              if (!String(obj.text || '').trim()) continue;
+              const ow = (typeof obj.getScaledWidth === 'function') ? obj.getScaledWidth() : (obj.width || 60);
+              const oh = (typeof obj.getScaledHeight === 'function') ? obj.getScaledHeight() : (obj.height || 20);
+              let ox0 = Number(obj.left || 0);
+              let oy0 = Number(obj.top || 0);
+              if (obj.originX === 'center') ox0 -= ow / 2;
+              else if (obj.originX === 'right') ox0 -= ow;
+              if (obj.originY === 'center') oy0 -= oh / 2;
+              else if (obj.originY === 'bottom') oy0 -= oh;
+              if (ptX >= ox0 - 8 && ptX <= ox0 + ow + 8 && ptY >= oy0 - 8 && ptY <= oy0 + oh + 8) {
+                this._lastFabricClickPoint = { clientX, clientY, pageIndex, pageWrapper, overlay };
+                return this._openEditorForFabricText(obj, pageIndex, pageWrapper, z, [ox0, oy0, ox0 + ow, oy0 + oh]);
+              }
             }
           }
-        }
-      } catch (e) {}
+        } catch (e) {}
+      }
 
-      // PASS 0.5 (Option B — App-Inserted Table Auto-Open):
-      // Clicking inside an app-inserted committed table while Edit Text is active automatically opens the
-      // rich Interactive Table Editor hydrated from canonical structured JSON (Control #3) so rows & borders
       // grow smoothly at 60fps and commit atomically (Controls #1-#5)!
       try {
         const pm = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
@@ -1228,7 +1810,7 @@
             const tb = tblRec && tblRec.data && tblRec.data.bounds;
             if (!tb) continue;
             if (ptX >= tb.x0 - 4 && ptX <= tb.x0 + tb.w + 4 && ptY >= tb.y0 - 4 && ptY <= tb.y0 + tb.h + 4) {
-              // Identify exact clicked cell (col, row) to place cursor cleanly inside the rich table editor
+              // Identify exact clicked cell (col, row) to place cursor cleanly
               const cols = (tblRec.data && tblRec.data.columns) || [];
               let hitCol = 0;
               let accX = tb.x0;
@@ -1270,8 +1852,7 @@
       let bestRun = null;
       let bestDist = Infinity;
 
-      // PASS 1 (exact): the run whose OWN rendered rect contains the pointer wins outright. This prevents a
-      // neighbouring / lower line from stealing the click through its padded parent line-box.
+      // PASS 1 (exact): the run whose OWN rendered rect contains the
       {
         let exact = null;
         let exactD = Infinity;
@@ -1290,7 +1871,7 @@
       for (const rEl of runs) {
         if (bestDist === -1) break;
         if (!rEl._spanData || !(rEl._spanData.text || '').trim()) continue;
-        // Check BOTH the positioned parent lineBox (true PDF bbox) AND the rendered runSpan rect
+        // Check BOTH the positioned parent lineBox (true PDF bbox) AND the
         const parentRect = rEl.parentElement ? rEl.parentElement.getBoundingClientRect() : null;
         const runRect = rEl.getBoundingClientRect();
         const minL = Math.min(runRect.left, parentRect ? parentRect.left : runRect.left) - HIT_PAD;
@@ -1310,7 +1891,7 @@
       }
 
       if (!bestRun) {
-        // Clear any stray browser selection and do NOT jump to another part of the page!
+        // Clear any stray browser selection and do NOT jump to another part
         const sel = window.getSelection();
         if (sel) { try { sel.removeAllRanges(); } catch (_) {} }
         if (runs.length <= 6 && !this._warnedScannedOnce) {
@@ -1330,7 +1911,6 @@
       if (len === 0) return false;
 
       // Determine exact character offset inside bestRun:
-      // Use caretRangeFromPoint ONLY when it lands inside bestRun itself; otherwise compute proportionally from exact bbox!
       let caretOffset = -1;
       if (document.caretRangeFromPoint) {
         const r = document.caretRangeFromPoint(clientX, clientY);
@@ -1354,7 +1934,7 @@
 
       let idx = Math.max(0, Math.min(len - 1, caretOffset));
 
-      // If clicked directly on whitespace, snap to adjacent non-space character if within 1 char
+      // If clicked directly on whitespace, snap to adjacent non-space
       if (/\s/.test(fullText[idx])) {
         if (idx > 0 && !/\s/.test(fullText[idx - 1])) idx = idx - 1;
         else if (idx + 1 < len && !/\s/.test(fullText[idx + 1])) idx = idx + 1;
@@ -1396,7 +1976,7 @@
 
       if (!startEl || !startEl._spanData) return false;
 
-      // Single-span exact selection (handles single word, substring, or multi-word within same span)
+      // Single-span exact selection
       if (!endEl || startEl === endEl) {
         const span = startEl._spanData;
         const fullText = span.text || '';
@@ -1411,7 +1991,7 @@
 
         const selectedText = fullText.slice(charStart, charEnd);
 
-        // Compute tight sub-bbox from the trimmed Range rect + proportional fallback
+        // Compute tight sub-bbox from the trimmed Range rect + proportional
         let domPdfRect = null;
         try {
           const tightRange = document.createRange();
@@ -1447,8 +2027,7 @@
         });
       }
 
-      // Multi-span selection on the SAME visual line: compare actual PDF line Y geometry
-      // (each run has its own .inline-text-line-box wrapper, so checking startLine === endLine was always false!)
+      // Multi-span selection on the SAME visual line: compare actual PDF
       const overlayEl = startEl.closest('.inline-text-overlay-layer');
       const sSpan = startEl._spanData;
       const eSpan = endEl._spanData;
@@ -1458,8 +2037,11 @@
       const sameVisualLine = Boolean(overlayEl && sSpan && eSpan && Math.abs(sCy - eCy) <= Math.max(8, maxFs * 0.75));
       if (sameVisualLine) {
         const lineTol = Math.max(8, maxFs * 0.75);
-        const sameLineRuns = Array.from(overlayEl.querySelectorAll('.inline-text-run'))
-          .filter(r => r._spanData && r._spanData.bbox && Math.abs(0.5 * (r._spanData.bbox[1] + r._spanData.bbox[3]) - sCy) <= lineTol)
+        const anchorFenceSpan = this._dragAnchorSpan || sSpan;
+        const sameLineRunsRaw = Array.from(overlayEl.querySelectorAll('.inline-text-run'))
+          .filter(r => r._spanData && r._spanData.bbox && Math.abs(0.5 * (r._spanData.bbox[1] + r._spanData.bbox[3]) - sCy) <= lineTol);
+        // Strictly fence horizontal same-line selection inside active
+        const sameLineRuns = this._filterRunsToAnchorFence(sameLineRunsRaw, anchorFenceSpan)
           .sort((a, b) => (a._spanData.bbox[0] || 0) - (b._spanData.bbox[0] || 0));
         const iStart = sameLineRuns.indexOf(startEl);
         const iEnd = sameLineRuns.indexOf(endEl);
@@ -1476,23 +2058,37 @@
           const firstPrefix = (firstSpan.text || '').slice(0, firstOffset);
           const lastSuffix = (lastSpan.text || '').slice(lastOffset);
 
-          // Build trimmed selected text across the touched runs
-          let combinedSelected = '';
+          // Build trimmed selected text + per-span rich runs across the touched runs
+          let combinedRaw = '';
+          const richSelectedRuns = [];
           for (let k = 0; k < touchedRuns.length; k++) {
             const sp = touchedRuns[k]._spanData;
             const txt = sp.text || '';
+            let leadSp = '';
             if (k > 0) {
               const prevSp = touchedRuns[k - 1]._spanData;
               const gap = (sp.bbox[0] || 0) - (prevSp.bbox[2] || 0);
-              if (gap > Math.max(1.5, (sp.size || 12) * 0.18) && !combinedSelected.endsWith(' ') && !txt.startsWith(' ')) {
-                combinedSelected += ' ';
+              if (gap > Math.max(1.5, (sp.size || 12) * 0.18) && !combinedRaw.endsWith(' ') && !txt.startsWith(' ')) {
+                leadSp = ' ';
               }
             }
-            if (k === 0) combinedSelected += txt.slice(firstOffset);
-            else if (k === touchedRuns.length - 1) combinedSelected += txt.slice(0, lastOffset);
-            else combinedSelected += txt;
+            const segRaw = (k === 0) ? txt.slice(firstOffset)
+              : (k === touchedRuns.length - 1) ? txt.slice(0, lastOffset)
+              : txt;
+            const piece = leadSp + segRaw;
+            combinedRaw += piece;
+            if (piece) richSelectedRuns.push(this._buildRichRunFromSpan(sp, piece));
           }
-          combinedSelected = combinedSelected.trim();
+          // Trim outer whitespace from richSelectedRuns so it aligns 1:1 with
+          while (richSelectedRuns.length > 0 && /^\s/.test(richSelectedRuns[0].text)) {
+            richSelectedRuns[0].text = richSelectedRuns[0].text.replace(/^\s+/, '');
+            if (!richSelectedRuns[0].text) richSelectedRuns.shift();
+          }
+          while (richSelectedRuns.length > 0 && /\s$/.test(richSelectedRuns[richSelectedRuns.length - 1].text)) {
+            richSelectedRuns[richSelectedRuns.length - 1].text = richSelectedRuns[richSelectedRuns.length - 1].text.replace(/\s+$/, '');
+            if (!richSelectedRuns[richSelectedRuns.length - 1].text) richSelectedRuns.pop();
+          }
+          const combinedSelected = combinedRaw.trim();
           if (!combinedSelected) return false;
 
           const unionX0 = Math.min(...touchedRuns.map(r => r._spanData.bbox[0]));
@@ -1516,7 +2112,8 @@
             originalBbox: [unionX0, unionY0, unionX1, unionY1],
             origin: [unionX0, firstSpan.origin ? firstSpan.origin[1] : unionY1 - (firstSpan.size || 12) * 0.2],
             _multiSpanFirst: firstSpan,
-            _multiSpanLast: lastSpan
+            _multiSpanLast: lastSpan,
+            _richSourceRuns: richSelectedRuns
           };
 
           return this.openEditorForSubstring({
@@ -1532,11 +2129,13 @@
         }
       }
 
-      // Multi-line / paragraph / full-page cross-line selection (Issue 27)
+      // Multi-line / paragraph / full-page cross-line selection with strict
       if (overlayEl) {
-        const allRuns = Array.from(overlayEl.querySelectorAll('.inline-text-run'))
+        const anchorFenceSpan = this._dragAnchorSpan || sSpan;
+        const allRunsRaw = Array.from(overlayEl.querySelectorAll('.inline-text-run'))
           .filter((r) => r._spanData && r._spanData.bbox);
-        const touched = allRuns.filter((r) => {
+        const fencedPool = this._filterRunsToAnchorFence(allRunsRaw, anchorFenceSpan);
+        const touched = fencedPool.filter((r) => {
           try { return range.intersectsNode(r); } catch (_) { return false; }
         });
         if (touched.length >= 2) {
@@ -1613,8 +2212,7 @@
       if (domPdfRect && domPdfRect.length === 4) {
         const [dx0, , dx1] = domPdfRect;
         if (dx0 >= x0 - 3 && dx1 <= x1 + 3 && (dx1 - dx0) >= 3) {
-          // Prefer canvas-scaled glyph metrics because PyMuPDF span.bbox is exact PDF space
-          // while DOM font metrics can drift slightly if substituted
+          // Prefer canvas-scaled glyph metrics because PyMuPDF span.bbox is
         }
       }
 
@@ -1849,7 +2447,7 @@
 
     async _openEditorForSubstringImpl({ span, charStart, charEnd, selectedText, subBbox, pageIndex, pageWrapper, zoom }) {
 
-      // Cancel any previously open editor cleanly before opening a new one (never leaves ghost masks)
+      // Cancel any previously open editor cleanly before opening a new one
       if (this.activeEditor) {
         this.cancelActiveEditor();
       }
@@ -1878,7 +2476,7 @@
       const w = Math.max(18, Math.round((bx1 - bx0) * z));
       const h = Math.max(14, Math.round((by1 - by0) * z));
 
-      // Preserve exact document font size (never clamp/shrink!)
+      // Preserve exact document font size (never clamp/shrink)
       const fontSizePt = this.sanitizeMetric(span.size, 12);
       const fontSizePx = Math.max(6, Math.round(fontSizePt * z * 100) / 100);
       const fontCss = fontCheck.resolvedCss || this.getFontCSS(span);
@@ -1888,10 +2486,10 @@
       const isUnderline = Boolean(span.textDecoration && span.textDecoration.includes('underline'));
       const isStrike = Boolean(span.textDecoration && span.textDecoration.includes('line-through'));
 
-      // Always sample the EXACT document background color around this text (never arbitrary color or forced white!)
+      // Always sample the EXACT document background color around this text
       const docBgColor = this._sampleDocumentBackgroundColor(pageIndex, subBbox);
 
-      // Layer 1: Document-background-matched mask covering ONLY the exact selected word/substring
+      // Layer 1: Document-background-matched mask covering ONLY the exact
       const maskEl = document.createElement('div');
       maskEl.className = 'inline-text-mask-box';
       maskEl.style.left = `${Math.max(0, l - 1)}px`;
@@ -1900,16 +2498,29 @@
       maskEl.style.height = `${h + 2}px`;
       maskEl.style.setProperty('background-color', docBgColor, 'important');
 
-      // Layer 2: Crisp, 100%-visible editable box strictly over the selected word/substring
+      // Layer 2: Crisp, 100%-visible editable box strictly over the
       const inputEl = document.createElement('div');
       inputEl.className = 'inline-text-input-box';
       inputEl.contentEditable = 'true';
       inputEl.spellcheck = false;
       inputEl.setAttribute('role', 'textbox');
       inputEl.setAttribute('aria-label', 'Edit selected PDF text');
-      inputEl.textContent = selectedText;
+      const hasRichMultiStyle = this._hasMultiStyleRuns(span._richSourceRuns);
+      const initialRichRuns = hasRichMultiStyle
+        ? span._richSourceRuns
+        : [{
+            text: selectedText,
+            fontFamily: fontCheck.resolvedFontName || span.font || 'Helvetica',
+            fontSize: fontSizePt,
+            color: this._cssColorToHex(fontColor, '#000000'),
+            isBold,
+            isItalic,
+            underline: isUnderline,
+            strikethrough: isStrike
+          }];
+      this._renderRichRunsIntoEditor(inputEl, initialRichRuns, z);
 
-      // Keep live preview constrained to the enclosing box/table cell (or natural page margin) so edits wrap visually as you type!
+      // Keep live preview constrained to the enclosing box/table cell (or
       const pmForBounds = window.engine && window.engine.pages ? window.engine.pages[pageIndex] : null;
       const pagePtW = (pmForBounds && pmForBounds.width) ? pmForBounds.width : 612;
       const activeContainer = this._findContainerForBbox(pageIndex, subBbox);
@@ -1936,7 +2547,7 @@
         inputEl.style.textDecoration = `${isUnderline ? 'underline' : ''} ${isStrike ? 'line-through' : ''}`.trim();
       }
 
-      // Layer 3: Compact floating action bar (Drag + Apply + Cancel) positioned cleanly above box
+      // Layer 3: Compact floating action bar (Drag + Apply + Cancel)
       const actionBarEl = document.createElement('div');
       actionBarEl.className = 'inline-text-action-bar';
       const barTop = t >= 30 ? (t - 28) : (t + h + 4);
@@ -1966,22 +2577,59 @@
       actionBarEl.appendChild(applyBtn);
       actionBarEl.appendChild(cancelBtn);
 
-      // Word-style quick flow controls for native PDF lines (Push Down, Pull Up/Close Gap, Delete Line, Indent L/R)
+      // Context scope badge + 1-click Line / Paragraph / Box / Layer-Below
+      const spanFence = this._getSpanFence(span);
+      const mkQuickBtn = (cls, label, title, onAct) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `inline-text-action-btn ${cls}`;
+        b.title = title;
+        b.textContent = label;
+        b.addEventListener('mousedown', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
+        b.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); onAct(); });
+        return b;
+      };
+      if (isFabricText && this._lastFabricClickPoint) {
+        const lSep = document.createElement('span');
+        lSep.className = 'inline-text-action-sep';
+        actionBarEl.appendChild(lSep);
+        actionBarEl.appendChild(mkQuickBtn(
+          'flow-btn',
+          '↓ Layer Below',
+          'Switch to editing the underlying PDF text layer underneath (or Alt+Click)',
+          () => {
+            const pt = this._lastFabricClickPoint;
+            this.cancelActiveEditor();
+            if (pt) this._openWordAtClientPoint(pt.clientX, pt.clientY, pt.pageIndex, pt.pageWrapper, pt.overlay, true);
+          }
+        ));
+      }
+
+      // Word-style quick flow controls for native PDF lines
       if (!isFabricText) {
         const sepEl = document.createElement('span');
         sepEl.className = 'inline-text-action-sep';
         actionBarEl.appendChild(sepEl);
 
-        const mkFlowBtn = (cls, label, title, onAct) => {
-          const b = document.createElement('button');
-          b.type = 'button';
-          b.className = `inline-text-action-btn ${cls}`;
-          b.title = title;
-          b.textContent = label;
-          b.addEventListener('mousedown', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
-          b.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); onAct(); });
-          return b;
-        };
+        const mkFlowBtn = mkQuickBtn;
+
+        // Smart scope pill (OCR / Box / Table / Header / Footer) + 1-click
+        const fenceLabels = { card: 'Box', table_cell: 'Cell', header: 'Header', footer: 'Footer', ocr: 'OCR' };
+        if (fenceLabels[spanFence.type]) {
+          const pill = document.createElement('span');
+          pill.className = 'inline-text-scope-pill';
+          pill.style.cssText = 'font-size:10px;font-weight:700;padding:2px 6px;border-radius:999px;background:rgba(37,99,235,0.16);color:#93c5fd;margin-right:2px;';
+          pill.textContent = fenceLabels[spanFence.type];
+          pill.title = `Isolated ${fenceLabels[spanFence.type]} scope — edits stay strictly inside this region`;
+          actionBarEl.appendChild(pill);
+        }
+        if (!span._isMultiLineBlock) {
+          actionBarEl.appendChild(mkFlowBtn('flow-btn', 'Line', 'Expand editor to full line inside this scope', () => this._expandActiveEditorScope('line')));
+          actionBarEl.appendChild(mkFlowBtn('flow-btn', 'Para', 'Expand editor to full paragraph inside this scope (or triple-click)', () => this._expandActiveEditorScope('paragraph')));
+          if (spanFence.type === 'card' || spanFence.type === 'table_cell') {
+            actionBarEl.appendChild(mkFlowBtn('flow-btn', 'All Box', 'Select all text strictly inside this box only', () => this._expandActiveEditorScope('box')));
+          }
+        }
 
         actionBarEl.appendChild(mkFlowBtn('flow-btn', '↓ Push', 'Push line & content below down (Shift+Enter)', () => this.pushDownAtActiveLine(16)));
         actionBarEl.appendChild(mkFlowBtn('flow-btn', '↑ Pull', 'Close empty gap above / align with heading', () => this.closeGapAtActiveLine()));
@@ -1990,7 +2638,7 @@
         actionBarEl.appendChild(mkFlowBtn('flow-btn', '←', 'Move / indent line left (Shift+Tab)', () => this.alignActiveText('indent_left', 18)));
         actionBarEl.appendChild(mkFlowBtn('flow-btn', '→', 'Move / indent line right (Tab)', () => this.alignActiveText('indent_right', 18)));
 
-        // Phase B & C: Interactive Auto-Grow Checkbox & 2/3-Box Symmetric Row Lock selector
+        // Phase B & C: Interactive Auto-Grow Checkbox & 2/3-Box Symmetric Row
         if (activeContainer && activeContainer.type === 'table_row') {
           const cSep = document.createElement('span');
           cSep.className = 'inline-text-action-sep';
@@ -2073,7 +2721,7 @@
       pageWrapper.appendChild(inputEl);
       pageWrapper.appendChild(actionBarEl);
 
-      // Keep the entire floating Apply/Auto-Grow action bar cleanly inside the page bounds
+      // Keep the entire floating Apply/Auto-Grow action bar cleanly inside
       try {
         const pwClient = pageWrapper.clientWidth || 600;
         const barW = actionBarEl.offsetWidth || 0;
@@ -2111,6 +2759,8 @@
         actionBarEl,
         zoom: z,
         editStyle,
+        hasRichMultiStyle,
+        userStyleOverrides: {},
         activeContainer,
         autoGrowContainer: (this._preferredAutoGrow !== false),
         boxSymmetryMode: (activeContainer && activeContainer.type === 'box') ? (this._preferredBoxSymmetryMode || 'row') : 'row'
@@ -2124,10 +2774,10 @@
         };
       }
 
-      // Sync formatting toolbar controls to reflect the selected word's typography
+      // Sync formatting toolbar controls to reflect the selected word's
       this._syncToolbarToStyle(editStyle);
 
-      // Focus input WITHOUT scrolling/jumping viewport away from where the user clicked!
+      // Focus input WITHOUT scrolling/jumping viewport away from where the
       try {
         inputEl.focus({ preventScroll: true });
       } catch (_) {
@@ -2141,6 +2791,11 @@
           sel.removeAllRanges();
           sel.addRange(range);
         }
+        editorState._savedSelectionOffsets = {
+          start: 0,
+          end: selectedText.length,
+          total: selectedText.length
+        };
       } catch (e) {}
 
       // Input resize synchronization
@@ -2148,13 +2803,9 @@
         this._syncEditorDimensions();
       });
 
-      // Recommended Hybrid Mapping (Delete_line_backspace_introduction_v1.txt):
       // - Enter (plain): Option 2 live newline split inside the active edit box; pushes content down on commit
       // - Ctrl+Enter / Cmd+Enter: Commit immediately
-      // - Shift+Enter: Option 1 immediate 16pt Push Down at cursor_line_y0
-      // - Tab / Shift+Tab (when text unmodified): Indent Right / Left via Option 1
       // - Backspace / Delete: Normal 60fps edit; triggers pull-up reflow on commit if line emptied or shrunk
-      // - Escape: Cancel and restore original text
       inputEl.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -2227,7 +2878,7 @@
         }
       });
 
-      // Apply & Cancel buttons (use mousedown preventDefault so focus isn't stolen prematurely)
+      // Apply & Cancel buttons
       applyBtn.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
       applyBtn.addEventListener('click', (e) => {
         e.preventDefault();
@@ -2414,7 +3065,7 @@
         subBbox, currentSubBbox, hasMoved, pageIndex, maskEl, inputEl, actionBarEl, editStyle
       } = editorInstance;
 
-      const newSelectedText = (inputEl.innerText || inputEl.textContent || '').replace(/\r/g, '').replace(/\u00a0/g, ' ');
+      const newSelectedText = this._getCleanEditorText(inputEl);
 
       const origStyle = {
         fontFamily: span.font || 'Helvetica',
@@ -2434,7 +3085,8 @@
         editStyle.strikethrough !== origStyle.strikethrough ||
         Math.abs((editStyle.fontSize || 12) - (origStyle.fontSize || 12)) > 0.25 ||
         String(editStyle.color || '').toLowerCase() !== String(origStyle.color || '').toLowerCase() ||
-        String(editStyle.fontFamily || '').toLowerCase() !== String(origStyle.fontFamily || '').toLowerCase()
+        String(editStyle.fontFamily || '').toLowerCase() !== String(origStyle.fontFamily || '').toLowerCase() ||
+        Boolean(editorInstance.userStyleOverrides && Object.keys(editorInstance.userStyleOverrides).length > 0)
       );
 
       // If user made no change at all, cancel cleanly without calling backend
@@ -2488,8 +3140,6 @@
       }
 
       // Lock commit & detach activeEditor pointer so no double-commit can race.
-      // CRITICAL: Keep inputEl visibly rendered in-place over maskEl (borderless, read-only) while
-      // the backend updates & repaints so the edited text NEVER vanishes into a blank white hole!
       this._isCommitting = true;
       this.activeEditor = null;
       try { if (actionBarEl && actionBarEl.parentNode) actionBarEl.remove(); } catch (e) {}
@@ -2501,7 +3151,7 @@
         }
       } catch (e) {}
 
-      // Strip accidental -Bold / ,Bold suffixes when editStyle.isBold is explicitly false
+      // Strip accidental -Bold / ,Bold suffixes when editStyle.isBold is
       const sanitizeFamForStyle = (fam, wantBold) => {
         let s = String(fam || 'Helvetica').trim();
         if (!wantBold) {
@@ -2523,8 +3173,7 @@
           const suffix = originalFullText.slice(charEnd);
           const isFullSpan = (charStart === 0 && charEnd >= originalFullText.length);
 
-          // Collect immediately adjacent same-line right-hand sibling spans so inserting/shortening text
-          // smoothly reflows the whole sentence on that line without leaving extra gaps or colliding!
+          // Collect immediately adjacent same-line right-hand sibling spans so
           const origSpanBbox = span.originalBbox || span.bbox;
           const rightSiblings = [];
           if (!hasMoved && origSpanBbox && this.pageSpansCache && this.pageSpansCache[pageIndex]) {
@@ -2563,7 +3212,7 @@
             (rightSiblings.length > 0 && widthChanged)
           );
 
-          // Helper to merge consecutive runs with identical font/size/style so PyMuPDF renders one seamless string (ZERO inter-run gaps!)
+          // Helper to merge consecutive runs with identical font/size/style so
           const mergeIdenticalRuns = (rawRuns) => {
             const merged = [];
             for (const r of rawRuns) {
@@ -2595,12 +3244,19 @@
             return merged;
           };
 
+          // Extract per-run colors & inline formatting from rich editor
+          const extractedAllRuns = mergeIdenticalRuns(
+            this._extractRichRunsFromEditorEl(inputEl, editStyle, sanitizeFamForStyle, editorInstance.zoom)
+          );
+          const richEditedRuns = (editorInstance.hasRichMultiStyle || this._hasMultiStyleRuns(extractedAllRuns) || extractedAllRuns.length > 0)
+            ? extractedAllRuns
+            : null;
+
           let updateEntry;
           let fullUpdatedText;
 
           if (needsSiblingReflow) {
-            // Reconstruct the parent span (+ any contiguous same-line right siblings) as cleanly merged runs
-            // with ZERO extra boundary spaces and ZERO phantom letter-spacing inflation!
+            // Reconstruct the parent span (+ any contiguous same-line right
             let cleanNewSel = newSelectedText;
             let cleanSuffix = suffix;
             if (cleanNewSel.length === 0 && prefix.endsWith(' ') && cleanSuffix.startsWith(' ')) {
@@ -2627,7 +3283,9 @@
                 wordSpacing: 0
               });
             }
-            if (cleanNewSel.length > 0) {
+            if (richEditedRuns && richEditedRuns.length > 0) {
+              rawRuns.push(...richEditedRuns);
+            } else if (cleanNewSel.length > 0) {
               rawRuns.push({
                 text: cleanNewSel,
                 fontFamily: cleanEditFontFam,
@@ -2642,21 +3300,22 @@
               });
             }
             if (cleanSuffix.length > 0) {
+              const sufStyle = span._multiSpanLast ? this._buildRichRunFromSpan(span._multiSpanLast, cleanSuffix) : null;
               rawRuns.push({
                 text: cleanSuffix,
-                fontFamily: cleanOrigFontFam,
-                fontSize: origStyle.fontSize,
-                color: origStyle.color,
-                isBold: Boolean(origStyle.isBold),
-                isItalic: Boolean(origStyle.isItalic),
-                underline: origStyle.underline,
-                strikethrough: origStyle.strikethrough,
+                fontFamily: sufStyle ? sanitizeFamForStyle(sufStyle.fontFamily, sufStyle.isBold) : cleanOrigFontFam,
+                fontSize: sufStyle ? sufStyle.fontSize : origStyle.fontSize,
+                color: sufStyle ? sufStyle.color : origStyle.color,
+                isBold: sufStyle ? Boolean(sufStyle.isBold) : Boolean(origStyle.isBold),
+                isItalic: sufStyle ? Boolean(sufStyle.isItalic) : Boolean(origStyle.isItalic),
+                underline: sufStyle ? sufStyle.underline : origStyle.underline,
+                strikethrough: sufStyle ? sufStyle.strikethrough : origStyle.strikethrough,
                 letterSpacing: 0,
                 wordSpacing: 0
               });
             }
 
-            // Append contiguous same-line right-hand sibling spans cleanly with single-space separation when needed
+            // Append contiguous same-line right-hand sibling spans cleanly with
             let unionX0 = origSpanBbox[0], unionY0 = origSpanBbox[1], unionX1 = origSpanBbox[2], unionY1 = origSpanBbox[3];
             for (const item of rightSiblings) {
               const sib = item.span;
@@ -2719,7 +3378,7 @@
               boxSymmetryMode: editorInstance.boxSymmetryMode || this._preferredBoxSymmetryMode || 'row'
             };
           } else {
-            // Surgical exact word / sub-span replacement — surrounding words are 100% untouched!
+            // Surgical exact word / sub-span replacement
             fullUpdatedText = prefix + newSelectedText + suffix;
             const baselineOffset = (span.origin && span.bbox)
               ? (span.origin[1] - span.bbox[1])
@@ -2728,18 +3387,20 @@
               currentSubBbox[0],
               currentSubBbox[1] + baselineOffset
             ];
-            const runs = newSelectedText.length > 0 ? [{
-              text: newSelectedText,
-              fontFamily: cleanEditFontFam,
-              fontSize: editStyle.fontSize,
-              color: editStyle.color,
-              isBold: Boolean(editStyle.isBold),
-              isItalic: Boolean(editStyle.isItalic),
-              underline: editStyle.underline,
-              strikethrough: editStyle.strikethrough,
-              letterSpacing: 0,
-              wordSpacing: 0
-            }] : [];
+            const runs = (richEditedRuns && richEditedRuns.length > 0)
+              ? richEditedRuns
+              : (newSelectedText.length > 0 ? [{
+                  text: newSelectedText,
+                  fontFamily: cleanEditFontFam,
+                  fontSize: editStyle.fontSize,
+                  color: editStyle.color,
+                  isBold: Boolean(editStyle.isBold),
+                  isItalic: Boolean(editStyle.isItalic),
+                  underline: editStyle.underline,
+                  strikethrough: editStyle.strikethrough,
+                  letterSpacing: 0,
+                  wordSpacing: 0
+                }] : []);
 
             const isMultiBlock = Boolean(span._isMultiLineBlock);
             updateEntry = {
@@ -2779,7 +3440,7 @@
             };
           }
 
-          // Phase 2 Streaming Mode: zero binary snapshot in browser heap! Use lightweight server_doc_rev Undo entry.
+          // Streaming Mode: zero binary snapshot in browser heap Use
           const _smmCmt = window.StreamingMemoryManager;
           const _useStreamingUndo = Boolean(_smmCmt && _smmCmt.isStreamingEnabled() && _smmCmt.activeServerDocId && pageModel && pageModel.pageUid && !(window.engine && window.engine.docSecurity && window.engine.docSecurity.currentPassword));
           let actionMemento = null;
@@ -2870,7 +3531,7 @@
         ? window._getApiEndpoint('/api/save-text-edit')
         : '/api/save-text-edit';
 
-      // Phase 2 Zero-Base64 Delta Fast Path + Disk-Backed Server Undo (0 MB browser Undo RAM!)
+      // Zero-Base64 Delta Fast Path + Disk-Backed Server Undo
       const smm = window.StreamingMemoryManager;
       if (smm && smm.isStreamingEnabled() && smm.activeServerDocId && pageModel && pageModel.pageUid && !password) {
         const deltaPayload = {
@@ -3006,8 +3667,7 @@
         return respData;
       };
 
-      // Option A — Stateless Single-Page Transfer: send ONLY the single edited page (~0.35MB instead of 11.9MB!)
-      // If an edit genuinely overflows onto Page N+1, server returns needsMultiPageReflow:true and we retry once with full doc.
+      // Option A — Stateless Single-Page Transfer: send ONLY the single
       let usedSinglePage = false;
       let data = null;
       const canSinglePage = !password && window.engine && window.engine.pages && window.engine.pages.length > 1
@@ -3068,7 +3728,7 @@
         window.hasUnsavedChanges = true;
       }
 
-      // Refresh extracted spans & re-render ALL affected pages (fast single-page repaint in Option A!)
+      // Refresh extracted spans & re-render ALL affected pages
       const reflowStats = (data && data.reflowStats) || {};
       const shiftedPages1Based = (!usedSinglePage && Array.isArray(reflowStats.pagesShifted)) ? reflowStats.pagesShifted : [];
       const overflowAdded = (!usedSinglePage) ? Number(reflowStats.overflowPagesAdded || 0) : 0;
@@ -3132,7 +3792,7 @@
         }
       } catch (_) {}
 
-      // Refresh Edit Text overlay spans cleanly in background for all affected pages if still in Edit Text mode
+      // Refresh Edit Text overlay spans cleanly in background for all
       if (this.isActive) {
         for (const idx of affectedZeroIdx) {
           const pm = window.engine && window.engine.pages ? window.engine.pages[idx] : null;
@@ -3382,10 +4042,7 @@
       }
     }
 
-    // =========================================================================
     // Word-Style Flow, Alignment & Keep-With-Next Controls (Items 5–8)
-    // Implements Delete_line_backspace_introduction_v1.txt Option 1 + Trap 4 Sync
-    // =========================================================================
 
     hasActiveOrTargetedLine() {
       if (this.activeEditor && !this.activeEditor.fabricTextObj) return true;
@@ -3440,8 +4097,7 @@
         return null;
       }
 
-      // Preserve active editor context so the Edit Text popup stays open after reflow/alignment actions
-      // until the user explicitly clicks outside, presses Esc, or deselects Edit Text!
+      // Preserve active editor context so the Edit Text popup stays open
       let prevEditorSnap = null;
       if (this.activeEditor && !this.activeEditor.fabricTextObj) {
         const ed = this.activeEditor;
@@ -3479,7 +4135,7 @@
           ...opts.extraPayload
         };
 
-        // Phase 2 Zero-Base64 Delta Fast Path + Disk-Backed Undo for Reflow Actions!
+        // Zero-Base64 Delta Fast Path + Disk-Backed Undo for Reflow Actions
         const smm = window.StreamingMemoryManager;
         if (smm && smm.isStreamingEnabled() && smm.activeServerDocId && pageModel && pageModel.pageUid && !password) {
           const deltaPayload = {
@@ -3579,7 +4235,7 @@
           return parsed;
         };
 
-        // Option A single-page fast path with transparent multi-page cascade fallback!
+        // Option A single-page fast path with transparent multi-page cascade
         let usedSinglePage = false;
         let data = null;
         let prePdfBytes = null;
@@ -3643,7 +4299,7 @@
           if (!isNaN(zIdx) && zIdx >= 0) affectedZeroIdx.add(zIdx);
         }
 
-        // Trap 4 Store Sync: update Zustand coordinate offset immediately for horizontal alignment
+        // Trap 4 Store Sync: update Zustand coordinate offset immediately for
         if (action === 'align_horizontal' && Array.isArray(data.updatedBbox) && data.updatedBbox.length === 4) {
           this.lastFocusedLine = {
             pageIndex,
@@ -3724,8 +4380,7 @@
               await this.renderPageOverlay(pm, idx, this.currentZoom || window.currentZoom || 1).catch(() => {});
             }
           }
-          // Re-anchor the inline editor popup cleanly at the shifted/new coordinates so it stays open
-          // until the user explicitly clicks outside, presses Esc, or deselects Edit Text!
+          // Re-anchor the inline editor popup cleanly at the shifted/new
           if (prevEditorSnap) {
             this._suppressNextMouseUpUntil = Date.now() + 260;
             await this._reopenEditorAfterReflow(prevEditorSnap, action, data, reflowStats, opts, affectedZeroIdx);
@@ -3817,7 +4472,7 @@
             const spCy = 0.5 * (sp.bbox[1] + sp.bbox[3]);
 
             if (action === 'delete_line') {
-              // Anchor cleanly on the line that pulled up into the deleted line's vertical slot
+              // Anchor cleanly on the line that pulled up into the deleted line's
               if (pIdx !== snap.pageIndex) continue;
               const dy = Math.abs(spCy - expY);
               const dx = Math.abs(sp.bbox[0] - oldLine[0]);

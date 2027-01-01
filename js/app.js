@@ -26,8 +26,7 @@ window.applyMarkupLock = function (obj, kind) {
 };
 
 document.addEventListener('DOMContentLoaded', () => {
-  // Patch HTMLCanvasElement.prototype.getContext to enable willReadFrequently for 2D contexts
-  // completely eliminating "Multiple readback operations using getImageData are faster with the willReadFrequently attribute set to true"
+  // Patch HTMLCanvasElement.prototype.getContext to enable
   if (typeof HTMLCanvasElement !== 'undefined') {
     const _origGetContext = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function(type, attributes) {
@@ -41,7 +40,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   }
 
-  // Patch CanvasRenderingContext2D textBaseline to prevent invalid 'alphabetical' enum error in modern browsers
+  // Patch CanvasRenderingContext2D textBaseline to prevent invalid
   if (typeof CanvasRenderingContext2D !== 'undefined') {
     const desc = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, 'textBaseline');
     if (desc && desc.set) {
@@ -58,7 +57,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Patch Fabric.js Textbox methods to prevent RangeError call stack overflow and undefined width crashes (Issue 2)
+  // Patch Fabric.js Textbox methods to prevent RangeError call stack
   let _fabricPatchesApplied = false;
   function applyFabricPatchesIfNeeded() {
     if (_fabricPatchesApplied || typeof fabric === 'undefined') return;
@@ -86,7 +85,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (fabric.IText) patchMeasureLine(fabric.IText.prototype);
     if (fabric.Textbox) patchMeasureLine(fabric.Textbox.prototype);
 
-    // Mark Fabric.js wheel listeners passive so Chrome never logs scroll-blocking wheel violations
+    // Mark Fabric.js wheel listeners passive so Chrome never logs
     if (fabric.util && typeof fabric.util.addListener === 'function' && !fabric.util._passiveWheelPatched) {
       const _origAddListener = fabric.util.addListener;
       fabric.util.addListener = function(element, eventName, handler, options) {
@@ -207,7 +206,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   applyFabricPatchesIfNeeded();
 
-  // Global layout and render exception safeguard (prevents React crash #185 and DOM blank-out)
+  // Global layout and render exception safeguard
   window.addEventListener('error', (e) => {
     if (e && e.message && (
       e.message.includes('Maximum call stack size exceeded') ||
@@ -220,7 +219,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // Determine API endpoint whether running locally, via file://, under /pdf-stream or /pdf reverse proxy
+  // Determine API endpoint whether running locally, via file://, under
   window._getApiEndpoint = function(endpoint) {
     if (window.location.protocol === 'file:') {
       return 'http://localhost:8000' + endpoint;
@@ -315,7 +314,7 @@ document.addEventListener('DOMContentLoaded', () => {
       this.logs.push(entry);
       if (this.logs.length > this.maxLogs) this.logs.shift();
 
-      // Skip flooding server logs with high-frequency client state/tool ticks (kept locally in telemetryLogger.logs)
+      // Skip flooding server logs with high-frequency client state/tool ticks
       const skipNetwork = (entry.actionType === 'STATE_TRANSITION' || entry.actionType === 'TOOL_SWITCH') && entry.level === 'INFO';
 
       if (!skipNetwork) {
@@ -376,7 +375,7 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('pagehide', () => telemetryLogger.flushImmediately());
   window.addEventListener('beforeunload', () => telemetryLogger.flushImmediately());
 
-  // Global console redirection: throw all logs to backend log files instead of console
+  // Global console redirection: throw all logs to backend log files
   const _origConsole = {
     log: console.log.bind(console),
     warn: console.warn.bind(console),
@@ -394,7 +393,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         return String(a);
       }).join(' ');
-      // Silence harmless Fabric.js WebGL & repetitive PDF.js standard font fallback warnings (prevents /api/log 429 storms)
+      // Silence harmless Fabric.js WebGL & repetitive PDF.js standard font
       if (
         msg.indexOf('max texture size') !== -1 ||
         msg.indexOf('Cannot load system font:') !== -1 ||
@@ -607,7 +606,7 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   window.AppStateContext = AppStateContext;
 
-  // Centralized Zustand-compatible State Store / Memento Pattern (Issue 1)
+  // Centralized Zustand-compatible State Store / Memento Pattern
   function getObjectTransformSnapshot(obj) {
     if (!obj) return null;
     return {
@@ -1056,7 +1055,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return { type: 'table' };
     }
 
-    // 2. DOM Selection inside contenteditable (e.g. .inline-text-input-box, .interactive-table-cell, [contenteditable="true"])
+    // 2. DOM Selection inside contenteditable
     const sel = window.getSelection ? window.getSelection() : null;
     if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
       const range = sel.getRangeAt(0);
@@ -1071,7 +1070,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // 3. Active inline text selection on Fabric textbox (cached from popup or text interaction)
+    // 3. Active inline text selection on Fabric textbox
     if (activeInlineTextSelection && activeInlineTextSelection.textObj) {
       const t = activeInlineTextSelection.textObj;
       const s = activeInlineTextSelection.selectionStart;
@@ -1142,7 +1141,7 @@ document.addEventListener('DOMContentLoaded', () => {
       window.InteractiveTableOverlay.liquidateState();
     }
 
-    // 3b. Liquidate Select & Move selection state & Streaming Memory Manager session
+    // 3b. Liquidate Select & Move selection state & Streaming Memory
     if (window.SelectMoveTool && typeof window.SelectMoveTool.reset === 'function') {
       window.SelectMoveTool.reset();
     }
@@ -1197,7 +1196,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (textSelectionToolbar) textSelectionToolbar.style.display = 'none';
     if (objectActionsToolbar) objectActionsToolbar.style.display = 'none';
 
-    // 9. Backend is stateless (zero server-side PDF buffers). Only terminate the authenticated session on explicit lockdown/timeout.
+    // 9. Backend is stateless (zero server-side PDF buffers). Only
     try {
       if (reason === 'SECURITY_LOCKDOWN' || reason === 'SESSION_TIMEOUT') {
         const curSid = window._currentSessionId || '';
@@ -1264,7 +1263,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }, duration);
   }
 
-  // Security Modal Elements
+  // Modal Elements
   const modalSecurityError = document.getElementById('modal-security-error');
   const securityErrorMsg = document.getElementById('security-error-message');
   const btnSecurityErrorOk = document.getElementById('btn-security-error-ok');
@@ -1286,7 +1285,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Strict PDF Safety & Binary Header Check (Blocks executables, scripts, corrupted non-PDFs)
+  // Strict PDF Safety & Binary Header Check
   function validatePdfSafety(arrayBuffer, filename = '') {
     const lowerName = filename.toLowerCase();
 
@@ -1318,7 +1317,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const bytes = new Uint8Array(arrayBuffer.slice(0, Math.min(1024, arrayBuffer.byteLength)));
 
     // Reject known executable magic headers immediately:
-    // MZ (0x4D, 0x5A) -> DOS / Windows PE Executable (.exe, .dll, .com)
     if (bytes[0] === 0x4D && bytes[1] === 0x5A) {
       return {
         valid: false,
@@ -1342,7 +1340,7 @@ document.addEventListener('DOMContentLoaded', () => {
       };
     }
 
-    // Shell script '#!' (0x23, 0x21)
+    // Shell script '#' (0x23, 0x21)
     if (bytes[0] === 0x23 && bytes[1] === 0x21) {
       return {
         valid: false,
@@ -1350,7 +1348,7 @@ document.addEventListener('DOMContentLoaded', () => {
       };
     }
 
-    // 3. Positive PDF Signature Verification: '%PDF-' (0x25, 0x50, 0x44, 0x46, 0x2D)
+    // 3. Positive PDF Signature Verification: '%PDF-'
     let foundPdfHeader = false;
     for (let i = 0; i <= bytes.length - 5; i++) {
       if (
@@ -1375,7 +1373,7 @@ document.addEventListener('DOMContentLoaded', () => {
     return { valid: true };
   }
 
-  // File Loading Event Listeners (Native HTML5 label handles file picker opening)
+  // File Loading Event Listeners
   if (pdfFileInput) {
     pdfFileInput.addEventListener('change', async (e) => {
       const file = e.target.files[0];
@@ -1400,7 +1398,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Warn before accidentally closing browser tab with unsaved edits or queued actions
+  // Warn before accidentally closing browser tab with unsaved edits or
   window.addEventListener('beforeunload', (e) => {
     const qTotal = (window.ActionQueueManager && typeof window.ActionQueueManager.getPendingCount === 'function')
       ? window.ActionQueueManager.getPendingCount()
@@ -1415,11 +1413,17 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('dragover', (e) => {
     if (e.dataTransfer && e.dataTransfer.types && Array.from(e.dataTransfer.types).includes('Files')) {
       e.preventDefault();
-      e.dataTransfer.dropEffect = 'copy';
+      const anyModalOpen = Boolean(document.querySelector('.modal-overlay.active, .cf-modal-overlay.active'));
+      e.dataTransfer.dropEffect = anyModalOpen ? 'none' : 'copy';
     }
   });
 
   window.addEventListener('drop', async (e) => {
+    // Never let external drops leak into the global document-open handler
+    if (document.querySelector('.modal-overlay.active, .cf-modal-overlay.active')) {
+      e.preventDefault();
+      return;
+    }
     const dropEl = e.target instanceof Element ? e.target : (e.target && e.target.parentElement);
     if (dropEl && (dropEl.closest('.thumbnail-card') || dropEl.closest('#thumbnails-container') || dropEl.closest('.modal-overlay.active'))) {
       return;
@@ -1463,7 +1467,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ? window._getApiEndpoint('/api/document-fonts')
         : '/api/document-fonts';
 
-      // Fast non-blocking scan: uses zero-Base64 serverDocId when available!
+      // Fast non-blocking scan: uses zero-Base64 serverDocId when available
       let reqBody;
       if (serverDocId) {
         reqBody = { docId: serverDocId, skipDownload: true };
@@ -1552,7 +1556,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       };
 
-      // Keep an instant O(1) lookup map of font library availability for the Selected Text Properties Inspector
+      // Keep an instant O(1) lookup map of font library availability for
       window._docFontAvailabilityMap = window._docFontAvailabilityMap || {};
       const recordFontLibraryStatus = (famName, statusObj) => {
         if (!famName) return;
@@ -1578,9 +1582,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return relUrl;
       };
 
-      // 1. Immediately register all locally cached (fonts_cache), system, and embedded fonts in parallel
-      // under isolated "DocFont_<Family>" names with explicit weight/style descriptors so PDF.js's own
-      // embedded PDF page rendering is NEVER hijacked or mismatched across pages!
+      // 1. Immediately register all locally cached (fonts_cache), system
       await Promise.allSettled(data.fonts.map(async (f) => {
         const rawOrigName = String(f.fontName || f.cleanFamily || '');
         const lowOrig = rawOrigName.toLowerCase();
@@ -1671,14 +1673,14 @@ document.addEventListener('DOMContentLoaded', () => {
         return `Fonts unavailable / failed to download: ${names}${extra}. Using nearest available cache/system fonts.`;
       };
 
-      // 2. Background download loop for any missing fonts not yet in fonts_cache/ or OS system fonts!
+      // 2. Background download loop for any missing fonts not yet in
       const missingList = Array.isArray(data.missingToDownload) ? data.missingToDownload : [];
       if (missingList.length > 0) {
         const total = missingList.length;
         const firstNames = missingList.slice(0, 2).map(m => m.cleanFamily || m.fontName).join(', ');
         const moreTag = total > 2 ? ` (+${total - 2} more)` : '';
 
-        // Inform user immediately that new font(s) were discovered and background download is starting
+        // Inform user immediately that new font(s) were discovered and
         showToast(
           `New document font${total > 1 ? 's' : ''} found (${firstNames}${moreTag}) — downloading in background...`,
           'info',
@@ -1695,7 +1697,7 @@ document.addEventListener('DOMContentLoaded', () => {
           window.BackgroundTaskProgress.update(bgTaskId, 5, `0/${total} downloaded — fetching "${missingList[0].cleanFamily || missingList[0].fontName}"...`);
         }
 
-        // Launch asynchronously so PDF viewer stays 100% responsive while fonts download in background
+        // Launch asynchronously so PDF viewer stays 100% responsive while
         (async () => {
           let downloadedCount = 0;
           let readyCount = 0;
@@ -1831,7 +1833,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         })();
       } else if (unavailableNoticeList.length > 0) {
-        // Already negative-cached unavailable fonts -> inform user & log to BOTH logs and Audit Ledger
+        // Already negative-cached unavailable fonts -> inform user & log to
         const noticeTxt = formatUnavailableNotice(unavailableNoticeList);
         showToast(noticeTxt, 'warning', 6500);
         logServerAction('FONT_UNAVAILABLE', noticeTxt, 'WARNING');
@@ -1965,7 +1967,7 @@ document.addEventListener('DOMContentLoaded', () => {
       fileSize = fileOrBytes.byteLength;
     }
 
-    // Phase 1 Pre-Flight Memory & File-Size Guard (runs BEFORE reading file bytes into RAM!)
+    // Pre-Flight Memory & File-Size Guard
     const smm = window.StreamingMemoryManager;
     if (smm) {
       await smm.fetchConfig();
@@ -1986,7 +1988,7 @@ document.addEventListener('DOMContentLoaded', () => {
     loadingProgressBar.update(0.04, 'Verifying document header...');
 
     try {
-      // Inspect ONLY the first 1 KB header before full read/upload!
+      // Inspect ONLY the first 1 KB header before full read/upload
       if (fileOrBytes instanceof File) {
         const headBuf = await fileOrBytes.slice(0, Math.min(1024, fileOrBytes.size)).arrayBuffer();
         const headCheck = validatePdfSafety(headBuf, name);
@@ -2000,7 +2002,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
-      // Liquidate prior document state to prevent cross-document annotation and span leakage
+      // Liquidate prior document state to prevent cross-document annotation
       liquidateDocumentState('DOCUMENT_LOAD_PREPARE');
 
       currentLoadedFileName = name;
@@ -2008,7 +2010,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const tOpenStart = performance.now();
 
-      // Phase 2+3: Stream File directly in 5 MB raw binary chunks BEFORE deciding whether browser even needs ArrayBuffer!
+      // Stream File directly in 5 MB raw binary chunks BEFORE deciding
       let serverDocMeta = null;
       if (smm && smm.isStreamingEnabled()) {
         try {
@@ -2026,8 +2028,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
-      // Phase 3 Zero-RAM Open: when serverDocMeta succeeded & file is unencrypted above range threshold,
-      // DO NOT load the entire 1 GB file into a browser ArrayBuffer! Stream directly via HTTP 206 ranges!
+      // Zero-RAM Open: when serverDocMeta succeeded & file is unencrypted
       const canSkipFullBrowserBuffer = Boolean(
         fileOrBytes instanceof File &&
         serverDocMeta &&
@@ -2077,8 +2078,7 @@ document.addEventListener('DOMContentLoaded', () => {
       currentProbeBreakdown = null;
       emptyState.style.display = 'none';
 
-      // Streaming fast-paint: paint Page 1 IMMEDIATELY so document is interactive in ~1-2s,
-      // then prefetch nearby pages, thumbnails, and document fonts silently in the background!
+      // Streaming fast-paint: paint Page 1 IMMEDIATELY so document is
       loadingProgressBar.update(0.88, 'Rendering Page 1...');
       const tRender0 = performance.now();
       const isStreamFastOpen = Boolean(engine.isRangeStreamingDoc && engine.pages && engine.pages.length > 3);
@@ -2092,7 +2092,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       const renderMs = Math.round(performance.now() - tRender0);
 
-      // Fire document font registration in background (ZERO blocking on Page 1 open!)
+      // Fire document font registration in background
       const fontsMs = 0;
       loadAndRegisterDocumentFonts(arrayBuffer, serverDocMeta && serverDocMeta.docId).catch(() => {});
 
@@ -2103,7 +2103,7 @@ document.addEventListener('DOMContentLoaded', () => {
       updateDocSecurityUI();
       setActiveTool(null);
 
-      // Prefetch Page 2 & Page 3 silently in background right after Page 1 is interactive
+      // Prefetch Page 2 & Page 3 silently in background right after Page 1
       if (isStreamFastOpen) {
         setTimeout(() => {
           [1, 2].forEach(pIdx => {
@@ -2156,7 +2156,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function executeToolbarAction(actionType) {
-    // 0. Intercept active bounded text selection (Table cell, DOM contenteditable, or Fabric textbox sub-selection)
+    // 0. Intercept active bounded text selection
     const boundedSel = getActiveBoundedTextSelection();
     if (boundedSel) {
       if (boundedSel.type === 'table') {
@@ -2243,17 +2243,16 @@ document.addEventListener('DOMContentLoaded', () => {
       (engine.pages[activePageIndex] && engine.pages[activePageIndex].fabricCanvas && engine.pages[activePageIndex].fabricCanvas.getActiveObject())
     );
 
-    // If sticky mode is already active for this exact action, clicking it toggles it off!
+    // If sticky mode is already active for this exact action, clicking it
     if (isStickyAnnotationMode && activeAnnotationAction === actionType) {
       toggleStickyAnnotationMode(actionType, false);
       return false;
     }
 
-    // Always enter sticky mode when clicking the menu bar button!
+    // Always enter sticky mode when clicking the menu bar button
     toggleStickyAnnotationMode(actionType, true);
 
-    // If there is an active selection right now, also apply the action to it immediately!
-    // 1. Native PDF text selection
+    // If there is an active selection right now, also apply the action to
     if (currentSelectedTextInfo && currentSelectedTextInfo.rectList && currentSelectedTextInfo.rectList.length > 0) {
       applyActionToTextSelection(actionType, currentSelectedTextInfo);
       return true;
@@ -2267,7 +2266,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // Helper: Fabric.js getSelectionStyles() returns an Array of per-char style objects
+    // Helper: Fabric.js getSelectionStyles() returns an Array of per-char
     const getFirstSelectionStyle = (tObj, sIdx, eIdx) => {
       if (!tObj || typeof tObj.getSelectionStyles !== 'function') return {};
       const res = (sIdx !== undefined && eIdx !== undefined)
@@ -2432,7 +2431,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   const COMMENT_PALETTE = [
-    // 7 Two-stops Lighter Neon Highlighter Pen Colors + Mint Teal (index 2 Red reserved strictly for Important comments)
+    // 7 Two-stops Lighter Neon Highlighter Pen Colors + Mint Teal
     { fill: '#FFFF80', alphaFill: 'rgba(255, 255, 128, 0.20)', stroke: '#E6DA00', dot: '#E6DA00', cls: 'cmt-neon-0', name: 'Light Neon Yellow' },
     { fill: '#A6F5FF', alphaFill: 'rgba(166, 245, 255, 0.20)', stroke: '#00C4EE', dot: '#00C4EE', cls: 'cmt-neon-1', name: 'Light Neon Blue' },
     { fill: '#FFB3B3', alphaFill: 'rgba(255, 179, 179, 0.20)', stroke: '#FF6B6B', dot: '#FF6B6B', cls: 'cmt-neon-2', name: 'Light Neon Red' },
@@ -2443,7 +2442,7 @@ document.addEventListener('DOMContentLoaded', () => {
     { fill: '#99F6E4', alphaFill: 'rgba(20, 184, 166, 0.20)', stroke: '#0D9488', dot: '#0D9488', cls: 'cmt-neon-7', name: 'Mint Teal' }
   ];
 
-  // Non-red indices used for normal comments (Red index 2 & reddish-pink index 4 excluded so Red is exclusively for Important comments)
+  // Non-red indices used for normal comments
   const NON_RED_COMMENT_INDICES = [0, 1, 3, 5, 6, 7];
   const IMPORTANT_COMMENT_PALETTE = {
     fill: '#DC2626',
@@ -2569,13 +2568,13 @@ document.addEventListener('DOMContentLoaded', () => {
     ...COMMENT_PALETTE.map(p => p.fill.toLowerCase()),
     '#ffff00', '#00f5ff', '#ff3131', '#39ff14', '#ff1493', '#ff6600', '#b026ff'
   ];
-  // Rebuild allNeonColors whenever palette is referenced, so swatch hit-test always works
+  // Rebuild allNeonColors whenever palette is referenced, so swatch
   function isNeonColor(c) {
     if (!c) return false;
     return allNeonColors.includes(c.toLowerCase());
   }
 
-  // Keeps ALL color swatches (Edit menu + floating Text Selection popup + custom dot) strictly synced with activeColor
+  // Keeps ALL color swatches (Edit menu + floating Text Selection popup
   function syncActiveColorSwatches(targetHex) {
     const norm = normalizeToHexColor(targetHex || activeColor || '#000000').toLowerCase();
     document.querySelectorAll('.color-swatch').forEach(sw => {
@@ -2632,17 +2631,17 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Updates the color swatch palette to match the active annotation tool without ever resetting chosen color to Black
+  // Updates the color swatch palette to match the active annotation
   function updateSwatchesForAnnotation(action) {
     if (!colorSwatchesContainer) return;
     if (action === 'highlight') {
-      // Show crisp Highlight palette in Edit menu while keeping user's chosen color intact
+      // Show crisp Highlight palette in Edit menu while keeping user's
       colorSwatchesContainer.innerHTML = COMMENT_PALETTE.map(pal => {
         const isAct = (activeColor && activeColor.toLowerCase() === pal.fill.toLowerCase()) ? ' active' : '';
         return `<button type="button" class="color-swatch${isAct}" data-color="${pal.fill}" style="background-color: ${pal.fill}; border-color: ${pal.stroke};" title="${pal.name} (${pal.fill})"></button>`;
       }).join('');
 
-      // If activeColor is unusable for highlight (pure black/white/empty), switch visibly to Yellow
+      // If activeColor is unusable for highlight (pure black/white/empty)
       const normAct = (activeColor || '').toLowerCase();
       if (!normAct || normAct === '#000000' || normAct === '#ffffff') {
         activeColor = '#facc15';
@@ -2652,7 +2651,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       selectColor(activeColor, true);
     } else {
-      // Full crisp palette swatches (Black, White, Red, Slate, Blue, Green, Yellow, Orange, Purple)
+      // Full crisp palette swatches
       colorSwatchesContainer.innerHTML = `
         <button type="button" class="color-swatch" data-color="#000000" style="background-color: #000000;" title="Black"></button>
         <button type="button" class="color-swatch" data-color="#ffffff" style="background-color: #ffffff; border: 1px solid #cbd5e1;" title="White"></button>
@@ -2697,7 +2696,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Intercept any click on secondary toolbars (Row 1 menus & Row 2 WinWord ribbon) when no document is open
+  // Intercept any click on secondary toolbars (Row 1 menus & Row 2
   document.querySelectorAll('.secondary-toolbar').forEach(secToolbarEl => {
     secToolbarEl.addEventListener('click', (e) => {
       if (!engine.pages || engine.pages.length === 0) {
@@ -2740,7 +2739,7 @@ document.addEventListener('DOMContentLoaded', () => {
         hideObjectActionsToolbar();
       }
 
-      // 1. Toggle / Deselect check: Clicking an already active tool toggles it OFF back to smart default
+      // 1. Toggle / Deselect check: Clicking an already active tool toggles
       if (activeTool === toolKey) {
         if (toolKey === 'draw') {
           isDrawingActive = false;
@@ -2765,7 +2764,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      // Reset any active sticky annotation action when selecting any creation tool
+      // Reset any active sticky annotation action when selecting any
       if (activeAnnotationAction || isStickyAnnotationMode) {
         isStickyAnnotationMode = false;
         activeAnnotationAction = null;
@@ -2899,7 +2898,7 @@ document.addEventListener('DOMContentLoaded', () => {
       toolBtns[tool].classList.add('active');
     }
 
-    // Dynamic Swatches & Palette based on Tool Chosen (Default to normal colors for creation tools)
+    // Dynamic Swatches & Palette based on Tool Chosen
     if (colorSwatchesContainer) {
       updateSwatchesForAnnotation(tool === 'highlight' ? 'highlight' : (['underline-rect', 'strikethrough-rect', 'blackout'].includes(tool) ? tool : null));
     }
@@ -2998,7 +2997,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Natural Language Action Description Formatter for Rolling Daily Audit Trail
+  // Natural Language Action Description Formatter for Rolling Daily
   function formatNaturalActionDescription(action, mode = 'RECORD') {
     if (!action) return 'Executed Action';
     const pageNum = (typeof action.pageIndex === 'number') ? action.pageIndex + 1 : 1;
@@ -3288,34 +3287,54 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
     } else if (action.type === 'PAGE_REARRANGEMENT' || action.type === 'PAGE_REORDER') {
-      if (action.prevPdfBytes && engine && typeof engine.applyNewPdfBytes === 'function') {
-        if (action.newOrder) {
-          const inverted = new Array(action.newOrder.length);
-          action.newOrder.forEach((origIdx, currentIdx) => {
-            inverted[origIdx] = currentIdx;
-          });
-          engine.reorderPagesByMapping(inverted);
-          // Un-permute pageComments cleanly to match restored order
-          const oldComments = { ...pageComments };
-          const restoredComments = {};
-          inverted.forEach((curIdx, origIdx) => {
-            if (oldComments[curIdx]) {
-              restoredComments[origIdx] = oldComments[curIdx].map(c => ({ ...c, pageIndex: origIdx }));
-            }
-          });
-          pageComments = restoredComments;
-          window.pageComments = pageComments;
-        }
-        await engine.applyNewPdfBytes(action.prevPdfBytes.slice(0));
-        if (window.InlineTextEditor && typeof window.InlineTextEditor.clearPageCache === 'function') {
-          window.InlineTextEditor.clearPageCache();
-        }
-        await renderAllPages(true);
-        await renderThumbnails();
+      let invertedMap = null;
+      if (action.newOrder) {
+        invertedMap = new Array(action.newOrder.length);
+        action.newOrder.forEach((origIdx, currentIdx) => {
+          invertedMap[origIdx] = currentIdx;
+        });
+        engine.reorderPagesByMapping(invertedMap);
+        const oldComments = { ...pageComments };
+        const restoredComments = {};
+        invertedMap.forEach((curIdx, origIdx) => {
+          if (oldComments[curIdx]) {
+            restoredComments[origIdx] = oldComments[curIdx].map(c => ({ ...c, pageIndex: origIdx }));
+          }
+        });
+        pageComments = restoredComments;
+        window.pageComments = pageComments;
+      } else if (typeof action.fromIndex === 'number' && typeof action.toIndex === 'number') {
+        shiftCommentsOnReorder(action.toIndex, action.fromIndex);
+        engine.reorderPages(action.toIndex, action.fromIndex);
       }
+      // Sync page-order undo back to streaming server manifest
+      if (window.StreamingMemoryManager && window.StreamingMemoryManager.activeServerDocId) {
+        if (invertedMap) {
+          await window.StreamingMemoryManager.syncStructureOp('reorder', { mapping: invertedMap });
+        } else if (typeof action.fromIndex === 'number' && typeof action.toIndex === 'number') {
+          await window.StreamingMemoryManager.syncStructureOp('reorder', { fromIndex: action.toIndex, toIndex: action.fromIndex });
+        }
+      }
+      if (action.prevPdfBytes && engine && typeof engine.applyNewPdfBytes === 'function') {
+        await engine.applyNewPdfBytes(action.prevPdfBytes.slice(0), undefined, null, { fromServerDelta: true });
+      }
+      if (window.InlineTextEditor && typeof window.InlineTextEditor.clearPageCache === 'function') {
+        window.InlineTextEditor.clearPageCache();
+      }
+      await renderAllPages(true);
+      await renderThumbnails();
     } else if (action.type === 'rotate_page') {
       if (engine.pages[action.pageIndex]) {
-        engine.rotatePage(action.pageIndex, -(action.degrees || 90));
+        const undoDeg = -(action.degrees || 90);
+        const pmRot = engine.pages[action.pageIndex];
+        engine.rotatePage(action.pageIndex, undoDeg);
+        if (window.StreamingMemoryManager && window.StreamingMemoryManager.activeServerDocId) {
+          await window.StreamingMemoryManager.syncStructureOp('rotate', {
+            pageUid: pmRot.pageUid,
+            pageIndex: action.pageIndex,
+            degrees: undoDeg
+          });
+        }
         await renderAllPages(true);
         await renderThumbnails();
       }
@@ -3327,8 +3346,14 @@ document.addEventListener('DOMContentLoaded', () => {
           pageComments[action.pageIndex] = action.deletedComments;
           window.pageComments = pageComments;
         }
+        if (window.StreamingMemoryManager && window.StreamingMemoryManager.activeServerDocId && action.deletedPage.pageUid) {
+          await window.StreamingMemoryManager.syncStructureOp('restore_page', {
+            pageUid: action.deletedPage.pageUid,
+            atIndex: action.pageIndex
+          });
+        }
         if (action.prevPdfBytes) {
-          await engine.applyNewPdfBytes(action.prevPdfBytes.slice(0));
+          await engine.applyNewPdfBytes(action.prevPdfBytes.slice(0), undefined, null, { fromServerDelta: true });
         }
         activePageIndex = action.pageIndex;
         emptyState.style.display = 'none';
@@ -3336,7 +3361,7 @@ document.addEventListener('DOMContentLoaded', () => {
         await renderAllPages(true);
       }
     } else if (action.type === 'edit_table') {
-      // Control #5 (Snapshot-Based Undo Recovery): atomically restore exact pre-edit PDF bytes & canonical table JSON!
+      // Control #5 (Snapshot-Based Undo Recovery): atomically restore exact
       try {
         const pageModel = engine.pages[action.pageIndex];
         if (window.InteractiveTableOverlay && window.InteractiveTableOverlay.activeTable) {
@@ -3498,8 +3523,7 @@ document.addEventListener('DOMContentLoaded', () => {
               obj.set('textBackgroundColor', (action.prevData && action.prevData.textBackgroundColor) || '');
               obj.isHighlightText = !!(action.prevData && action.prevData.isHighlightText);
             } else {
-              // Guard: never remove a promoted PDF image during undo of an add action
-              // because promoted images represent native PDF stream elements, not newly created user objects
+              // never remove a promoted PDF image during undo of an add action
               if (obj.isPromotedPdfImage && !action.isExplicitCreation) {
                 // Retain promoted image on canvas
               } else {
@@ -3519,7 +3543,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
 
           if (isHighlightAction) {
-            // Force immediate canvas clear on both contexts to purge highlight graphics
+            // Force immediate canvas clear on both contexts to purge highlight
             fc.discardActiveObject();
             fc.clearContext(fc.contextContainer);
             if (fc.contextTop) fc.clearContext(fc.contextTop);
@@ -3556,7 +3580,7 @@ document.addEventListener('DOMContentLoaded', () => {
             );
 
             if (returnedToOriginalImageSlot) {
-              // Wait for any in-flight stream deletion to settle before restoring exact original PDF bytes
+              // Wait for any in-flight stream deletion to settle before restoring
               if (modObj._detachedPdfPromise) {
                 try { await modObj._detachedPdfPromise; } catch (_) {}
               }
@@ -3582,7 +3606,7 @@ document.addEventListener('DOMContentLoaded', () => {
                   await renderAllPages(true);
                 }
               } else {
-                // Fallback when delete had not persisted yet: restore backed-up canvas pixels & re-render clean PDF
+                // Fallback when delete had not persisted yet: restore backed-up
                 if (fc && fc.getObjects().includes(modObj)) {
                   fc.remove(modObj);
                   fc.discardActiveObject();
@@ -3864,42 +3888,68 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
     } else if (action.type === 'PAGE_REARRANGEMENT' || action.type === 'PAGE_REORDER') {
-      if (action.newPdfBytes && engine && typeof engine.applyNewPdfBytes === 'function') {
-        if (action.newOrder) {
-          engine.reorderPagesByMapping(action.newOrder);
-          const oldComments = { ...pageComments };
-          const nextComments = {};
-          action.newOrder.forEach((origIdx, newIdx) => {
-            if (oldComments[origIdx]) {
-              nextComments[newIdx] = oldComments[origIdx].map(c => ({ ...c, pageIndex: newIdx }));
-            }
-          });
-          pageComments = nextComments;
-          window.pageComments = pageComments;
-        }
-        await engine.applyNewPdfBytes(action.newPdfBytes.slice(0));
-        if (window.InlineTextEditor && typeof window.InlineTextEditor.clearPageCache === 'function') {
-          window.InlineTextEditor.clearPageCache();
-        }
-        await renderAllPages(true);
-        await renderThumbnails();
+      if (action.newOrder) {
+        engine.reorderPagesByMapping(action.newOrder);
+        const oldComments = { ...pageComments };
+        const nextComments = {};
+        action.newOrder.forEach((origIdx, newIdx) => {
+          if (oldComments[origIdx]) {
+            nextComments[newIdx] = oldComments[origIdx].map(c => ({ ...c, pageIndex: newIdx }));
+          }
+        });
+        pageComments = nextComments;
+        window.pageComments = pageComments;
+      } else if (typeof action.fromIndex === 'number' && typeof action.toIndex === 'number') {
+        shiftCommentsOnReorder(action.fromIndex, action.toIndex);
+        engine.reorderPages(action.fromIndex, action.toIndex);
       }
+      if (window.StreamingMemoryManager && window.StreamingMemoryManager.activeServerDocId) {
+        if (action.newOrder) {
+          await window.StreamingMemoryManager.syncStructureOp('reorder', { mapping: action.newOrder });
+        } else if (typeof action.fromIndex === 'number' && typeof action.toIndex === 'number') {
+          await window.StreamingMemoryManager.syncStructureOp('reorder', { fromIndex: action.fromIndex, toIndex: action.toIndex });
+        }
+      }
+      if (action.newPdfBytes && engine && typeof engine.applyNewPdfBytes === 'function') {
+        await engine.applyNewPdfBytes(action.newPdfBytes.slice(0), undefined, null, { fromServerDelta: true });
+      }
+      if (window.InlineTextEditor && typeof window.InlineTextEditor.clearPageCache === 'function') {
+        window.InlineTextEditor.clearPageCache();
+      }
+      await renderAllPages(true);
+      await renderThumbnails();
     } else if (action.type === 'rotate_page') {
       if (engine.pages[action.pageIndex]) {
-        engine.rotatePage(action.pageIndex, action.degrees || 90);
+        const redoDeg = action.degrees || 90;
+        const pmRot = engine.pages[action.pageIndex];
+        engine.rotatePage(action.pageIndex, redoDeg);
+        if (window.StreamingMemoryManager && window.StreamingMemoryManager.activeServerDocId) {
+          await window.StreamingMemoryManager.syncStructureOp('rotate', {
+            pageUid: pmRot.pageUid,
+            pageIndex: action.pageIndex,
+            degrees: redoDeg
+          });
+        }
         await renderAllPages(true);
         await renderThumbnails();
       }
     } else if (action.type === 'delete_page') {
       if (engine.pages[action.pageIndex]) {
+        const delPm = engine.pages[action.pageIndex];
         shiftCommentsOnDelete(action.pageIndex);
         engine.deletePage(action.pageIndex);
+        if (window.StreamingMemoryManager && window.StreamingMemoryManager.activeServerDocId && delPm) {
+          await window.StreamingMemoryManager.syncStructureOp('delete', {
+            pageUid: delPm.pageUid,
+            pageIndex: action.pageIndex
+          });
+        }
         activePageIndex = Math.max(0, Math.min(activePageIndex, engine.pages.length - 1));
         await renderThumbnails();
         await renderAllPages(true);
       }
     } else if (action.type === 'edit_table') {
-      // Control #5 (Snapshot-Based Redo Recovery): atomically re-apply exact post-edit PDF bytes & canonical table JSON!
+      // Control #5 (Snapshot-Based Redo Recovery): atomically re-apply
       try {
         const pageModel = engine.pages[action.pageIndex];
         if (window.InteractiveTableOverlay && window.InteractiveTableOverlay.activeTable) {
@@ -4323,7 +4373,7 @@ document.addEventListener('DOMContentLoaded', () => {
   window.cancelInteractiveShapeTool = cancelInteractiveShapeTool;
   document.getElementById('btn-shape-draw-cancel')?.addEventListener('click', () => cancelInteractiveShapeTool(false));
 
-  // Track drag-based native text selection so popup never materializes under the mouse mid-drag
+  // Track drag-based native text selection so popup never materializes
   let isMouseSelectingText = false;
   let lastTextSelectionFinishedTs = 0;
   let pendingSelectionBounds = null;
@@ -4333,8 +4383,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const tgtEl = e.target instanceof Element ? e.target : (e.target && e.target.parentElement);
     const closestTgt = (sel) => (tgtEl ? tgtEl.closest(sel) : null);
 
-    // 0. If user starts dragging anywhere inside a PDF page (textLayer or page margin, no active creation tool),
-    // defer popup & selection logging until mouseup so dragging never spams logs or intercepts the cursor!
+    // 0. If user starts dragging anywhere inside a PDF page (textLayer or
     if (e.button === 0 && closestTgt('.page-wrapper')
         && !closestTgt('.adobe-comment-card, .adobe-comment-card-popup, .comment-card, .interactive-table-container, input, textarea, button, [contenteditable]')
         && !(activeTool && ['draw', 'rect', 'shape', 'watermark', 'selectMove', 'editText'].includes(activeTool))) {
@@ -4350,7 +4399,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // 1. Hide text selection popup on left-click outside selection, floating toolbar, secondary formatting bar, and context menu
+    // 1. Hide text selection popup on left-click outside selection
     if (e.button === 0 && textSelectionToolbar && textSelectionToolbar.style.display !== 'none') {
       if (!textSelectionToolbar.contains(e.target) &&
           !closestTgt('#text-selection-toolbar') &&
@@ -4379,13 +4428,13 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
     }
-    // 3. Clear comment selection if clicking outside comments sidebar and outside formatting controls
+    // 3. Clear comment selection if clicking outside comments sidebar and
     if (activeFocusedComment && !closestTgt('.comment-card') && !closestTgt('.adobe-comment-card-popup') && !closestTgt('#right-comments-panel') && !closestTgt('.color-swatch') && !closestTgt('.swatch-mini') && !closestTgt('.secondary-toolbar') && !closestTgt('#contextual-feature-bar') && !closestTgt('#text-selection-toolbar') && !closestTgt('#object-actions-toolbar') && !closestTgt('.modal-overlay')) {
       activeFocusedComment = null;
       lastFocusedComment = null;
       document.querySelectorAll('.comment-card.active-comment').forEach(c => c.classList.remove('active-comment'));
     }
-    // 4. Discard active canvas object if clicking on outer viewer background (outside canvas, toolbars, and modals)
+    // 4. Discard active canvas object if clicking on outer viewer background
     if (e.button === 0 && activeSelectedObject && !closestTgt('.canvas-container') && !closestTgt('#object-actions-toolbar') && !closestTgt('#contextual-feature-bar') && !closestTgt('#text-selection-toolbar') && !closestTgt('.secondary-toolbar') && !closestTgt('.app-header') && !closestTgt('#context-menu') && !closestTgt('.modal-overlay') && !closestTgt('.comment-card') && !closestTgt('.adobe-comment-card-popup') && !closestTgt('#right-comments-panel')) {
       const keepCanvasActive = isEraserModeActive || isDrawingActive || (activeTool && ['draw', 'text', 'rect', 'shape', 'watermark', 'image', 'highlight', 'blackout', 'underline-rect', 'strikethrough-rect'].includes(activeTool));
       engine.pages.forEach(p => {
@@ -4436,13 +4485,12 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Gap-free per-line selection geometry extractor for PDF.js textLayer
-  // Eliminates missed intermediate letters, inter-span kerning gaps, and double-darkened overlap seams
   function extractCleanSelectionRects(range, pageWrapper, zoom) {
     const z = zoom || currentZoom || 1;
     const wrapperRect = pageWrapper.getBoundingClientRect();
     const rawItems = [];
 
-    // 1. Walk intersected Text nodes inside the Range so container/wrapper rects never pollute the result
+    // 1. Walk intersected Text nodes inside the Range so
     try {
       const rootNode = range.commonAncestorContainer.nodeType === 3
         ? range.commonAncestorContainer.parentNode
@@ -4493,7 +4541,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (rawItems.length === 0) return [];
 
-    // 2. Map to World Space (PostScript points) with accurate zoom-normalized font metrics
+    // 2. Map to World Space (PostScript points) with accurate
     const worldRects = [];
     for (const item of rawItems) {
       const r = item.rect;
@@ -4527,7 +4575,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (worldRects.length === 0) return [];
 
-    // 3. Group rects into visual lines (by vertical overlap / center proximity)
+    // 3. Group rects into visual lines
     worldRects.sort((a, b) => (Math.abs(a.top - b.top) > 3 ? a.top - b.top : a.left - b.left));
     const lines = [];
     for (const wr of worldRects) {
@@ -4553,13 +4601,12 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // 4. Within each visual line, merge contiguous / same-line spans so ZERO intermediate letters or kerning gaps are missed
+    // 4. Within each visual line, merge contiguous / same-line spans so
     const merged = [];
     for (const line of lines) {
       line.items.sort((a, b) => a.left - b.left);
       const lineH = Math.max(6, line.bottom - line.top);
-      // Merge gaps within the same paragraph line (covers PDF.js kerning splits, space splits, and skipped single-glyph spans)
-      // while still respecting wide multi-column newspaper gutters
+      // Merge gaps within the same paragraph line
       const maxGapPt = Math.max(42, lineH * 3.5);
 
       let cur = {
@@ -4582,7 +4629,7 @@ document.addEventListener('DOMContentLoaded', () => {
       merged.push(cur);
     }
 
-    // 5. Refine each merged line bar against visually enclosed .textLayer spans so tall letters/descenders are never clipped
+    // 5. Refine each merged line bar against visually enclosed .textLayer
     const allSpans = Array.from(pageWrapper.querySelectorAll('.textLayer span'));
     for (const m of merged) {
       const mMidY = (m.top + m.bottom) / 2;
@@ -4597,7 +4644,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const sB = (sr.bottom - wrapperRect.top) / z;
         const sMidY = (sT + sB) / 2;
         if (Math.abs(sMidY - mMidY) <= Math.max(mH * 0.5, 4) && sL >= m.left - 1.5 && sR <= m.right + 1.5) {
-          // Only adopt reasonable single-line span height (never runaway tall container spans)
+          // Only adopt reasonable single-line span height
           if ((sB - sT) <= mH * 1.65) {
             m.top = Math.min(m.top, sT);
             m.bottom = Math.max(m.bottom, sB);
@@ -4626,8 +4673,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.toString().trim()) {
-      // Do NOT wipe currentSelectedTextInfo when user clicks/focuses the formatting toolbar
-      // (e.g. Font dropdown or Font Size input) so direct font/size changes apply to selected PDF text!
+      // Do NOT wipe currentSelectedTextInfo when user clicks/focuses the
       const actEl = document.activeElement;
       const inFormatToolbar = Boolean(actEl && actEl.closest && actEl.closest('#winword-format-bar, .secondary-toolbar, .pro-menu-anchor, #text-selection-toolbar'));
       if (!activeInlineTextSelection && !inFormatToolbar) {
@@ -4655,7 +4701,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let el = range.commonAncestorContainer;
     if (el.nodeType === 3) el = el.parentNode;
 
-    // Do NOT show floating text-selection-toolbar when selecting inside comment cards, inputs, or any contenteditable
+    // Do NOT show floating text-selection-toolbar when selecting inside
     if (!el || !el.closest || el.closest('.comments-sidebar-container, .adobe-comment-card, .comment-card, .comment-card-rich-editor, input, textarea, [contenteditable]') || !el.closest('.textLayer')) {
       if (textSelectionToolbar && !activeInlineTextSelection) {
         textSelectionToolbar.style.display = 'none';
@@ -4677,7 +4723,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const rectList = extractCleanSelectionRects(range, pageWrapper, currentZoom || 1);
     if (rectList.length === 0) return false;
 
-    // Compute exact screen bounding box from the cleaned line rects so popup always lands right at the actual selected text
+    // Compute exact screen bounding box from the cleaned line rects so
     const z = currentZoom || 1;
     let minL = Infinity, minT = Infinity, maxR = -Infinity, maxB = -Infinity;
     for (const r of rectList) {
@@ -4707,7 +4753,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     pendingSelectionBounds = cleanScreenBounds;
 
-    // Log SELECTION_ACTIVATE strictly ONCE after mouse release (never during active drag!)
+    // Log SELECTION_ACTIVATE strictly ONCE after mouse release
     if (showToolbarNow && !isMouseSelectingText) {
       const selWordCount = selStr.trim().split(/\s+/).filter(Boolean).length;
       const selLogKey = `${pageIndex}:${rectList.length}:${selWordCount}:${selStr.slice(0, 48)}`;
@@ -4733,7 +4779,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (showToolbarNow && !isMouseSelectingText) {
       positionTextSelectionToolbar(cleanScreenBounds, pointerHint);
-      // Item 3: When no editing/drawing tool is active, show stacked multiline Font Properties popup for a few seconds
+      // When no editing/drawing tool is active, show stacked multiline Font
       if (!activeTool && !isDrawingActive && !isEraserModeActive && !(window.InlineTextEditor && window.InlineTextEditor.isActive)) {
         if (typeof showTextPropertiesInspector === 'function') {
           showTextPropertiesInspector(currentSelectedTextInfo, cleanScreenBounds);
@@ -4743,11 +4789,7 @@ document.addEventListener('DOMContentLoaded', () => {
     return true;
   }
 
-  // =========================================================================
-  // Selected Text Font Properties Inspector (Item 3 — Multiline Auto-Dismiss)
-  // Shows Font Name, Size, Style & Font Library Availability (up to 3 styles;
-  // >3 shows concise "Multi-font selection" prompt).
-  // =========================================================================
+  // Selected Text Font Properties Inspector
   let _textPropsPopupEl = null;
   let _textPropsHideTimer = null;
   let _textPropsReqToken = 0;
@@ -4789,7 +4831,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const memoKey = `${k1 || k2}_${Boolean(isBold)}_${Boolean(isItalic)}`;
     if (_textPropsFontCheckMemo[memoKey]) return _textPropsFontCheckMemo[memoKey];
 
-    // Standard PDF Base-14 & locally bundled fonts are always available in the local library
+    // Standard PDF Base-14 & locally bundled fonts are always available
     if (/^(helv|helvetica|arial|times|courier|cour|carlito|calibri|lato|liberation|noto sans|noto serif|dejavu|georgia|verdana|tahoma|cambria|segoe)/.test(k1)) {
       const quick = { available: true, sourceLabel: 'Available (Font Library)', fallback: null };
       _textPropsFontCheckMemo[memoKey] = quick;
@@ -4853,7 +4895,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function _positionTextPropsPopup(el, _bounds) {
     if (!el) return;
-    // Always dock cleanly at the bottom-right corner via CSS (clear any inline coordinates)
+    // Always dock cleanly at the bottom-right corner via CSS
     el.style.left = '';
     el.style.top = '';
     el.style.right = '';
@@ -5005,7 +5047,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.key === 'Escape') hideTextPropertiesInspector();
   }, true);
 
-  // Native Text Selection Quick Toolbar Logic (Never runs heavy refresh or server logs mid-drag!)
+  // Native Text Selection Quick Toolbar Logic
   document.addEventListener('selectionchange', () => {
     userPendingColorChange = false;
     if (isMouseSelectingText) {
@@ -5017,7 +5059,7 @@ document.addEventListener('DOMContentLoaded', () => {
     refreshNativeTextSelection(false, null);
   });
 
-  // Expose positional coordinate overrides on the selection context menu component (Issue 2)
+  // Expose positional coordinate overrides on the selection context
   let isDraggingTextToolbar = false;
   let dragOffsetTextToolbar = { x: 0, y: 0 };
   let userTextToolbarPos = null;
@@ -5040,7 +5082,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function positionTextSelectionToolbar(bounds, pointerHint = null) {
     if (!textSelectionToolbar || !bounds) return;
-    // Always sync active color swatch indicator before revealing the popup!
+    // Always sync active color swatch indicator before revealing the popup
     syncActiveColorSwatches(activeColor);
 
     if (userTextToolbarPos) {
@@ -5061,7 +5103,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const minTop = (headerEl ? Math.ceil(headerEl.getBoundingClientRect().bottom) : 48) + 8;
     const maxBottom = window.innerHeight - 10;
 
-    // Place cleanly ABOVE selection by default; flip BELOW if too close to top header
+    // Place cleanly ABOVE selection by default
     const aboveTop = bounds.top - tbH - 12;
     const belowTop = bounds.bottom + 12;
     let top = (aboveTop >= minTop) ? aboveTop : belowTop;
@@ -5073,7 +5115,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let left = bounds.left + (bounds.width / 2) - (tbW / 2);
     left = Math.max(10, Math.min(left, window.innerWidth - tbW - 10));
 
-    // Guarantee popup NEVER overlaps the exact mouse-release point (prevents self-click / flicker)
+    // Guarantee popup NEVER overlaps the exact mouse-release point
     if (pointerHint && typeof pointerHint.mouseX === 'number' && typeof pointerHint.mouseY === 'number') {
       const mx = pointerHint.mouseX;
       const my = pointerHint.mouseY;
@@ -5096,7 +5138,7 @@ document.addEventListener('DOMContentLoaded', () => {
     textSelectionToolbar.style.display = 'flex';
   }
 
-  // Pointer tracking drag event handlers on text toolbar drag handle (Issue 2)
+  // Pointer tracking drag event handlers on text toolbar drag handle
   const textDragHandle = document.getElementById('text-toolbar-drag-handle');
   if (textDragHandle && textSelectionToolbar) {
     textDragHandle.addEventListener('pointerdown', (e) => {
@@ -5166,7 +5208,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    // If user just finished dragging a partial selection inside an editing Fabric TextBox while Format Painter is active
+    // If user just finished dragging a partial selection inside an
     if (isFormatPainterActive && formatPainterStyle && activeInlineTextSelection && activeInlineTextSelection.textObj && activeInlineTextSelection.textObj.isEditing) {
       const tObj = activeInlineTextSelection.textObj;
       const sStart = activeInlineTextSelection.selectionStart;
@@ -5201,14 +5243,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // Prevent mousedown on the text selection toolbar from collapsing browser selection
+  // Prevent mousedown on the text selection toolbar from collapsing
   if (textSelectionToolbar) {
     textSelectionToolbar.addEventListener('mousedown', (e) => {
       e.preventDefault();
     });
   }
 
-  // Robust clipboard copy function supporting both Clipboard API and textarea execCommand fallback
+  // Robust clipboard copy function supporting both Clipboard API and
   async function copyTextToClipboard(text) {
     if (!text) return false;
     if (engine.docSecurity && engine.docSecurity.isEncrypted && engine.docSecurity.permissions && engine.docSecurity.permissions.canCopy === false) {
@@ -5264,8 +5306,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // Exact PyMuPDF per-character glyph snapper (ISS-053): eliminates PDF.js fallback-font horizontal drift
-  // across Highlight, Redact, Underline, Strikethrough, Bold, Italic, Font Color, and Cut!
+  // Exact PyMuPDF per-character glyph snapper: eliminates PDF.js
   function snapSelectionRectToPdfGlyphs(r, selectedTextRaw, pageSpans) {
     const fallback = {
       left: r.left,
@@ -5296,7 +5337,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (lineSpans.length === 0) return fallback;
 
-    // 2. Build a unified virtual line character array with exact [x0, x1] PDF glyph coordinates
+    // 2. Build a unified virtual line character array with exact [x0, x1]
     const vChars = [];
     for (let si = 0; si < lineSpans.length; si++) {
       const sp = lineSpans[si];
@@ -5366,14 +5407,14 @@ document.addEventListener('DOMContentLoaded', () => {
       };
     };
 
-    // 3. Try exact & case-insensitive substring match against selected text (handles single-line & multi-line selections)
+    // 3. Try exact & case-insensitive substring match against selected text
     const rawSel = String(selectedTextRaw || '');
     const candidateNeedles = [];
     const rawLines = rawSel.split(/\r?\n/).map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
     if (rawLines.length === 1) {
       candidateNeedles.push(rawLines[0]);
     } else if (rawLines.length > 1) {
-      // Check each selected line fragment (longest first) and collapsed full string
+      // Check each selected line fragment (longest first) and collapsed
       rawLines.slice().sort((a, b) => b.length - a.length).forEach(ln => candidateNeedles.push(ln));
       candidateNeedles.push(rawSel.replace(/\s+/g, ' ').trim());
     }
@@ -5416,7 +5457,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (bestMatch) return bestMatch;
 
-    // 4. Fallback for wrapped mid-sentence fragments: snap to the exact glyphs overlapping [r.left, rRight]
+    // 4. Fallback for wrapped mid-sentence fragments: snap to the exact
     let firstHit = -1;
     let lastHit = -1;
     for (let k = 0; k < vChars.length; k++) {
@@ -5435,8 +5476,7 @@ document.addEventListener('DOMContentLoaded', () => {
     return fallback;
   }
 
-  // Atomic native PDF Bold / Italic / FontSize / FontFamily / Cut mutator supporting single letter, word, line, or paragraph
-  // Runs entire fetchSpans -> mutate -> applyNewPdfBytes pipeline inside ActionQueueManager so rapid clicks stack cleanly FIFO!
+  // Atomic native PDF Bold / Italic / FontSize / FontFamily / Cut
   async function applyNativeTextStyleToggle(actionType, textInfo, opts = {}) {
     if (!textInfo || !textInfo.pageModel || !textInfo.rectList || textInfo.rectList.length === 0) return false;
     const opLabel = actionType === 'fontSize'
@@ -5490,8 +5530,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           if (!bestRect) continue;
 
-          // If user selected a specific word (e.g. "Selected") and we have an exact non-overlapping neighbor span
-          // that doesn't contain any part of selClean, skip tangential edge grazing!
+          // If user selected a specific word (e.g
           if (selClean && selClean.length >= 2 && !sp.text.includes(selClean) && !selClean.includes(sp.text.trim())) {
             const overlapRatio = Math.max(0, Math.min(sb[2], bestRect.left + bestRect.width) - Math.max(sb[0], bestRect.left)) / sW;
             if (overlapRatio < 0.35) continue;
@@ -5669,8 +5708,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const origBbox = sp.originalBbox || sp.bbox;
           let unionX0 = origBbox[0], unionY0 = origBbox[1], unionX1 = origBbox[2], unionY1 = origBbox[3];
 
-          // Pull contiguous same-line right-hand sibling spans into reflow when size/weight changes
-          // so growing a selected word (e.g. 12->14pt) smoothly shifts following words right with ZERO clipping!
+          // Pull contiguous same-line right-hand sibling spans into reflow when
           const matchedSpanSet = new Set(matchedEntries.map(me => me.sp));
           const baseY = (sp.origin && typeof sp.origin[1] === 'number') ? sp.origin[1] : origBbox[3];
           const tolY = Math.max(2.5, fontSz * 0.42);
@@ -5753,7 +5791,7 @@ document.addEventListener('DOMContentLoaded', () => {
           ? window._getApiEndpoint('/api/update-text-spans')
           : '/api/update-text-spans';
 
-        // Phase 2 Zero-Base64 Delta Fast Path for Direct Font/Size/Bold/Italic/Cut
+        // Zero-Base64 Delta Fast Path for Direct Font/Size/Bold/Italic/Cut
         const smmStyle = window.StreamingMemoryManager;
         const canUseStreamingStyle = Boolean(smmStyle && smmStyle.isStreamingEnabled() && smmStyle.activeServerDocId && pModel.pageUid && !(engine.docSecurity && engine.docSecurity.currentPassword));
         if (canUseStreamingStyle) {
@@ -5931,7 +5969,7 @@ document.addEventListener('DOMContentLoaded', () => {
     return runPipeline();
   }
 
-  // Expose native selected PDF text +/-1pt font stepper so Increase/Decrease Font Size buttons work without Edit Text mode!
+  // Expose native selected PDF text +/-1pt font stepper so
   window.stepSelectedNativeTextFontSize = function(delta) {
     if (window.InteractiveTableOverlay && window.InteractiveTableOverlay.hasActiveCellFocus()) return false;
     if (window.InlineTextEditor && window.InlineTextEditor.activeEditor) return false;
@@ -5974,7 +6012,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!fc) return;
     const objs = fc.getObjects();
     if (!objs || objs.length < 2) return;
-    // Keep highlights & comment underlays BEHIND text/underlines/shapes so users can always select & comment on text (Issue 13)
+    // Keep highlights & comment underlays BEHIND text/underlines/shapes
     const promotedImgs = objs.filter(o => o && o.isPromotedPdfImage && !o._userBroughtToFront);
     const highlightsBehind = objs.filter(o => o && (o.isHighlightObject || o.isAreaHighlight || o.isCommentMarkup));
     const frontMarkups = objs.filter(o => o && (
@@ -6048,7 +6086,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const pageSpans = (window.InlineTextEditor && window.InlineTextEditor.pageSpansCache && window.InlineTextEditor.pageSpansCache[pIndex]) ? window.InlineTextEditor.pageSpansCache[pIndex].spans : null;
 
     textInfo.rectList.forEach(r => {
-      // Snap every selection rect directly to exact PyMuPDF glyph coordinates (ISS-053: eliminates right-shift across Highlight, Redact, Underline & Strikethrough!)
+      // Snap every selection rect directly to exact PyMuPDF glyph coordinates
       const snapped = snapSelectionRectToPdfGlyphs(r, textInfo.text || '', pageSpans);
       const aligned = {
         left: snapped.left,
@@ -6119,7 +6157,7 @@ document.addEventListener('DOMContentLoaded', () => {
         fc.add(rect);
         createdObjects.push(rect);
       } else if (actionType === 'highlight') {
-        // Respect user's explicitly chosen color (any color except pure black/white, which auto-selects Yellow visibly)
+        // Respect user's explicitly chosen color
         const normCur = (activeColor || '').toLowerCase();
         const hlColor = (normCur && normCur !== '#000000' && normCur !== '#ffffff') ? activeColor : '#facc15';
         if (normCur !== hlColor.toLowerCase()) {
@@ -6128,7 +6166,7 @@ document.addEventListener('DOMContentLoaded', () => {
           syncActiveColorSwatches(hlColor);
         }
 
-        // Check if an existing highlight object already covers this exact line rect
+        // Check if an existing highlight object already covers this exact
         const existingHl = fc.getObjects().find(o =>
           o.isHighlightObject && !o.isCommentMarkup &&
           Math.abs((o.left || 0) - aligned.left) < 4 &&
@@ -6299,18 +6337,17 @@ document.addEventListener('DOMContentLoaded', () => {
     fc.renderAll();
 
     if (isStickyAnnotationMode) {
-      // In sticky menu bar mode, keep sticky mode active and clear selection so user can immediately highlight next item continuously!
+      // In sticky menu bar mode, keep sticky mode active and clear
       window.getSelection().removeAllRanges();
       currentSelectedTextInfo = null;
       if (textSelectionToolbar) textSelectionToolbar.style.display = 'none';
       updateAnnotationButtonStates();
     } else {
       // In manual text selection mode (invoked from popup toolbar):
-      // Keep popup visible for color switching or secondary formatting (underline/strikethrough)!
       activeAnnotationAction = null;
       isStickyAnnotationMode = false;
       updateAnnotationButtonStates();
-      // Do NOT force-select highlight rect onto Fabric canvas so .textLayer remains immediately selectable & commentable (Issue 13)
+      // Do NOT force-select highlight rect onto Fabric canvas so .textLayer
       syncActiveColorSwatches(activeColor);
       if (textSelectionToolbar) textSelectionToolbar.style.display = 'flex';
     }
@@ -6438,7 +6475,7 @@ document.addEventListener('DOMContentLoaded', () => {
     isStickyAnnotationMode = false;
     activeAnnotationAction = null;
     updateAnnotationButtonStates();
-    // Respect whatever color the user selected; only auto-switch pure Black/White to Yellow visibly
+    // Respect whatever color the user selected
     const normCur = (activeColor || '').toLowerCase();
     if (!normCur || normCur === '#000000' || normCur === '#ffffff') {
       selectColor('#facc15', true);
@@ -6524,9 +6561,7 @@ document.addEventListener('DOMContentLoaded', () => {
     applyActionToTextSelection('strikethrough');
   });
 
-  // ============================================================================
-  // FORMAT PAINTER — Exact Document Font, Size, Style, Color & Letter-Spacing Copier
-  // ============================================================================
+  // FORMAT PAINTER — Exact Document Font, Size, Style, Color &
   let formatPainterStyle = null;
   let isFormatPainterActive = false;
   let isFormatPainterLocked = false;
@@ -6747,7 +6782,7 @@ document.addEventListener('DOMContentLoaded', () => {
       srcPageIdx = activeInlineTextSelection.pageIndex || 0;
       srcDesc = 'inserted text selection';
     }
-    // 2. Source B: Native PDF text selection (reads exact ground-truth PyMuPDF span font, size, color & spacing!)
+    // 2. Source B: Native PDF text selection
     else if (currentSelectedTextInfo && currentSelectedTextInfo.rectList && currentSelectedTextInfo.rectList.length > 0) {
       const pIdx = currentSelectedTextInfo.pageIndex;
       const pModel = currentSelectedTextInfo.pageModel;
@@ -6808,7 +6843,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
 
-        // Check overlapping Fabric underline/strikethrough objects on native PDF text too (Issue 19)
+        // Check overlapping Fabric underline/strikethrough objects on native
         let hasFabricUl = false;
         let hasFabricSt = false;
         if (pModel && pModel.fabricCanvas && bestSpan && Array.isArray(bestSpan.bbox)) {
@@ -6887,7 +6922,7 @@ document.addEventListener('DOMContentLoaded', () => {
       srcDesc = 'text box';
     }
 
-    // 4. Source D: Active interactive Table cell (Item #13 — text style only, never copies cell background!)
+    // 4. Source D: Active interactive Table cell
     else if (window.InteractiveTableOverlay && window.InteractiveTableOverlay.activeTable && window.InteractiveTableOverlay._activeFocusedCell) {
       const cellEl = window.InteractiveTableOverlay._activeFocusedCell;
       const comp = window.getComputedStyle(cellEl);
@@ -7389,8 +7424,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   window.promptSetDisplayName = promptSetDisplayName;
 
-  // Round initials button (#btn-user-profile-badge) opens Account Dropdown in responsive-header.js;
-  // Edit Name inside that dropdown triggers promptSetDisplayName().
+  // Round initials button (#btn-user-profile-badge) opens Account
   if (window._pendingLandingUserProfile) {
     const pendingProfile = window._pendingLandingUserProfile;
     window._pendingLandingUserProfile = null;
@@ -7425,7 +7459,7 @@ document.addEventListener('DOMContentLoaded', () => {
   } catch (e) {}
 
 
-  // Canonical 1.0x PostScript bounding box calculation independent of current screen zoom or pan
+  // Canonical 1.0x PostScript bounding box calculation independent of
   function getCanonicalObjectBounds(o) {
     if (!o) return { left: 0, top: 0, width: 0, height: 0 };
     if (typeof o.x1 === 'number' && typeof o.y1 === 'number' && typeof o.x2 === 'number' && typeof o.y2 === 'number') {
@@ -7731,7 +7765,7 @@ document.addEventListener('DOMContentLoaded', () => {
     commentEditMode = false;
   }
 
-  // Helper to parse ISO 32000-1 raw PDF date string (D:YYYYMMDDHHmmSSOHH'mm')
+  // Helper to parse ISO 32000-1 raw PDF date string
   function formatPdfDate(rawDateStr) {
     if (!rawDateStr || typeof rawDateStr !== 'string') return '';
     const trimmed = rawDateStr.trim();
@@ -7864,7 +7898,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const rootDirectCount = replies.filter(r => !r.parentReplyId).length;
       const rootReplyDisabled = rootDirectCount >= 10;
 
-      // Build ordered nested reply list (max 5 levels deep, max 10 direct responses on root)
+      // Build ordered nested reply list
       const renderReplyTreeHtml = () => {
         if (replies.length === 0) return '';
         const childrenByParent = new Map();
@@ -8042,7 +8076,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
       }
 
-      // Wire Reply triggers (root comment + nested responses, enforcing 5-level depth & 10-response cap)
+      // Wire Reply triggers
       const btnReplyRoot = card.querySelector('.comment-btn-reply-root');
       if (btnReplyRoot && !btnReplyRoot.disabled) {
         btnReplyRoot.addEventListener('click', (e) => {
@@ -8156,7 +8190,7 @@ document.addEventListener('DOMContentLoaded', () => {
           cmt.text = nextText;
 
           if (contentChanged) {
-            // Preserve original owner (never hijack another author's ownership); only set if newly created
+            // Preserve original owner (never hijack another author's ownership)
             if (!cmt.author) cmt.author = currentAppUser || 'User';
             cmt.createdAt = cmt.createdAt || formatCurrentCommentTimestamp();
             cmt.editedAt = formatCurrentCommentTimestamp();
@@ -8354,7 +8388,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       comments.forEach(cmt => {
         if (!cmt.rect) return;
-        // Do not add permanent markup rectangle over canvas objects (prevents clashing highlight box)
+        // Do not add permanent markup rectangle over canvas objects
         if (cmt.targetType === 'object' || cmt.targetObjectId) return;
         const vis = getCommentVisualStyle(cmt);
         const hlRect = new fabric.Rect({
@@ -8573,8 +8607,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
   function createCommentForTextSelection(textInfo) {
-    // Item #33: If a fresh native .textLayer DOM selection exists and no Fabric textbox is actively editing,
-    // clear any stale inline textbox selection so Comment always attaches to the newly selected text.
+    // If a fresh native .textLayer DOM selection exists and no Fabric
     try {
       const liveSel = window.getSelection ? window.getSelection() : null;
       if (liveSel && !liveSel.isCollapsed && liveSel.toString().trim()) {
@@ -8639,7 +8672,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
           segWidth = Math.max(12, Math.min(segWidth, fullLineWidth));
 
-          // Transform local line bounds to canvas coordinates via object transform matrix
+          // Transform local line bounds to canvas coordinates via object
           const matrix = textObj.calcTransformMatrix();
           const pTopLeft = fabric.util.transformPoint({ x: localLineLeft + segLeftOffset, y: localLineTop }, matrix);
           const pBottomRight = fabric.util.transformPoint({ x: localLineLeft + segLeftOffset + segWidth, y: localLineTop + localLineHeight }, matrix);
@@ -8662,7 +8695,7 @@ document.addEventListener('DOMContentLoaded', () => {
         rH = b.height;
       }
 
-      // Only reuse an existing comment if it covers the EXACT same text span/location (allows commenting different words inside copy-pasted text!)
+      // Only reuse an existing comment if it covers the EXACT same text
       let existingCmt = null;
       for (const p in pageComments) {
         const found = (pageComments[p] || []).find(c =>
@@ -8702,7 +8735,7 @@ document.addEventListener('DOMContentLoaded', () => {
         targetType: 'text',
         targetObjectId: activeObjectId || ('obj_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5)),
         targetObject: textObj,
-        // === FIX #3A: Link comment to the active inline text span for drag-cascade binding ===
+        // === FIX #3A: Link comment to the active inline text span for
         parentSpanId: (window.InlineTextEditor && window.InlineTextEditor.activeEditor &&
           window.InlineTextEditor.activeEditor.span)
           ? (window.InlineTextEditor.activeEditor.span.spanId ||
@@ -8821,7 +8854,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!targetObj || !targetObj.canvas) return false;
     const fc = targetObj.canvas;
 
-    // 1. If targetObj is a highlight or decoration overlay linked to a base object, resolve to base object
+    // 1. If targetObj is a highlight or decoration overlay linked to a
     let baseTarget = targetObj;
     if (targetObj.linkedTarget && targetObj.linkedTarget.canvas) {
       baseTarget = targetObj.linkedTarget;
@@ -8835,7 +8868,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // Explicit lookup check: query state array by active object ID or annotation ID to prevent overwriting existing comment
+    // Explicit lookup check: query state array by active object ID or
     const activeObjectId = baseTarget.id || targetObj.id || baseTarget.annotationId || targetObj.annotationId || baseTarget.activeObjectId || targetObj.activeObjectId;
     let existingCmt = null;
     if (activeObjectId) {
@@ -8924,7 +8957,7 @@ document.addEventListener('DOMContentLoaded', () => {
     hideObjectActionsToolbar();
     if (fc.discardActiveObject) fc.discardActiveObject().renderAll();
 
-    // Determine whether comment target is a text selection vs an object (image, drawing, shape)
+    // Determine whether comment target is a text selection vs an object
     const isTextTarget = !!(
       baseTarget.isInlineTextSelection || 
       baseTarget.isTextSelection || 
@@ -8970,7 +9003,6 @@ document.addEventListener('DOMContentLoaded', () => {
     showToast('✏ Type comment and click OK to post', 'info');
     return true;
   }
-
 
 
   function attachTextSelectionListeners(textObj, pageModel) {
@@ -9041,7 +9073,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     textObj.on('editing:entered', () => {
       textObj._preEditTextSnapshot = textObj.text || '';
-      // Item #11: Capture native Ctrl+X cut inside Fabric Textbox immediately into Undo stack!
+      // Capture native Ctrl+X cut inside Fabric Textbox immediately into
       if (textObj.hiddenTextarea && !textObj._cutUndoBound) {
         textObj._cutUndoBound = true;
         textObj.hiddenTextarea.addEventListener('cut', () => {
@@ -9068,7 +9100,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     textObj.on('editing:exited', () => {
-      // Item #11: Always record text changes (including Ctrl+X cut / Backspace) into Undo stack!
+      // Always record text changes (including Ctrl+X cut / Backspace) into
       const prevTxt = typeof textObj._preEditTextSnapshot === 'string' ? textObj._preEditTextSnapshot : null;
       const curTxt = textObj.text || '';
       if (prevTxt !== null && prevTxt !== curTxt && typeof recordAction === 'function') {
@@ -9112,7 +9144,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const sw = r.width * scaleX;
       const sh = r.height * scaleY;
 
-      // Ignore full-page background images or scanned page canvases (>= 80% width and height or >= 65% page area)
+      // Ignore full-page background images or scanned page canvases
       if ((sw >= pageW * 0.8 && sh >= pageH * 0.8) || ((sw * sh) >= (pageW * pageH * 0.65))) {
         continue;
       }
@@ -9139,7 +9171,7 @@ document.addEventListener('DOMContentLoaded', () => {
       target._underlyingErased = true;
       target._detachingInFlight = true;
       const pageModel = target.pageModel || (engine.pages[activePageIndex]);
-      // Wipe exact underlying image rect from PDF canvas layer (ZERO +2pt bleed into adjacent flush strips!)
+      // Wipe exact underlying image rect from PDF canvas layer
       wipeImageFromPdfCanvas(pageModel, target.originalImageInfo, target);
       const pageIdx = engine.pages.indexOf(pageModel) !== -1 ? engine.pages.indexOf(pageModel) : activePageIndex;
       if (pageIdx >= 0) {
@@ -9177,7 +9209,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const pctx = pdfCanvas.getContext('2d');
     if (!pctx) return;
 
-    // Exact pixel boundary conversion — ZERO +/-2pt over-wipe so adjacent flush strips NEVER get a bottom hairline seam!
+    // Exact pixel boundary conversion
     const canvasRatioX = pdfCanvas.width / (pageModel.width || 1);
     const canvasRatioY = pdfCanvas.height / (pageModel.height || 1);
     const pxLeft = Math.max(0, Math.ceil(scaledRect.left * canvasRatioX));
@@ -9188,7 +9220,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const pxHeight = Math.max(0, pxBottom - pxTop);
     if (pxWidth <= 0 || pxHeight <= 0) return;
 
-    // Backup pixels before wiping so any undo or recovery can cleanly restore them
+    // Backup pixels before wiping so any undo or recovery can cleanly
     if (targetObj && !targetObj._erasedCanvasBackup && pxWidth > 0 && pxHeight > 0) {
       try {
         const backupData = pctx.getImageData(pxLeft, pxTop, pxWidth, pxHeight);
@@ -9261,7 +9293,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    // Promote embedded PDF image into a first-class interactive Fabric image at 300 DPI
+    // Promote embedded PDF image into a first-class interactive Fabric
     engine.getPdfImageData(pageIdx, scaledRect, 300).then(dataUrl => {
       if (!dataUrl) {
         showToast('PDF image selected! Use toolbar to Redact, Highlight, Underline, or Strike-Through.', 'success');
@@ -9299,11 +9331,11 @@ document.addEventListener('DOMContentLoaded', () => {
           flipY: false
         };
 
-        // Defer detachment: do not wipe canvas or delete stream until user modifies object
+        // Defer detachment: do not wipe canvas or delete stream until user
         fabricImg._underlyingErased = false;
 
         fc.add(fabricImg);
-        // Keep promoted image below any existing text highlights, redactions, underlines, or strikethroughs
+        // Keep promoted image below any existing text highlights, redactions
         enforceCanvasLayerOrder(fc);
         fc.setActiveObject(fabricImg);
         handleObjectSelection(pageModel, fabricImg);
@@ -9514,10 +9546,15 @@ document.addEventListener('DOMContentLoaded', () => {
       window.syncOpt2ColorSquare(activeColor);
     }
 
-    // Sync Main Toolbar Swatches, Quick Popup Swatches (including custom color indicator), and Context Menu Badge
+    // Sync Main Toolbar Swatches, Quick Popup Swatches (including custom
     syncActiveColorSwatches(activeColor);
 
     if (!skipPropertyUpdate) {
+      if (window.InlineTextEditor && window.InlineTextEditor.activeEditor && typeof window.InlineTextEditor.applyFormattingCommand === 'function') {
+        window.InlineTextEditor.applyFormattingCommand('color', activeColor);
+        userPendingColorChange = false;
+        return;
+      }
       const boundedSel = getActiveBoundedTextSelection();
       if (boundedSel) {
         if (boundedSel.type === 'table') {
@@ -9562,7 +9599,6 @@ document.addEventListener('DOMContentLoaded', () => {
       if (activeSelectedObject) {
         const isHlMode = (activeAnnotationAction === 'highlight');
         // If activeSelectedObject is a text object in editing mode,
-        // apply color to selection or entire object if no sub-selection
         const editingTextObj = activeSelectedObject.isEditing ? activeSelectedObject : null;
         if (editingTextObj && !isHlMode) {
           if (typeof editingTextObj.selectionStart === 'number' && typeof editingTextObj.selectionEnd === 'number' && editingTextObj.selectionStart !== editingTextObj.selectionEnd) {
@@ -9631,7 +9667,7 @@ document.addEventListener('DOMContentLoaded', () => {
         logServerAction('CUSTOM_COLOR_APPLY', `Applied color ${activeColor} to active object (${activeSelectedObject.type || 'object'})`);
         userPendingColorChange = false;
       } else if (currentSelectedTextInfo && currentSelectedTextInfo.rectList && currentSelectedTextInfo.rectList.length > 0) {
-        // Apply chosen color directly to double-clicked / dragged native PDF text selection (Issue 7)
+        // Apply chosen color directly to double-clicked / dragged native PDF
         const selSnapColor = currentSelectedTextInfo;
         const chosenHex = activeColor;
         userPendingColorChange = false;
@@ -9666,7 +9702,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // Prevent comment rich editor, text selection, and table cell blur when clicking color swatches or formatting buttons
+  // Prevent comment rich editor, text selection, and table cell blur
   document.addEventListener('mousedown', (e) => {
     const tgtEl = e.target instanceof Element ? e.target : (e.target && e.target.parentElement);
     const isFormattingTarget = tgtEl && (
@@ -9696,7 +9732,7 @@ document.addEventListener('DOMContentLoaded', () => {
     );
     if (isFormattingTarget) {
       const clickedTag = tgtEl && tgtEl.tagName ? tgtEl.tagName.toUpperCase() : '';
-      // Never block focus/typing inside custom hex input or native color input (Issue 7)
+      // Never block focus/typing inside custom hex input or native color input
       if (clickedTag !== 'INPUT' && clickedTag !== 'TEXTAREA' && clickedTag !== 'SELECT') {
         if (activeFocusedComment || (window.InteractiveTableOverlay && window.InteractiveTableOverlay.hasActiveCellFocus()) || getActiveBoundedTextSelection()) {
           e.preventDefault();
@@ -9900,7 +9936,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }, 350);
   }
 
-  // Prevent textarea and table cell blur when clicking formatting toggle buttons
+  // Prevent textarea and table cell blur when clicking formatting
   [btnBold, btnItalic, btnUnderline, btnStrikethrough, btnHighlight, btnRedact, btnAlignLeft, btnAlignCenter, btnAlignRight].forEach(btn => {
     if (btn) {
       btn.addEventListener('mousedown', (e) => {
@@ -10116,7 +10152,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
 
-  // Calculate page content left and right margins dynamically from text layer if available
+  // Calculate page content left and right margins dynamically from text
   function getPageContentMargins(pageModel) {
     let leftMargin = 54; // Default 0.75 in (54 pt)
     let rightMargin = 54;
@@ -10148,7 +10184,7 @@ document.addEventListener('DOMContentLoaded', () => {
     return { leftMargin, rightMargin };
   }
 
-  // Determine effective page width excluding external comments gutters / markup areas (e.g. Word/Acrobat export with comments)
+  // Determine effective page width excluding external comments gutters
   function getEffectivePageWidth(pageModel) {
     if (!pageModel) return 595;
     if (pageModel.effectiveWidth && pageModel.effectiveWidth > 100) {
@@ -10189,8 +10225,6 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Dual-Role Alignment Handler:
-  // Role 1 (In-Text): Formats text alignment within text box boundaries
-  // Role 2 (Whole Object): Aligns entire object to page margins (Left margin, Center, Right margin)
   function handleAlignmentClick(alignment) {
     if (window.InteractiveTableOverlay && window.InteractiveTableOverlay.hasActiveCellFocus()) {
       window.InteractiveTableOverlay.executeFormattingCommand('alignment', alignment);
@@ -10242,12 +10276,12 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // Items #9 & #10: Always align TextBoxes & Images with reference to the PAGE boundaries (even while editing!)
+    // Items #9 & #10: Always align TextBoxes & Images with reference to
     if (editingObj) {
       anySelectedObj = editingObj;
     }
 
-    // Role 1.5: Native PDF Text Line targeted in Edit Text mode (Item 8 — 1:1 vector horizontal alignment!)
+    // Role 1.5: Native PDF Text Line targeted in Edit Text mode
     if (!anySelectedObj && window.InlineTextEditor && typeof window.InlineTextEditor.hasActiveOrTargetedLine === 'function' && window.InlineTextEditor.hasActiveOrTargetedLine()) {
       window.InlineTextEditor.alignActiveText(alignment);
       return;
@@ -10259,7 +10293,7 @@ document.addEventListener('DOMContentLoaded', () => {
         showToast('Redaction boxes are locked to coordinates and cannot be aligned across the page.', 'warning');
         return;
       }
-      // Items #9, #10, #14: Align TextBoxes & Images to the FULL physical PDF page width (not shrunk by comment gutters)
+      // Items #9, #10, #14: Align TextBoxes & Images to the FULL physical
       const effectivePageWidth = (selectedPageModel && selectedPageModel.width) ? selectedPageModel.width : (getEffectivePageWidth(selectedPageModel) || 595);
       const pageMargin = 36; // 0.5 in standard margin strictly w.r.t page boundaries
       const bbox = anySelectedObj.getBoundingRect(true, true);
@@ -10281,7 +10315,6 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       // Calculate the exact displacement delta in world coordinates
-      // This works 100% accurately regardless of object angle, flipX, flipY, or origin
       const deltaX = targetVisualLeft - bbox.left;
       const targetLeft = anySelectedObj.left + deltaX;
 
@@ -10402,7 +10435,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const handleHorizontalNudge = (direction) => {
     const step = 18;
     const dx = direction === 'left' ? -step : step;
-    // If a Fabric object (TextBox/Shape/Image) is selected, nudge it horizontally too!
+    // If a Fabric object (TextBox/Shape/Image) is selected, nudge it
     let selObj = activeSelectedObject || activeRightClickObject;
     let selPm = (activePageIndex >= 0 && engine.pages[activePageIndex]) ? engine.pages[activePageIndex] : null;
     for (let i = 0; i < engine.pages.length; i++) {
@@ -10548,7 +10581,7 @@ document.addEventListener('DOMContentLoaded', () => {
           return;
         }
 
-        // Whole-object updates on text object: purge character-level overrides for this property so all lines inherit cleanly
+        // Whole-object updates on text object: purge character-level
         if (obj.styles) {
           for (const lKey of Object.keys(obj.styles)) {
             for (const cKey of Object.keys(obj.styles[lKey])) {
@@ -10654,7 +10687,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         const isHollow = !obj.isFilledRect && (obj.fill === 'transparent' || !obj.fill || obj.fill === 'rgba(0,0,0,0)');
         if (isHollow) {
-          // Color changes on hollow rectangle MUST update border color!
+          // Color changes on hollow rectangle MUST update border color
           if (p === 'stroke' || p === 'fill') {
             obj.set('stroke', val);
           }
@@ -10667,7 +10700,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
-      // 4b. Editable Rectangular & Circular Stamps (live WinWord ribbon formatting)
+      // 4b. Editable Rectangular & Circular Stamps
       if (obj.isEditableStamp && obj.stampConfig && window.CommercialFeatures && typeof window.CommercialFeatures.rerenderEditableStampObject === 'function') {
         const patch = {};
         if (p === 'fontFamily') patch.fontFamily = val;
@@ -10683,7 +10716,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
-      // 4c. Dynamic Arrow Callout Box / Anchor (live formatting + arrow width/color sync)
+      // 4c. Dynamic Arrow Callout Box / Anchor
       if ((obj.isCalloutBox || obj.isCalloutAnchor) && obj.calloutId && window.CommercialFeatures && typeof window.CommercialFeatures.updateCalloutStyle === 'function') {
         const calloutPatch = {};
         if (p === 'strokeWidth') {
@@ -10981,7 +11014,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const liveSelText = (window.getSelection && window.getSelection()) ? window.getSelection().toString().trim() : '';
 
     if (!hasSelectedFabricObj && liveSelText.length > 0 && activeSelectionMode === 'text-select' && currentSelectedTextInfo && currentSelectedTextInfo.rectList && currentSelectedTextInfo.rectList.length > 0) {
-      // Perform true native PDF text deletion (zero whiteout boxes / zero Chrome outline traces!)
+      // Perform true native PDF text deletion
       const selSnap = currentSelectedTextInfo;
       if (textSelectionToolbar) textSelectionToolbar.style.display = 'none';
       applyNativeTextStyleToggle('cut', selSnap).then((ok) => {
@@ -11027,7 +11060,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (activeObj) {
           if (activeObj.type === 'activeSelection' && activeObj.getObjects) {
             const objsToDelete = [...activeObj.getObjects()];
-            // Discard activeSelection BEFORE removing so Fabric restores true absolute page coordinates for undo!
+            // Discard activeSelection BEFORE removing so Fabric restores true
             fc.discardActiveObject();
             objsToDelete.forEach(subObj => {
               ensurePromotedImageDetached(subObj);
@@ -11041,7 +11074,7 @@ document.addEventListener('DOMContentLoaded', () => {
             fc.renderAll();
             deleted = true;
           } else {
-            // If it's a comment markup highlight, delete the associated comment (not the rect directly)
+            // If it's a comment markup highlight, delete the associated comment
             if (activeObj.isCommentMarkup && activeObj.commentId) {
               fc.discardActiveObject();
               fc.renderAll();
@@ -11131,7 +11164,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // ── Tabular Clipboard Parser Middleware ────────────────────────────────────
+  // ── Tabular Clipboard Parser Middleware
   function parseHtmlTableToMatrix(htmlData) {
     try {
       const parser = new DOMParser();
@@ -11458,7 +11491,7 @@ document.addEventListener('DOMContentLoaded', () => {
         
         if (existingFilterIdx !== -1) {
           if (targetObj.highlightColor && targetObj.highlightColor.toLowerCase() === hlColor.toLowerCase()) {
-            // Item #6: Never strip image highlight on re-click — only Undo removes it!
+            // Never strip image highlight on re-click — only Undo removes it
             showToast('Image is already highlighted — press Undo (Ctrl+Z) to remove.', 'info', 2200);
             return true;
           } else {
@@ -11530,7 +11563,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return true;
       }
 
-      // For other vector shapes: Check if targetObj already has a linked highlight or is already a highlight
+      // For other vector shapes: Check if targetObj already has a linked
       if (targetObj.isHighlightObject) {
         targetObj.set('fill', hlColor);
         targetObj.highlightColor = hlColor;
@@ -11875,7 +11908,7 @@ document.addEventListener('DOMContentLoaded', () => {
     contextMenu.style.display = 'none';
   });
 
-  // NOTE: ctxStrikethrough already has its event listener registered above.
+  // ctxStrikethrough already has its event listener registered above.
   ctxBringFront.addEventListener('click', () => {
     const obj = activeRightClickObject || activeSelectedObject;
     if (obj && obj.canvas) {
@@ -12099,7 +12132,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Rectangle & Common Shape Fill Toggle (Item #8 — works on Rect, Circle/Ellipse, Triangle, Arrow, Star, Diamond)
+  // Rectangle & Common Shape Fill Toggle
   if (btnObjFill) {
     btnObjFill.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -12341,7 +12374,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     activeEraserThickness = thickness || activeEraserThickness || 16;
 
-    // Hide transformation handles and discard selection so borders do not overlay erased area
+    // Hide transformation handles and discard selection so borders do not
     const targetObj = activeSelectedObject || activeRightClickObject;
     if (targetObj) {
       targetObj.hasControls = false;
@@ -12370,7 +12403,7 @@ document.addEventListener('DOMContentLoaded', () => {
     fc.freeDrawingBrush.strokeLineJoin = 'round';
     setCanvasEraserCursor(fc);
 
-    // Keep the floating toolbar explicitly visible above the object so the user can click "Done"!
+    // Keep the floating toolbar explicitly visible above the object so
     if (objectActionsToolbar) {
       objectActionsToolbar.style.display = 'flex';
     }
@@ -12419,7 +12452,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // Close context menu and floating object toolbar when clicking outside the pages / workspace
+  // Close context menu and floating object toolbar when clicking
   document.addEventListener('click', (e) => {
     if (contextMenu && contextMenu.style.display !== 'none') {
       if (!contextMenu.contains(e.target)) {
@@ -12452,7 +12485,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
     if (textSelectionToolbar && textSelectionToolbar.style.display !== 'none') {
-      // Never dismiss the popup due to the trailing synthetic click event fired right after a mouse drag selection
+      // Never dismiss the popup due to the trailing synthetic click event
       const justFinishedDrag = (Date.now() - lastTextSelectionFinishedTs) < 250;
       if (!justFinishedDrag && !textSelectionToolbar.contains(e.target) && !(tgtEl2 && (tgtEl2.closest('.page-wrapper') || tgtEl2.closest('.secondary-toolbar') || tgtEl2.closest('.pro-dropdown-panel')))) {
         textSelectionToolbar.style.display = 'none';
@@ -12543,7 +12576,7 @@ document.addEventListener('DOMContentLoaded', () => {
     pageCards.forEach(card => pageIntersectionObserver.observe(card));
     window._refreshVisibleActivePage = updateMostVisiblePage;
 
-    // Phase 4: Hook high-zoom 512x512 tile viewport refresh onto #viewport scroll
+    // Hook high-zoom 512x512 tile viewport refresh onto #viewport scroll
     if (viewportEl && !viewportEl._highZoomTileScrollWired) {
       viewportEl._highZoomTileScrollWired = true;
       viewportEl.addEventListener('scroll', () => {
@@ -12624,7 +12657,7 @@ document.addEventListener('DOMContentLoaded', () => {
     return 'Inter, sans-serif';
   }
 
-  // Render Viewport PDF Pages (Incremental Non-Destructive Reconciliation + Zero-Blink Double-Buffering)
+  // Render Viewport PDF Pages
   let _renderAllGeneration = 0;
   let _lazyPageObserver = null;
   const _inFlightPageRenders = new Map(); // pageId -> Promise
@@ -12667,7 +12700,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       window._lazyPageObserver = _lazyPageObserver;
     }
-    // Only observe wrappers not yet attached to this observer (prevents redundant intersection waves & blinking!)
+    // Only observe wrappers not yet attached to this observer
     document.querySelectorAll('.page-wrapper').forEach(pw => {
       if (!pw._lazyObservedBy || pw._lazyObservedBy !== _lazyPageObserver) {
         _lazyPageObserver.observe(pw);
@@ -12779,7 +12812,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const prevRot = pageWrapper._renderedRotation;
       const isPagePinnedNearViewport = Boolean(smm && smm.lru && smm.lru.isPinned(pageModel, i, activePageIndex));
       if (shouldDeferThisPage && !isPagePinnedNearViewport) {
-        // Phase 1 LRU Virtualization: only evict truly far off-screen pages (NEVER evict pages near the viewport!)
+        // LRU Virtualization: only evict truly far off-screen pages
         if (smm && smm.lru && (pdfCanvas || pageModel.fabricCanvas)) {
           smm.lru.evictPage(pageModel);
         }
@@ -12791,7 +12824,7 @@ document.addEventListener('DOMContentLoaded', () => {
         continue;
       }
 
-      // Ensure live canvas elements exist when mounting a fresh or previously LRU-evicted page
+      // Ensure live canvas elements exist when mounting a fresh or
       if (!pdfCanvas) {
         pdfCanvas = document.createElement('canvas');
         pdfCanvas.className = 'pdf-canvas-layer';
@@ -12816,12 +12849,11 @@ document.addEventListener('DOMContentLoaded', () => {
           if (pdfjsPage) {
             pageModel._activePdfjsPage = pdfjsPage;
             const useHighZoomTiling = Boolean(smm && smm.tileRenderer && smm.tileRenderer.shouldTile(currentZoom, cssWidth, cssHeight));
-            // Phase 4 High-Zoom 512x512 Tiling: cap base backdrop canvas at ~1.0x preview so 350%-500% zoom never allocates a 60 MB canvas!
+            // High-Zoom 512x512 Tiling: cap base backdrop canvas at ~1.0x preview
             const baseBackdropScale = useHighZoomTiling ? Math.min(1.0, renderScale) : renderScale;
             const renderViewport = pdfjsPage.getViewport({ scale: baseBackdropScale, rotation: pageModel.rotation });
 
-            // Non-destructive double buffering: render to offscreen buffer first so the user
-            // never sees a white flash or blank frame during zoom adjustments (Issue 1)
+            // Non-destructive double buffering: render to offscreen buffer first
             const tempBuffer = document.createElement('canvas');
             tempBuffer.width = Math.round(renderViewport.width);
             tempBuffer.height = Math.round(renderViewport.height);
@@ -12848,7 +12880,7 @@ document.addEventListener('DOMContentLoaded', () => {
               throw renderErr;
             }
 
-            // Atomically swap rendered buffer onto visible canvas WITHOUT reallocating GPU texture when size unchanged!
+            // Atomically swap rendered buffer onto visible canvas WITHOUT
             if (pdfCanvas.width !== tempBuffer.width) pdfCanvas.width = tempBuffer.width;
             if (pdfCanvas.height !== tempBuffer.height) pdfCanvas.height = tempBuffer.height;
             const targetCssW = `${cssWidth}px`;
@@ -12877,13 +12909,13 @@ document.addEventListener('DOMContentLoaded', () => {
               const textContent = await pdfjsPage.getTextContent();
               if (targetPageIndex === null && renderGen !== _renderAllGeneration) return;
               if (!pageWrapper.isConnected) return;
-              // Re-assert --scale-factor immediately prior to renderTextLayer so PDF.js never emits scale mismatch error
+              // Re-assert --scale-factor immediately prior to renderTextLayer so
               const exactScaleStr = String(textLayerViewport.scale);
               document.documentElement.style.setProperty('--scale-factor', exactScaleStr);
               pageWrapper.style.setProperty('--scale-factor', exactScaleStr);
               textLayerDiv.style.setProperty('--scale-factor', exactScaleStr);
               try {
-                // Double-buffer textLayer off-screen and swap atomically so text never blinks away mid-render!
+                // Double-buffer textLayer off-screen and swap atomically so text
                 const tempTextLayer = document.createElement('div');
                 tempTextLayer.className = 'textLayer';
                 tempTextLayer.style.setProperty('--scale-factor', exactScaleStr);
@@ -12930,7 +12962,6 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       // Fabric Canvas Management:
-      // If the page does not have a fabricCanvas yet, initialize it!
       if (!pageModel.fabricCanvas) {
         initFabricOverlay(pageModel, fabricCanvasEl, width, height);
         if (smm && smm.overlayStore && smm.overlayStore.hasObjects(pageModel) && pageModel.fabricCanvas) {
@@ -12944,7 +12975,7 @@ document.addEventListener('DOMContentLoaded', () => {
           });
         }
       } else {
-        // Reuse existing live Fabric Canvas WITHOUT clearing/reallocating when dimensions & zoom are unchanged!
+        // Reuse existing live Fabric Canvas WITHOUT clearing/reallocating
         const fc = pageModel.fabricCanvas;
         const targetFcW = Math.floor(width);
         const targetFcH = Math.floor(height);
@@ -12963,7 +12994,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
-      // Register mounted page with Phase 1 LRU manager and evict oldest off-screen canvases if > cap (8 desktop / 4 mobile)
+      // Register mounted page with Phase 1 LRU manager and evict oldest
       if (smm && smm.lru) {
         smm.lru.touch(pageModel, engine.pages, activePageIndex);
       }
@@ -12977,7 +13008,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // Only update scroll/lazy observers on full structural passes (NEVER tear down observers on 1-page repaints!)
+    // Only update scroll/lazy observers on full structural passes
     if (targetPageIndex === null) {
       setupScrollObserver();
       if (useLazyMode) {
@@ -13024,7 +13055,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let activeSelectedObject = null;
 
-  // ── Floating Object Transform Toolbar (Flip H, Flip V, Rotate, Angle) ──────────
+  // ── Floating Object Transform Toolbar (Flip H, Flip V, Rotate
   let isDraggingObjectToolbar = false;
   let dragOffsetObjToolbar = { x: 0, y: 0 };
   let userObjectToolbarPos = null;
@@ -13109,9 +13140,7 @@ document.addEventListener('DOMContentLoaded', () => {
       objectActionsToolbar.style.top = `${Math.round(top)}px`;
     }
 
-    // Item #1: Text-anchored markup (Highlight, Underline, Strikethrough, Redact, Comment) is strictly locked to text geometry:
-    // ONLY color change (via ribbon), Comment, and Delete are allowed — NO rotate, flip, erase, or reorder!
-    // Area Highlight boxes (over images/scans) also disable rotation/flip so they can never flip 90° accidentally.
+    // Text-anchored markup (Highlight, Underline, Strikethrough, Redact
     const isImageTarget = !!(selectedObj.type === 'image' || selectedObj.isPromotedPdfImage);
     const isTextAnchored = !isImageTarget && !!(
       selectedObj.isTextAnchoredMarkup ||
@@ -13230,7 +13259,7 @@ document.addEventListener('DOMContentLoaded', () => {
     ensurePromotedImageDetached(obj);
     const prevSnapshot = getObjectTransformSnapshot(obj);
 
-    // Anchor around exact geometric center so object flips in-place without jumping/dancing
+    // Anchor around exact geometric center so object flips in-place
     const center = obj.getCenterPoint();
     const newFlip = !prevSnapshot.flipX;
     obj.set('flipX', newFlip);
@@ -13282,7 +13311,7 @@ document.addEventListener('DOMContentLoaded', () => {
     ensurePromotedImageDetached(obj);
     const prevSnapshot = getObjectTransformSnapshot(obj);
 
-    // Anchor around exact geometric center so object flips in-place without jumping/dancing
+    // Anchor around exact geometric center so object flips in-place
     const center = obj.getCenterPoint();
     const newFlip = !prevSnapshot.flipY;
     obj.set('flipY', newFlip);
@@ -13328,7 +13357,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    // If user rotates the highlight overlay box, redirect to the underlying original object
+    // If user rotates the highlight overlay box, redirect to the
     if (obj.isHighlightObject && obj.linkedTarget && obj.linkedTarget.canvas) {
       obj = obj.linkedTarget;
     }
@@ -13337,7 +13366,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    // Atomic in-place mutation: destroy obsolete rendering nodes and transient overlays
+    // Atomic in-place mutation: destroy obsolete rendering nodes and
     if (obj.canvas) {
       const fc = obj.canvas;
       const obsoleteNodes = fc.getObjects().filter(o => 
@@ -13352,7 +13381,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const prevSnapshot = getObjectTransformSnapshot(obj);
     const prevAngle = obj.angle || 0;
 
-    // Anchor around exact geometric center so object rotates in-place instead of swinging across the page
+    // Anchor around exact geometric center so object rotates in-place
     const center = obj.getCenterPoint();
     const newAngle = Math.round((prevAngle + angleIncrement) % 360);
     const normalized = newAngle < 0 ? newAngle + 360 : newAngle;
@@ -13362,7 +13391,7 @@ document.addEventListener('DOMContentLoaded', () => {
     obj.setCoords();
     updateCommentsForObject(obj, false, false);
 
-    // Rotate linked highlight or underlying object together, anchored to same center
+    // Rotate linked highlight or underlying object together, anchored to
     const linkedR = obj.linkedHighlight || obj.linkedTarget;
     if (linkedR && linkedR.canvas) {
       ensurePromotedImageDetached(linkedR);
@@ -13375,7 +13404,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (obj.canvas) obj.canvas.renderAll();
     if (objAngleSelect) objAngleSelect.value = normalized.toString();
 
-    // Re-select the underlying object (not the highlight box) so further actions act on it
+    // Re-select the underlying object (not the highlight box) so further
     if (obj.canvas) {
       obj.canvas.setActiveObject(obj);
       activeSelectedObject = obj;
@@ -13461,7 +13490,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function handleObjectSelection(pageModel, selectedObj) {
     if (!selectedObj) return;
 
-    // Continuous highlight action: if sticky highlight mode is active and user clicks an object
+    // Continuous highlight action: if sticky highlight mode is active and
     if (isStickyAnnotationMode && activeAnnotationAction === 'highlight' && !selectedObj.isHighlightObject) {
       activeSelectedObject = selectedObj;
       applyActionToSelectedObject('highlight');
@@ -13494,7 +13523,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (pageModel.fabricCanvas) pageModel.fabricCanvas.renderAll();
     }
 
-    // If selected object is a highlight object, ensure color palette displays highlighter neon swatches
+    // If selected object is a highlight object, ensure color palette
     if (selectedObj.isHighlightObject || selectedObj.isHighlightText || selectedObj.highlightColor) {
       updateSwatchesForAnnotation('highlight');
     }
@@ -13506,7 +13535,7 @@ document.addEventListener('DOMContentLoaded', () => {
       window.CommercialFeatures.onObjectSelected(pageModel, selectedObj);
     }
 
-    // If selected object has an attached comment, focus and open its comment card
+    // If selected object has an attached comment, focus and open its
     const pIdxSelected = engine.pages.indexOf(pageModel) !== -1 ? engine.pages.indexOf(pageModel) : activePageIndex;
     const existingCmt = (pageComments[pIdxSelected] || []).find(c => 
       (c.targetObjectId && selectedObj.id && c.targetObjectId === selectedObj.id) ||
@@ -13526,7 +13555,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function handleSelectionCleared() {
     if (isEraserModeActive) {
-      // While in eraser mode, keep the floating toolbar open with the "Done" button!
+      // While in eraser mode, keep the floating toolbar open with the
       return;
     }
     activeSelectedObject = null;
@@ -13708,7 +13737,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // By default, canvas wrapper lets events pass through to text layer unless hovering an object or tool is active
+    // By default, canvas wrapper lets events pass through to text layer
     if (!activeTool) {
       fc.wrapperEl.classList.add('pointer-events-none');
       fc.wrapperEl.style.pointerEvents = 'none';
@@ -13718,7 +13747,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!fc || !fc.upperCanvasEl || !fc.lowerCanvasEl || !fc.wrapperEl) {
         return;
       }
-      // If eraser mode or drawing mode is active, keep canvas fully active!
+      // If eraser mode or drawing mode is active, keep canvas fully active
       if (isEraserModeActive || (fc && fc.isDrawingMode)) {
         fc.wrapperEl.classList.remove('pointer-events-none');
         fc.wrapperEl.style.pointerEvents = 'auto';
@@ -13743,8 +13772,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const overNativeText = isPointerOverNativeTextSpan(pageModel, e.clientX, e.clientY);
       const hit = overNativeText ? null : findHitImageRect(pageModel, ptr.x, ptr.y);
 
-      // Highlights sit behind text: let clicks/drags pass through to .textLayer so text stays selectable & commentable (Issue 13)
-      // (Hold Alt to directly select/manipulate a highlight rect, or use Eraser/Undo.)
+      // Highlights sit behind text: let clicks/drags pass through to
       const targetIsPassThroughHighlight = Boolean(
         target && (target.isHighlightObject || target.isAreaHighlight) && !target.isCommentMarkup && !e.altKey
       );
@@ -13790,13 +13818,13 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       if (activeTool === 'editText' && window.InlineTextEditor && window.InlineTextEditor.isActive) {
-        // InlineTextEditor owns all selection / click / double-click events in Edit Text mode
+        // InlineTextEditor owns all selection / click / double-click events
         return;
       }
       if (activeTool && ['draw', 'text', 'rect', 'shape', 'watermark', 'image', 'highlight', 'blackout', 'underline-rect', 'strikethrough-rect'].includes(activeTool)) {
         return;
       }
-      // If Fabric's upperCanvasEl already received this click, fc.on('mouse:down') handles selection — avoid duplicate promotion fetch!
+      // If Fabric's upperCanvasEl already received this click
       if (e.target === fc.upperCanvasEl || (fc.wrapperEl && fc.wrapperEl.contains(e.target))) {
         return;
       }
@@ -13913,7 +13941,6 @@ document.addEventListener('DOMContentLoaded', () => {
       if (obj) updateCommentsForObject(obj, false, false);
 
       // Issue 1 fix: sync linked highlight boxes or linked underlying objects
-      // when any transform (rotate, scale, move) is applied via Fabric drag handles
       const linked = obj && (obj.linkedHighlight || obj.linkedTarget);
       if (linked && linked.canvas) {
         const center = obj.getCenterPoint();
@@ -14042,12 +14069,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const obj = opt ? opt.target : null;
       if (obj) {
         syncLinkedAndComments(obj);
-        // Item #9: Allow moving objects across the FULL physical page width (never jammed by comment gutters!)
+        // Allow moving objects across the FULL physical page width
         const effPageW = (pageModel && pageModel.width) || getEffectivePageWidth(pageModel) || 612;
         const pageH = (pageModel && pageModel.height) || 792;
         const ev = opt && opt.e;
 
-        // Item #9: Viewport edge auto-scroll & cross-page drag target tracking so TextBoxes/objects can move to any page!
+        // Viewport edge auto-scroll & cross-page drag target tracking so
         const srcPageIdx = engine.pages.indexOf(pageModel);
         let draggingToOtherPage = false;
         if (ev && typeof ev.clientY === 'number' && !obj.isTextAnchoredMarkup && !obj.isCommentMarkup && !obj.isCalloutAnchor && !obj.isCalloutBox) {
@@ -14183,10 +14210,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (opt && opt.target) {
         const target = opt.target;
         target._userResizedWidth = true;
-        // Responsive Text Box Resizing Controls (Issue 5)
-        // Isolate font size from bounding box resize handler variables
-        // When border resize fires, preserve explicit font size and typeface styling,
-        // recalculating only line-wrap boundaries and lines within the newly calculated width
+        // Responsive Text Box Resizing Controls
         if (target.type === 'textbox' || (target.isType && target.isType('textbox'))) {
           const currentFontSize = target.fontSize;
           const currentFontFamily = target.fontFamily;
@@ -14307,7 +14331,7 @@ document.addEventListener('DOMContentLoaded', () => {
           showToast('The extended comment area is off-limits for drawing. Please draw on the document page.', 'warning', 3000);
           return;
         }
-        // Draw / Sign mode: never divert to object selection when clicking on canvas or near existing strokes/rectangles!
+        // Draw / Sign mode: never divert to object selection when clicking on
         if (!fc.isDrawingMode) {
           fc.isDrawingMode = true;
           fc.selection = false;
@@ -14317,7 +14341,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       if (activeTool && ['text', 'rect', 'shape', 'blackout', 'highlight', 'underline-rect', 'strikethrough-rect', 'image', 'watermark'].includes(activeTool)) {
-        // Creation tools always start drawing/placing directly on the page instead of diverting to previous object deselection
+        // Creation tools always start drawing/placing directly on the page
         if (fc.getActiveObject()) {
           fc.discardActiveObject();
           hideObjectActionsToolbar();
@@ -14326,11 +14350,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       } else {
         const ptr = fc.getPointer(opt.e);
-        // First check direct non-comment selectable target (e.g. underline/strikethrough/text/shape) BEFORE comment underlays (Issue 18)
+        // First check direct non-comment selectable target (e.g
         let target = fc.findTarget(opt.e, false);
         const directNonCommentTarget = target && !target.isCommentMarkup && !target.isHighlightObject && !target.isAreaHighlight;
 
-        // Use absolute=true (scene coords) in containsPoint so zoom != 100% never hijacks clicks to unrelated comment boxes (Issue 18)
+        // Use absolute=true (scene coords) in containsPoint so zoom = 100%
         const clickedMarkup = !directNonCommentTarget
           ? fc.getObjects().find(o => o.isCommentMarkup && o.containsPoint && o.containsPoint(ptr, null, true))
           : null;
@@ -14358,8 +14382,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         // OVERLAPPING OBJECTS CLICK CYCLING (Deep Selection):
-        // If multiple objects overlap at the click coordinate and one is already active,
-        // cycle selection to the next object underneath (e.g. text inside/between rectangles).
         if (overlapping.length > 1 && activeSelectedObject && overlapping.includes(activeSelectedObject)) {
           const curIdx = overlapping.indexOf(activeSelectedObject);
           const nextObj = overlapping[(curIdx + 1) % overlapping.length];
@@ -14420,7 +14442,7 @@ document.addEventListener('DOMContentLoaded', () => {
               lastFocusedComment = null;
               document.querySelectorAll('.comment-card.active-comment').forEach(c => c.classList.remove('active-comment'));
             }
-            // Never start a sticky Fabric marquee box when clicking native PDF text or empty space with no tool active
+            // Never start a sticky Fabric marquee box when clicking native PDF
             if (overNativeTextDown || !activeTool) {
               fc._groupSelector = null;
               if (fc.wrapperEl) {
@@ -14573,7 +14595,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (!textObj.text || !textObj.text.trim()) {
             fc.remove(textObj);
           } else {
-            // Item #9/#10: Shrink-fit default textbox width to typed content so it never jams at right margin and aligns cleanly!
+            // /#10: Shrink-fit default textbox width to typed content so it never
             if (!textObj._userResizedWidth && typeof textObj.getLineWidth === 'function' && Array.isArray(textObj._textLines)) {
               let maxLineW = 0;
               for (let li = 0; li < textObj._textLines.length; li++) {
@@ -14923,7 +14945,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
-    // ── Double-click release for Draw / Sign ──────────────────────────────────
+    // ── Double-click release for Draw / Sign
     function releaseDrawing(opt) {
       if (activeTool === 'draw' || isDrawingActive) {
         isDrawingActive = false;
@@ -14936,7 +14958,7 @@ document.addEventListener('DOMContentLoaded', () => {
           } catch (err) {}
         }
 
-        // Clean up accidental dots created by double click release across all canvases
+        // Clean up accidental dots created by double click release across all
         const now = Date.now();
         engine.pages.forEach(p => {
           if (p.fabricCanvas) {
@@ -14982,7 +15004,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    // ── Double-click handlers (Drawing release, Erase release, or rect text insertion) ─────────
+    // ── Double-click handlers (Drawing release, Erase release, or rect
     fc.on('mouse:dblclick', (opt) => {
       if (isEraserModeActive) {
         exitEraserMode();
@@ -14999,7 +15021,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      // Double-clicking an Editable Business / Circular Stamp opens Stamps Studio in Edit Mode
+      // Double-clicking an Editable Business / Circular Stamp opens Stamps
       if (target.isEditableStamp && window.CommercialFeatures && typeof window.CommercialFeatures.openStampStudioModal === 'function') {
         const pIdxDbl = engine.pages.indexOf(pageModel);
         window.CommercialFeatures.openStampStudioModal(target.stampType || 'rect', target, Math.max(0, pIdxDbl));
@@ -15075,9 +15097,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // ISS-047: Paint visible ISO 32000 /FT /Sig digital signature widgets (/AP /N appearance streams)
-  // strictly inside their exact widget clip rects so digital signatures + handwritten graphics render
-  // crisply on pages, thumbnails, and tiles without double-rendering highlights or comments!
+  // Paint visible ISO 32000 /FT /Sig digital signature widgets
   window._paintPdfSignatureWidgets = async function _paintPdfSignatureWidgets(pdfjsPage, ctx, viewport, transform = null) {
     if (!pdfjsPage || !ctx || !viewport || !window.pdfjsLib || !window.pdfjsLib.AnnotationMode) return 0;
     try {
@@ -15131,7 +15151,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
-  // Double-buffered single-thumbnail paint (ZERO white blink in left sidebar!)
+  // Double-buffered single-thumbnail paint
   function paintThumbnailCanvasNoFlicker(pageModel, thumbCanvas) {
     if (!pageModel || !thumbCanvas) return;
     if (!pageModel.isBlank && (pageModel.sourcePdfBytes || pageModel.pdfjsDoc || pageModel.serverDocId)) {
@@ -15168,6 +15188,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (thumbCanvas.height !== th) thumbCanvas.height = th;
           const tctx = thumbCanvas.getContext('2d', { alpha: false });
           tctx.drawImage(off, 0, 0);
+          thumbCanvas.dataset.thumbPainted = '1';
         }).catch(() => {});
       }).catch(err => {
         console.warn('Thumbnail render notice:', err);
@@ -15187,14 +15208,15 @@ document.addEventListener('DOMContentLoaded', () => {
           ctx.drawImage(lowerEl, 0, 0, lowerEl.width, lowerEl.height, 0, 0, tw, th);
         }
       }
+      thumbCanvas.dataset.thumbPainted = '1';
     }
   }
 
-  // Render Sidebar Thumbnails (Non-Destructive Incremental Update — never wipes sidebar white on single-page edits!)
+  // Render Sidebar Thumbnails (Non-Destructive Incremental Update
   async function renderThumbnails(onlyPageIndex = null) {
     if (!thumbnailsContainer) return;
 
-    // Fast path 1: Update ONLY 1 specific page's thumbnail in-place (0 DOM churn, 0 blink!)
+    // Fast path 1: Update ONLY 1 specific page's thumbnail in-place
     if (typeof onlyPageIndex === 'number' && engine.pages[onlyPageIndex]) {
       const pm = engine.pages[onlyPageIndex];
       const existingCard = thumbnailsContainer.querySelector(`.thumbnail-card[data-page-id="${pm.id}"]`)
@@ -15209,7 +15231,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // Fast path 2: If page structure (count & IDs in order) hasn't changed, refresh active/visible thumbnails in-place without clearing!
+    // Fast path 2: If page structure (count & IDs in order) hasn't
     const existingCards = Array.from(thumbnailsContainer.querySelectorAll('.thumbnail-card'));
     const sameStructure = (existingCards.length === engine.pages.length && existingCards.length > 0)
       && existingCards.every((c, idx) => c.dataset.pageId === String(engine.pages[idx].id));
@@ -15263,8 +15285,21 @@ document.addEventListener('DOMContentLoaded', () => {
       card.addEventListener('drop', async (e) => {
         e.preventDefault();
         if (draggedThumbIndex !== null && draggedThumbIndex !== i) {
-          shiftCommentsOnReorder(draggedThumbIndex, i);
-          engine.reorderPages(draggedThumbIndex, i);
+          const fromIdx = draggedThumbIndex;
+          const toIdx = i;
+          shiftCommentsOnReorder(fromIdx, toIdx);
+          engine.reorderPages(fromIdx, toIdx);
+          recordAction({
+            type: 'PAGE_REORDER',
+            fromIndex: fromIdx,
+            toIndex: toIdx,
+            description: `Moved Page ${fromIdx + 1} to Page ${toIdx + 1}`
+          });
+          hasUnsavedChanges = true;
+          // Sync thumbnail drag-reorder to streaming backend manifest immediately
+          if (window.StreamingMemoryManager && window.StreamingMemoryManager.activeServerDocId) {
+            await window.StreamingMemoryManager.syncStructureOp('reorder', { fromIndex: fromIdx, toIndex: toIdx });
+          }
           try {
             await engine.getSynchronizedPdfBytes();
           } catch (errSync) {
@@ -15272,7 +15307,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           renderThumbnails();
           renderAllPages();
-          showToast(`Moved Page ${draggedThumbIndex + 1} to Page ${i + 1}`, 'success');
+          showToast(`Moved Page ${fromIdx + 1} to Page ${toIdx + 1}`, 'success');
         }
       });
 
@@ -15404,7 +15439,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // ISS-030: Insert Blank Page inheriting reference page dimensions, background color & running headers/footers
+  // Insert Blank Page inheriting reference page dimensions, background
   async function insertStyledBlankPageAt(insertPos, refPageIdx, sourceLabel) {
     try {
       if (!engine || !engine.pages || engine.pages.length === 0) return false;
@@ -15463,7 +15498,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Add Blank Page & Merge PDF (Inserts after currently selected active page)
+  // Add Blank Page & Merge PDF
   if (btnAddBlankPage) {
     btnAddBlankPage.addEventListener('click', async (e) => {
       try {
@@ -15560,7 +15595,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      // Phase 1 Pre-Flight Append Memory Check (BEFORE reading bytes into RAM!)
+      // Pre-Flight Append Memory Check (BEFORE reading bytes into RAM)
       const smmMerge = window.StreamingMemoryManager;
       if (smmMerge) {
         const existingBytes = (engine && engine.originalFileBytes) ? engine.originalFileBytes.byteLength : 0;
@@ -15603,7 +15638,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const insertPos = (activePageIndex >= 0) ? activePageIndex + 1 : engine.pages.length;
         const addedPages = await engine.mergeExternalPDF(arrayBuffer, insertPos);
 
-        // Phase 2: Sync merged PDF via 5 MB chunked binary upload so server manifest.json tracks the new pages!
+        // Sync merged PDF via 5 MB chunked binary upload so server
         if (smmMerge && smmMerge.isStreamingEnabled() && smmMerge.activeServerDocId) {
           try {
             const mergeRes = await smmMerge.uploadDocumentChunked(file, file.name, {
@@ -15657,7 +15692,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Zoom Controls & Dynamic Percentage Support (Issue 1)
+  // Zoom Controls & Dynamic Percentage Support
   let _zoomDebounceTimer = null;
 
   function applyImmediateZoomStyles() {
@@ -15695,7 +15730,7 @@ document.addEventListener('DOMContentLoaded', () => {
         fc.requestRenderAll();
       }
 
-      // Synchronously update comment pins & leader lines so they scale immediately with the page
+      // Synchronously update comment pins & leader lines so they scale
       if (typeof renderPageComments === 'function') {
         renderPageComments(i);
       }
@@ -15792,7 +15827,7 @@ document.addEventListener('DOMContentLoaded', () => {
       zoomInput.value = `${Math.round(currentZoom * 100)}%`;
     }
 
-    // Viewport Lifecycle Sync: apply immediate CSS dimensions without DOM destruction
+    // Viewport Lifecycle Sync: apply immediate CSS dimensions without DOM
     applyImmediateZoomStyles();
 
     // Adjust viewport scroll position so the focal anchor remains centered
@@ -15860,7 +15895,7 @@ document.addEventListener('DOMContentLoaded', () => {
       showToast('Open Document or page first', 'warning', 2500);
       return;
     }
-    // Step by +10% cleanly
+    // +10% cleanly
     const nextZoom = Math.round((currentZoom + 0.1) * 10) / 10;
     setZoomLevel(nextZoom);
   });
@@ -15870,12 +15905,11 @@ document.addEventListener('DOMContentLoaded', () => {
       showToast('Open Document or page first', 'warning', 2500);
       return;
     }
-    // Step by -10% cleanly
+    // 10% cleanly
     const nextZoom = Math.round((currentZoom - 0.1) * 10) / 10;
     setZoomLevel(nextZoom);
   });
 
-  // Watermark Modal Handlers
   // Watermark Modal Handlers
   function openWatermarkModal() {
     const totalPages = (engine && engine.pages) ? engine.pages.length : 1;
@@ -16117,10 +16151,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
 
-
-  // ==============================================================================
-  // INFRASTRUCTURE: ENTERPRISE TELEMETRY, ANTI-BOT SHIELD, HEARTBEAT & FAILOVER
-  // ==============================================================================
+  // INFRASTRUCTURE: ENTERPRISE TELEMETRY, ANTI-BOT SHIELD, HEARTBEAT &
   let appSessionId = null;
   let appSessionToken = null;
   let heartbeatTimer = null;
@@ -16171,7 +16202,7 @@ document.addEventListener('DOMContentLoaded', () => {
     console.error('[SECURITY] System locked down by server Anti-Bot / Tor Shield:', errorMessage);
   }
 
-  // Global Fetch Interceptor for Anti-Bot 403, Long-Request Awareness & Verified Offline Guard
+  // Global Fetch Interceptor for Anti-Bot 403, Long-Request Awareness &
   const originalFetch = window.fetch;
   let activeLongRequestCount = 0;
   let isHeartbeatInFlight = false;
@@ -16194,7 +16225,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Global Persistent Background Task Progress Bar (Bottom-Right + Minimizable Circular Progress Pill before Save)
+  // Global Persistent Background Task Progress Bar
   const BackgroundTaskProgress = (function() {
     const activeTasks = new Map();
     const RING_CIRCUMFERENCE = 97.4;
@@ -16523,7 +16554,7 @@ document.addEventListener('DOMContentLoaded', () => {
     ['/api/page-background', 'Applying Page Background'],
   ];
 
-  // FIFO Document Action Queue Manager (renders queued items on top of #bg-task-progress-card, executes strictly First-Come First-Served)
+  // FIFO Document Action Queue Manager
   const ActionQueueManager = (function() {
     let runningItem = null;
     const queue = [];
@@ -16566,7 +16597,7 @@ document.addEventListener('DOMContentLoaded', () => {
     async function revertTaskPartialChanges(item) {
       if (!item) return;
       try {
-        // 1. If the cancelled task already pushed undo entries before finishing, unwind ONLY those entries
+        // 1. If the cancelled task already pushed undo entries before
         if (typeof item.undoLenBefore === 'number' && typeof undoStack !== 'undefined' && undoStack.length > item.undoLenBefore) {
           const stepsToRevert = undoStack.length - item.undoLenBefore;
           const prevRedoLen = typeof redoStack !== 'undefined' ? redoStack.length : 0;
@@ -16575,14 +16606,14 @@ document.addEventListener('DOMContentLoaded', () => {
               await undo();
             }
           }
-          // Purge the cancelled task's entries from redoStack so half-baked actions cannot be redone
+          // Purge the cancelled task's entries from redoStack so half-baked
           if (typeof redoStack !== 'undefined' && redoStack.length > prevRedoLen) {
             redoStack.splice(prevRedoLen, redoStack.length - prevRedoLen);
             if (typeof updateUndoRedoUI === 'function') updateUndoRedoUI();
           }
           return;
         }
-        // 2. If streaming server advanced rev for this task without an undo entry yet, roll back server rev cleanly
+        // 2. If streaming server advanced rev for this task without an undo
         const smm = window.StreamingMemoryManager;
         if (smm && item.preServerDocId && smm.activeServerDocId === item.preServerDocId
             && typeof item.preServerRev === 'number' && smm.activeServerRev > item.preServerRev) {
@@ -16599,7 +16630,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (typeof renderThumbnails === 'function') renderThumbnails();
           return;
         }
-        // 3. Fallback for non-streaming single-buffer mutations without an undo entry
+        // 3. Fallback for non-streaming single-buffer mutations without an
         if (item.preEngineBuf && engine && typeof engine.applyNewPdfBytes === 'function') {
           const curBytes = engine.originalFileBytes;
           if (!curBytes || curBytes.byteLength !== item.preEngineBuf.byteLength) {
@@ -16756,7 +16787,7 @@ document.addEventListener('DOMContentLoaded', () => {
   })();
   window.ActionQueueManager = ActionQueueManager;
 
-  // Confirmation modal wiring for cancelling an active running task from the progress bar
+  // Confirmation modal wiring for cancelling an active running task
   window._promptCancelActiveTask = function() {
     const modal = document.getElementById('modal-confirm-cancel-task');
     const msgEl = document.getElementById('cancel-task-confirm-msg');
@@ -16813,7 +16844,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ActionQueueManager.registerNonQueuedController(localAbortCtrl);
       }
 
-      // Wait for initial HMAC session bootstrap before sending authenticated /api/* requests
+      // Wait for initial HMAC session bootstrap before sending
       if (isApiCall && !isPublicApi && !appSessionToken) {
         if (sessionInitPromise) {
           try { await sessionInitPromise; } catch (_) {}
@@ -16823,8 +16854,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
-      // If this mutating action waited behind an earlier queued action, refresh pdf_base64/pdfBase64 from latest engine state
-      // so Action #2 builds cleanly on top of Action #1 instead of overwriting Action #1!
+      // If this mutating action waited behind an earlier queued action
       let workingInit = init;
       if (wasQueued && isMutationEndpoint && workingInit && typeof workingInit.body === 'string' && engine && engine.pages && engine.pages.length > 0) {
         try {
@@ -16868,7 +16898,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return nextInit;
       };
 
-      // If server is partitioned, fail mutation requests honestly rather than returning fake 200 OK
+      // If server is partitioned, fail mutation requests honestly rather
       if (isServerPartitioned && isMutationEndpoint) {
         if (bgTaskId !== null) BackgroundTaskProgress.fail(bgTaskId, 'Server connection lost');
         showToast('Server connection is lost — cannot apply PDF edit until reconnected.', 'error', 3500);
@@ -16883,7 +16913,7 @@ document.addEventListener('DOMContentLoaded', () => {
         let reqInit = buildAuthInit(workingInit);
         let response = await originalFetch.apply(this, [resource, reqInit]);
 
-        // Seamless 1-shot session renewal if HMAC token expired or server restarted
+        // Seamless 1-shot session renewal if HMAC token expired or server
         if (response.status === 401 && isApiCall && !isPublicApi) {
           const renewed = await renewSessionSilently();
           if (renewed) {
@@ -16939,8 +16969,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     };
 
-    // Route ALL PDF mutation endpoints through the strict FIFO ActionQueueManager (unless already executing
-    // inside a high-level enqueued pipeline like applyNativeTextStyleToggle, avoiding self-deadlock!)
+    // Route ALL PDF mutation endpoints through the strict FIFO
     if (isMutationEndpoint && !ActionQueueManager.isInsideExecutor()) {
       const actionLabel = matchedBgEntry ? matchedBgEntry[1] : 'Applying Document Change';
       const queuedBehind = ActionQueueManager.getPendingCount() > 0;
@@ -17030,7 +17059,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function performHeartbeatPing() {
     if (isServerPartitioned || isLockdownActive) return;
-    // Pause background pings when tab is hidden or a heavy PDF operation is actively streaming
+    // Pause background pings when tab is hidden or a heavy PDF operation
     if (document.hidden || isHeartbeatInFlight || activeLongRequestCount > 0) return;
 
     isHeartbeatInFlight = true;
@@ -17069,7 +17098,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
-      // 401 / 404 means the server IS reachable — only the session expired or IP rotated; silently renew without alarming the user!
+      // 401 / 404 means the server IS reachable
       if (res.status === 401 || res.status === 404) {
         await renewSessionSilently();
         successivePingFailures = 0;
@@ -17092,7 +17121,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       successivePingFailures = 0;
     } catch (err) {
-      // If tab became hidden mid-request or a heavy upload started, ignore transient timeout
+      // If tab became hidden mid-request or a heavy upload started, ignore
       if (document.hidden || activeLongRequestCount > 0) {
         return;
       }
@@ -17287,10 +17316,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Kick off session telemetry and heartbeat loop
   initSessionTelemetry();
 
-  // ==============================================================================
-  // ==============================================================================
   // RIGHT-SIDE PAGE-WISE COMMENTS PANEL (THREADED REPLIES + LINK JUMP)
-  // ==============================================================================
   function setRightCommentsPanelOpen(isOpen) {
     const panel = document.getElementById('right-comments-panel');
     const toggleBtn = document.getElementById('btn-toggle-comments-panel');
@@ -17306,7 +17332,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function jumpToCommentLocation(pageIdx, commentId) {
     if (!engine || !Array.isArray(engine.pages) || !engine.pages[pageIdx]) return;
-    // On mobile phones, collapse the full-screen comments drawer before scrolling so the app stays responsive (Issue 24)
+    // On mobile phones, collapse the full-screen comments drawer before
     if (window.innerWidth <= 767) {
       setRightCommentsPanelOpen(false);
     }
@@ -17461,7 +17487,6 @@ document.addEventListener('DOMContentLoaded', () => {
   window.jumpToCommentLocation = jumpToCommentLocation;
 
   // MODULE 5: AUDIT ACTION HISTORY LEDGER DRAWER & STREAM TIMELINE
-  // ==============================================================================
   const btnAuditLedger = document.getElementById('btn-audit-ledger');
   const drawerAuditLedger = document.getElementById('drawer-audit-ledger');
   const btnCloseAuditDrawer = document.getElementById('btn-close-audit-drawer');
@@ -17649,7 +17674,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let activeCompressColorMode = 'color';
   let currentProbeBreakdown = null;
 
-  // Helper: check if there are actual user-drawn annotations or structural changes
+  // Helper: check if there are actual user-drawn annotations or
   function hasUserAnnotations() {
     const hasCanvasObjects = engine.pages.some(p => {
       if (!p.fabricCanvas) return false;
@@ -17661,7 +17686,7 @@ document.addEventListener('DOMContentLoaded', () => {
     return Object.values(pageComments).some(cmts => cmts && cmts.length > 0);
   }
 
-  // Fast background probe to inspect exact component composition (Images vs Fonts vs Content Streams)
+  // Fast background probe to inspect exact component composition
   async function fetchCompressionProbe() {
     try {
       let pdfBytes;
@@ -17710,7 +17735,7 @@ document.addEventListener('DOMContentLoaded', () => {
     return (targetKb !== null && targetKb > 0) || isExtreme;
   }
 
-  // Real-Time Calibrated Estimator (powered by real sampled probe anchors from /api/compress-probe)
+  // Real-Time Calibrated Estimator
   function updateProjectedSizeEstimate() {
     let origKb = 0;
     if (!hasUserAnnotations() && engine.originalFileBytes && engine.originalFileBytes.byteLength > 0) {
@@ -17748,7 +17773,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (targetKb >= losslessKb) {
           estKb = Math.max(1, Math.round(losslessKb));
         } else if (targetKb >= minAchievableKb) {
-          // Strict optimizer searches down to just below targetKb while maximizing quality
+          // Strict optimizer searches down to just below targetKb while
           estKb = Math.max(Math.round(minAchievableKb), Math.min(Math.floor(targetKb), Math.round(targetKb * 0.94)));
         } else {
           estKb = Math.max(1, Math.round(minAchievableKb));
@@ -17759,7 +17784,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       estKb = Math.min(origKb, estKb);
     } else {
-      // Group 1 (Manual Optimization): interpolate between real sampled probe anchors!
+      // Group 1 (Manual Optimization): interpolate between real sampled
       const quality = compressQualitySlider ? parseInt(compressQualitySlider.value, 10) : 40;
       const scale = compressScaleSlider ? parseInt(compressScaleSlider.value, 10) / 100.0 : 1.0;
       const bgFactor = compressBgSlider ? parseFloat(compressBgSlider.value) : 1.0;
@@ -17775,7 +17800,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const sFactor = Math.pow(scale, 1.55);
         imgRatio = Math.min(1.0, (sr.gray_q40 || 0.28) * qFactor * sFactor);
       } else {
-        // Piecewise linear interpolation across real measured quality anchors (70 / 40 / 20 / 10)
+        // Piecewise linear interpolation across real measured quality anchors
         const r70 = sr.color_q70 || 0.58;
         const r40 = sr.color_q40 || 0.36;
         const r20 = sr.color_q20 || 0.22;
@@ -17876,7 +17901,7 @@ document.addEventListener('DOMContentLoaded', () => {
       btnClearCompressTarget.style.display = group2Active ? 'inline-flex' : 'none';
     }
 
-    // Completely grey out & disable Group 1 (including Color Mode chips!) whenever Group 2 is chosen
+    // Completely grey out & disable Group 1 (including Color Mode chips)
     if (compressGroup1Box) {
       compressGroup1Box.classList.toggle('compress-group-disabled', group2Active);
       compressGroup1Box.classList.toggle('compress-group-active', !group2Active);
@@ -18006,7 +18031,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      // Memory safeguard: Warn if document is large (> 20 MB) to alert about potential decompression memory spikes
+      // Memory safeguard: Warn if document is large (> 20 MB) to alert
       let rawSize = engine.originalFileBytes ? engine.originalFileBytes.byteLength : (engine.currentPdfBytes ? engine.currentPdfBytes.byteLength : 0);
       if (rawSize > 20 * 1024 * 1024) {
         let sizeMb = (rawSize / (1024 * 1024)).toFixed(1);
@@ -18053,7 +18078,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
       try {
         // Smart fast-path: if user has not added annotations or modified pages,
-        // send raw original file bytes directly to bypass pdf-lib stream re-serialization!
         let pdfBytes;
         if (!hasUserAnnotations() && engine.originalFileBytes && engine.originalFileBytes.byteLength > 0) {
           pdfBytes = engine.originalFileBytes;
@@ -18061,7 +18085,7 @@ document.addEventListener('DOMContentLoaded', () => {
           pdfBytes = await engine.exportPDF();
         }
 
-        // Convert to Base64 in safe 8KB chunks (avoids slow char-by-char string concat)
+        // Convert to Base64 in safe 8KB chunks
         const b64Pdf = engine.arrayBufferToBase64(pdfBytes.buffer || pdfBytes);
 
         let targetSizeBytes = null;
@@ -18097,7 +18121,7 @@ document.addEventListener('DOMContentLoaded', () => {
               password: (engine.docSecurity && engine.docSecurity.currentPassword) || null
             };
 
-        // Determine correct endpoint URL whether opened via file://, http://, or /pdf subpath
+        // Determine correct endpoint URL whether opened via file://, http://
         const apiUrl = window._getApiEndpoint('/api/compress');
 
         const res = await fetch(apiUrl, {
@@ -18366,8 +18390,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
       }
-      // Phase 3 Smart Server-Side Dual-Path Save (Incremental vs Full Rebuild) + Zero-RAM Streaming Download!
-      // Bypass server rewrite when saving an unmodified cryptographically signed PDF so /ByteRange stays 100% intact.
+      // Smart Server-Side Dual-Path Save (Incremental vs Full Rebuild) +
       const smmSave = window.StreamingMemoryManager;
       const canUseSmartServerSave = Boolean(
         smmSave &&
@@ -18382,7 +18405,12 @@ document.addEventListener('DOMContentLoaded', () => {
         if (saveRes && saveRes.success) {
           hasUnsavedChanges = false;
           const modeLabel = saveRes.strategy === 'incremental' ? 'fast incremental' : 'full rebuild';
-          showToast(`Saved ${saveName} (${modeLabel}, ${(saveRes.fileSize / 1024).toFixed(1)} KB)`, 'success');
+          const warnList = Array.isArray(saveRes.overlayWarnings) ? saveRes.overlayWarnings : [];
+          if (warnList.length > 0) {
+            showToast(`Saved ${saveName} with ${warnList.length} overlay warning(s): ${warnList[0]}`, 'warning', 5200);
+          } else {
+            showToast(`Saved ${saveName} (${modeLabel}, ${(saveRes.fileSize / 1024).toFixed(1)} KB)`, 'success');
+          }
           logServerAction('DOCUMENT_SAVE', `Saved "${saveName}" via Phase 3 ${saveRes.strategy} path (${saveRes.fileSize} bytes)`, 'SUCCESS');
           dispatchSessionAction('DOCUMENT_SAVE', `Saved PDF as "${saveName}" (${(saveRes.fileSize / 1024).toFixed(1)} KB, ${modeLabel})`, 0);
           return true;
@@ -18474,7 +18502,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function performCloseDocument() {
     const closedDocName = currentLoadedFileName || 'document.pdf';
 
-    // 0. Clear all active & queued document actions cleanly when discarding/closing
+    // 0. Clear all active & queued document actions cleanly when
     if (window.ActionQueueManager && typeof window.ActionQueueManager.clearAll === 'function') {
       window.ActionQueueManager.clearAll(`Document "${closedDocName}" closed/discarded`);
     }
@@ -18603,7 +18631,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // ── Document Properties Inspector Modal Handler ─────────────────────────────
+  // ── Document Properties Inspector Modal Handler
   const btnDocProperties = document.getElementById('btn-doc-properties');
   const modalDocProperties = document.getElementById('modal-doc-properties');
   const btnClosePropertiesModal = document.getElementById('btn-close-properties-modal');
@@ -18816,7 +18844,7 @@ document.addEventListener('DOMContentLoaded', () => {
       setText('prop-xmp-date', props.history.xmpDate);
       setText('prop-pdfa-standard', props.history.pdfaStandard);
 
-      // Tab 4: ISO XMP Revision History + Active Session Changes + Binary %%EOF Extract Snapshots
+      // Tab 4: ISO XMP Revision History + Active Session Changes + Binary
       const revContainer = document.getElementById('prop-revisions-container');
       if (revContainer) {
         const blocksHtml = [];
@@ -18910,7 +18938,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btnDocProperties.addEventListener('click', openDocumentPropertiesModal);
   }
 
-  // Global Keyboard Shortcuts (Ctrl+O, Ctrl+S, Ctrl+Z, Ctrl+Y, Ctrl+C, Ctrl+V, Delete)
+  // Global Keyboard Shortcuts
   function handleGlobalKeydown(e) {
     if (document.body.classList.contains('landing-active')) return;
     if (isLockdownActive || isCanvasFrozen) return;
@@ -18932,7 +18960,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      // 0a. If Select & Move tool has an active selection box, clear selection first (second Esc exits Select mode)
+      // 0a. If Select & Move tool has an active selection box, clear
       if (window.SelectMoveTool && window.SelectMoveTool.isActive && window.SelectMoveTool.hasSelection()) {
         e.preventDefault();
         e.stopPropagation();
@@ -18940,8 +18968,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      // -1. If an Option 1 pastel dropdown menu is open AND no modal overlay is on top, close menus first.
-      // If a modal IS active on top (e.g. Print Document launched from File menu), always dismiss the visible modal first!
+      // -1. If an Option 1 pastel dropdown menu is open AND no modal
       const topActiveModal = document.querySelector('.modal-overlay.active');
       if (!topActiveModal && typeof closeAllProMenus === 'function' && document.querySelector('.pro-menu-anchor.open')) {
         e.preventDefault();
@@ -18950,7 +18977,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      // 0. If Inline Text Editor has an active word/selection box open, cancel it cleanly and restore original text!
+      // 0. If Inline Text Editor has an active word/selection box open
       if (window.InlineTextEditor && window.InlineTextEditor.activeEditor) {
         e.preventDefault();
         e.stopPropagation();
@@ -19039,7 +19066,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       });
 
-      // 6. Reset any active independent tool (including Edit Text mode if no active editor box was open)
+      // 6. Reset any active independent tool
       if (activeTool) {
         setActiveTool(null);
       }
@@ -19100,7 +19127,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    // Ctrl+S / Ctrl+Shift+S: Save / Save As Copy (stopPropagation prevents duplicate trigger)
+    // Ctrl+S / Ctrl+Shift+S: Save / Save As Copy
     if (isCtrl && (e.key === 's' || e.key === 'S')) {
       e.preventDefault();
       e.stopPropagation();
@@ -19114,7 +19141,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    // Ctrl+A: Select all text on current active PDF page (instead of selecting app chrome)
+    // Ctrl+A: Select all text on current active PDF page
     if (isCtrl && !e.shiftKey && !e.altKey && (e.key === 'a' || e.key === 'A') && !isEditingText && !isFormInput) {
       const curIdx = (typeof activePageIndex === 'number') ? activePageIndex : 0;
       const pwEl = document.querySelector(`.page-wrapper[data-page-index="${curIdx}"] .textLayer`);
@@ -19131,7 +19158,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // Ctrl+B/I/U: Skip if inline editor handles them directly or inside a plain form input
+    // Ctrl+B/I/U: Skip if inline editor handles them directly or inside a
     const insideInlineBox = activeEl && activeEl.closest && activeEl.closest('.inline-text-input-box');
     if (isCtrl && (e.key === 'b' || e.key === 'B') && !isFormInput && !insideInlineBox) {
       e.preventDefault();
@@ -19218,7 +19245,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
       });
-      // If user copied native PDF text instead of a canvas object, release copiedFabricObject so OS paste works
+      // If user copied native PDF text instead of a canvas object, release
       if (!copiedObj && window.getSelection && !window.getSelection().isCollapsed) {
         copiedFabricObject = null;
         clipboardRegionMode = null;
@@ -19226,7 +19253,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // Ctrl+V: Paste copied/cut region or Fabric object (falls through to native OS paste handler otherwise)
+    // Ctrl+V: Paste copied/cut region or Fabric object
     if (isCtrl && (e.key === 'v' || e.key === 'V') && !isEditingText) {
       if (window.SelectMoveTool && window.SelectMoveTool.hasSelection() && (clipboardRegionMode || window.SelectMoveTool.mode === 'copy')) {
         e.preventDefault();
@@ -19248,8 +19275,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // ── Issue 5: Paste from External Clipboard (Ctrl+V with text/image from OS) ────────────────
-  // This fires for clipboard content that isn't a copied Fabric object (Word, browser, etc.)
+  // ── Issue 5: Paste from External Clipboard (Ctrl+V with text/image
   document.addEventListener('paste', (e) => {
     // Skip if user is typing inside an input/textarea
     const activeEl = document.activeElement;
@@ -19317,7 +19343,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    // Priority 2: HTML from clipboard — sanitize safely via DOMParser (prevents XSS inline event execution!)
+    // Priority 2: HTML from clipboard
     const htmlItem = items.find(it => it.type === 'text/html');
     if (htmlItem) {
       e.preventDefault();
@@ -19351,7 +19377,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // Helper: paste text as a Fabric Textbox with dynamic form fitting tied to /MediaBox (Issue 6)
+  // Helper: paste text as a Fabric Textbox with dynamic form fitting
   function pasteTextOntoCanvas(fc, text) {
     if (!text || !text.trim()) return;
     try {
@@ -19418,7 +19444,7 @@ document.addEventListener('DOMContentLoaded', () => {
       textObj.setControlsVisibility({ mt: false, mb: false });
       textObj._rawText = cleanText;
 
-      // Flowable Text Pagination Logic (Issue 7)
+      // Flowable Text Pagination Logic
       textObj.initDimensions();
       textObj._splitTextIntoLines(cleanText || textObj.text || '');
       const wrappedLines = (textObj._textLines && textObj._textLines.length > 0)
@@ -19560,9 +19586,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // ==========================================
   // Inactivity & Idle Session Timeout Manager
-  // ==========================================
   const INACTIVITY_TIMEOUT_MS = 29 * 60 * 1000; // 29 minutes idle before warning dialog
   const COUNTDOWN_TOTAL_SEC = 60;               // 60 seconds countdown
   let inactivityTimer = null;
@@ -19593,7 +19617,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function resetInactivityTimer() {
-    // If no document is open or warning dialog is already active, don't reset timer
+    // If no document is open or warning dialog is already active, don't
     if (!isDocumentLoaded() || isWarningModalOpen) return;
 
     if (inactivityTimer) clearTimeout(inactivityTimer);
@@ -19650,7 +19674,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const docName = currentLoadedFileName || 'document.pdf';
     logServerAction('SESSION_TIMEOUT_AUTO_CLOSED', `Session for document "${docName}" auto-closed after 30 minutes of inactivity.`, 'WARN');
 
-    // Notify server to cleanly liquidate in-memory session registry and buffers
+    // Notify server to cleanly liquidate in-memory session registry and
     try {
       if (appSessionId) {
         originalFetch(window._getApiEndpoint('/api/session/liquidate'), {
@@ -19702,7 +19726,7 @@ document.addEventListener('DOMContentLoaded', () => {
     showToast(`Inactivity warning will appear in ${seconds}s for testing.`, 'info');
   };
 
-  // Formatting Buttons Tooltip Manager (Auto-dismissing after 2 seconds or on mouseleave)
+  // Formatting Buttons Tooltip Manager
   function initFormattingTooltips() {
     const tooltipEl = document.getElementById('formatting-tooltip');
     if (!tooltipEl) return;
@@ -19744,7 +19768,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }, 2000);
     }
 
-    // Attach to all elements inside secondary-toolbar (both tools-row and formatting-row) that have data-tooltip
+    // Attach to all elements inside secondary-toolbar (both tools-row and
     const tooltipItems = document.querySelectorAll('.secondary-toolbar [data-tooltip]');
     tooltipItems.forEach(item => {
       // Suppress default native browser title tooltip if present
@@ -19765,9 +19789,7 @@ document.addEventListener('DOMContentLoaded', () => {
     window.addEventListener('resize', hideTooltip, { passive: true });
   }
 
-  // ==========================================================
   // PDF SECURITY & PASSWORD PROTECTION MANAGEMENT SYSTEM
-  // ==========================================================
   const btnDocSecurity = document.getElementById('btn-doc-security');
   const securityLockIcon = document.getElementById('security-lock-icon');
   const docSecurityLabel = document.getElementById('doc-security-label');
@@ -20523,9 +20545,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // =========================================================================
   // Multi-Page Vector Border Geometry Engine Modal Controller
-  // =========================================================================
   function openPageBordersModal() {
     if (!engine || !engine.pages || engine.pages.length === 0) {
       showToast('Please open a PDF document first.', 'warning', 3000);
@@ -20682,13 +20702,23 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // =========================================================================
   // High-Performance Virtualized Page Arrangement Matrix Engine
-  // =========================================================================
   let pageMatrixWorkingOrder = [];
   let pageMatrixSelectedIndices = new Set();
   let pageMatrixLastClickedIndex = null;
   let pageMatrixDraggedIndices = [];
+
+  let pageMatrixObserver = null;
+  let pageMatrixRenderGen = 0;
+  const pageMatrixSnapshotCache = new Map(); // key(pageId_rot) -> OffscreenCanvas/HTMLCanvasElement
+
+  function cleanupPageMatrixObserver() {
+    pageMatrixRenderGen++;
+    if (pageMatrixObserver) {
+      try { pageMatrixObserver.disconnect(); } catch (_) {}
+      pageMatrixObserver = null;
+    }
+  }
 
   function openPageArrangementMatrix() {
     if (!engine || !engine.pages || engine.pages.length === 0) {
@@ -20699,6 +20729,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const modal = document.getElementById('modal-page-arrangement');
     if (!modal) return;
 
+    cleanupPageMatrixObserver();
+    pageMatrixSnapshotCache.clear();
     modal.classList.add('active');
     modal.style.display = 'flex';
     pageMatrixWorkingOrder = engine.pages.map((_, idx) => idx);
@@ -20710,6 +20742,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function closePageArrangementMatrix() {
+    cleanupPageMatrixObserver();
+    pageMatrixSnapshotCache.clear();
     const modal = document.getElementById('modal-page-arrangement');
     if (modal) {
       modal.classList.remove('active');
@@ -20734,12 +20768,216 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  function overlayMatrixFabricContent(pageModel, targetCanvas) {
+    if (!pageModel.fabricCanvas || pageModel.fabricCanvas.getObjects().length === 0) return;
+    const lowerEl = pageModel.fabricCanvas.lowerCanvasEl;
+    if (lowerEl && lowerEl.width > 0 && lowerEl.height > 0) {
+      targetCanvas.getContext('2d').drawImage(lowerEl, 0, 0, lowerEl.width, lowerEl.height, 0, 0, targetCanvas.width, targetCanvas.height);
+    }
+  }
+
+  function paintMatrixCanvasFromSource(matrixCanvas, srcCanvas) {
+    matrixCanvas.width = srcCanvas.width;
+    matrixCanvas.height = srcCanvas.height;
+    const ctx = matrixCanvas.getContext('2d', { alpha: false });
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, matrixCanvas.width, matrixCanvas.height);
+    ctx.drawImage(srcCanvas, 0, 0);
+    matrixCanvas.dataset.matrixPainted = '1';
+  }
+
+  function createMatrixCardClickHandler(workIdx, syncSelectedCardClasses) {
+    return (e) => {
+      if (e.ctrlKey || e.metaKey) {
+        if (pageMatrixSelectedIndices.has(workIdx)) pageMatrixSelectedIndices.delete(workIdx);
+        else pageMatrixSelectedIndices.add(workIdx);
+        pageMatrixLastClickedIndex = workIdx;
+      } else if (e.shiftKey) {
+        const from = pageMatrixLastClickedIndex !== null ? pageMatrixLastClickedIndex : 0;
+        pageMatrixSelectedIndices.clear();
+        for (let k = Math.min(from, workIdx); k <= Math.max(from, workIdx); k++) {
+          pageMatrixSelectedIndices.add(k);
+        }
+      } else {
+        pageMatrixSelectedIndices.clear();
+        pageMatrixSelectedIndices.add(workIdx);
+        pageMatrixLastClickedIndex = workIdx;
+      }
+      syncSelectedCardClasses();
+    };
+  }
+
+  function bindMatrixCardDnD(card, workIdx, syncSelectedCardClasses) {
+    card.addEventListener('dragstart', (e) => {
+      if (!pageMatrixSelectedIndices.has(workIdx)) {
+        pageMatrixSelectedIndices.clear();
+        pageMatrixSelectedIndices.add(workIdx);
+        pageMatrixLastClickedIndex = workIdx;
+        syncSelectedCardClasses();
+      }
+      pageMatrixDraggedIndices = Array.from(pageMatrixSelectedIndices).sort((a, b) => a - b);
+      card.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', JSON.stringify(pageMatrixDraggedIndices));
+    });
+    card.addEventListener('dragend', () => {
+      card.classList.remove('dragging');
+      document.querySelectorAll('.matrix-card').forEach(c => c.classList.remove('drop-target'));
+    });
+    card.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      card.classList.add('drop-target');
+    });
+    card.addEventListener('dragleave', () => card.classList.remove('drop-target'));
+    card.addEventListener('drop', (e) => {
+      e.preventDefault();
+      card.classList.remove('drop-target');
+      const dropTargetWorkIdx = Number.parseInt(card.dataset.workIdx, 10);
+      if (Number.isNaN(dropTargetWorkIdx)) return;
+      const draggedList = pageMatrixDraggedIndices.length > 0 ? pageMatrixDraggedIndices : [workIdx];
+      if (draggedList.includes(dropTargetWorkIdx)) return;
+      const rect = card.getBoundingClientRect();
+      const dropAfter = (e.clientX - rect.left) > (rect.width / 2);
+      const itemsToMove = draggedList.map(idx => pageMatrixWorkingOrder[idx]);
+      const remaining = pageMatrixWorkingOrder.filter((_, idx) => !draggedList.includes(idx));
+      const targetIdxInRemaining = Math.max(0, remaining.indexOf(pageMatrixWorkingOrder[dropTargetWorkIdx]));
+      const insertIdx = dropAfter ? targetIdxInRemaining + 1 : targetIdxInRemaining;
+      remaining.splice(insertIdx, 0, ...itemsToMove);
+      pageMatrixWorkingOrder = remaining;
+      pageMatrixSelectedIndices.clear();
+      for (let i = insertIdx; i < insertIdx + itemsToMove.length; i++) pageMatrixSelectedIndices.add(i);
+      pageMatrixLastClickedIndex = insertIdx;
+      renderPageMatrixGrid();
+    });
+  }
+
+  async function renderMatrixCardFromPdfjs(pageModel, matrixCanvas, snapKey, myGen) {
+    if (myGen !== pageMatrixRenderGen || !matrixCanvas.isConnected) return;
+    try {
+      const pdfjsPage = await engine.getPDFJSPage(pageModel);
+      if (!pdfjsPage || myGen !== pageMatrixRenderGen || !matrixCanvas.isConnected) return;
+      const baseVp = pdfjsPage.getViewport({ scale: 1.0, rotation: pageModel.rotation || 0 });
+      const targetScale = Math.min(0.32, Math.max(0.16, 190 / Math.max(1, baseVp.height)));
+      const viewport = pdfjsPage.getViewport({ scale: targetScale, rotation: pageModel.rotation || 0 });
+      const off = document.createElement('canvas');
+      off.width = Math.max(1, Math.round(viewport.width));
+      off.height = Math.max(1, Math.round(viewport.height));
+      const octx = off.getContext('2d', { alpha: false });
+      octx.fillStyle = '#ffffff';
+      octx.fillRect(0, 0, off.width, off.height);
+      const renderTask = pdfjsPage.render({
+        canvasContext: octx,
+        viewport: viewport,
+        annotationMode: (window.pdfjsLib && window.pdfjsLib.AnnotationMode ? window.pdfjsLib.AnnotationMode.DISABLE : 0)
+      });
+      await (renderTask.promise || Promise.resolve());
+      if (typeof window._paintPdfSignatureWidgets === 'function') {
+        await window._paintPdfSignatureWidgets(pdfjsPage, octx, viewport);
+      }
+      if (myGen !== pageMatrixRenderGen || !matrixCanvas.isConnected) return;
+      overlayMatrixFabricContent(pageModel, off);
+      pageMatrixSnapshotCache.set(snapKey, off);
+      paintMatrixCanvasFromSource(matrixCanvas, off);
+      try {
+        if (typeof pdfjsPage.cleanup === 'function' && pdfjsPage !== pageModel._activePdfjsPage && pdfjsPage !== pageModel.pdfjsPage) {
+          pdfjsPage.cleanup();
+        }
+      } catch (_) {}
+    } catch (err) {
+      console.warn('[Page Matrix] Thumbnail preview notice:', err);
+    }
+  }
+
+  function populateMatrixCardPreview(card, matrixCanvas, pageModel, origIdx, myGen, matrixJobsByCard, enqueueMatrixRender) {
+    const snapKey = `${pageModel.id || origIdx}_${pageModel.rotation || 0}`;
+    const cachedSnap = pageMatrixSnapshotCache.get(snapKey);
+    if (cachedSnap && cachedSnap.width > 0 && cachedSnap.height > 0) {
+      paintMatrixCanvasFromSource(matrixCanvas, cachedSnap);
+      return;
+    }
+    const existingThumbCard = document.querySelector(`.thumbnail-card[data-page-id="${pageModel.id}"] canvas, .thumbnail-card[data-index="${origIdx}"] canvas`);
+    if (existingThumbCard && existingThumbCard.dataset.thumbPainted === '1' && existingThumbCard.width > 0 && existingThumbCard.height > 0) {
+      paintMatrixCanvasFromSource(matrixCanvas, existingThumbCard);
+      return;
+    }
+    if (pageModel.isBlank || !(pageModel.sourcePdfBytes || pageModel.pdfjsDoc || pageModel.serverDocId)) {
+      const aspect = (pageModel.width && pageModel.height) ? (pageModel.width / pageModel.height) : (595.28 / 841.89);
+      matrixCanvas.height = 190;
+      matrixCanvas.width = Math.max(1, Math.round(190 * aspect));
+      const ctx = matrixCanvas.getContext('2d', { alpha: false });
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, matrixCanvas.width, matrixCanvas.height);
+      overlayMatrixFabricContent(pageModel, matrixCanvas);
+      matrixCanvas.dataset.matrixPainted = '1';
+      return;
+    }
+    const renderJob = () => renderMatrixCardFromPdfjs(pageModel, matrixCanvas, snapKey, myGen);
+    if (pageMatrixObserver) {
+      matrixJobsByCard.set(card, { canvas: matrixCanvas, run: renderJob });
+      pageMatrixObserver.observe(card);
+    } else {
+      enqueueMatrixRender(matrixCanvas, renderJob);
+    }
+  }
+
   function renderPageMatrixGrid() {
     const grid = document.getElementById('page-matrix-grid');
     if (!grid) return;
-    grid.innerHTML = '';
+    const scrollHost = grid.closest('.page-matrix-body') || grid.closest('.modal-body') || grid.parentElement;
+    const prevScrollTop = scrollHost ? scrollHost.scrollTop : 0;
 
+    cleanupPageMatrixObserver();
+    const myGen = pageMatrixRenderGen;
+    grid.textContent = '';
     updatePageMatrixSelectionCountBadge();
+
+    const pendingQueue = [];
+    let activeRenders = 0;
+    const MAX_MATRIX_CONCURRENT = 4;
+
+    const pumpMatrixQueue = () => {
+      if (myGen !== pageMatrixRenderGen) return;
+      while (activeRenders < MAX_MATRIX_CONCURRENT && pendingQueue.length > 0) {
+        const job = pendingQueue.shift();
+        if (!job || !job.canvas || !job.canvas.isConnected || job.canvas.dataset.matrixPainted === '1') continue;
+        activeRenders++;
+        job.run().finally(() => {
+          activeRenders--;
+          pumpMatrixQueue();
+        });
+      }
+    };
+
+    const enqueueMatrixRender = (canvas, runFn) => {
+      if (!canvas || canvas.dataset.matrixQueued === '1' || canvas.dataset.matrixPainted === '1') return;
+      canvas.dataset.matrixQueued = '1';
+      pendingQueue.unshift({ canvas, run: runFn });
+      pumpMatrixQueue();
+    };
+
+    const matrixJobsByCard = new WeakMap();
+    if (typeof IntersectionObserver !== 'undefined') {
+      pageMatrixObserver = new IntersectionObserver((entries) => {
+        if (myGen !== pageMatrixRenderGen) return;
+        for (const ent of entries) {
+          if (!ent.isIntersecting) continue;
+          const jobInfo = matrixJobsByCard.get(ent.target);
+          if (jobInfo) {
+            pageMatrixObserver.unobserve(ent.target);
+            enqueueMatrixRender(jobInfo.canvas, jobInfo.run);
+          }
+        }
+      }, { root: scrollHost || null, rootMargin: '450px 0px', threshold: 0.01 });
+    }
+
+    const syncSelectedCardClasses = () => {
+      grid.querySelectorAll('.matrix-card').forEach((el) => {
+        const wi = Number.parseInt(el.dataset.workIdx, 10);
+        el.classList.toggle('selected', pageMatrixSelectedIndices.has(wi));
+      });
+      updatePageMatrixSelectionCountBadge();
+    };
 
     pageMatrixWorkingOrder.forEach((origIdx, workIdx) => {
       const pageModel = engine.pages[origIdx];
@@ -20747,180 +20985,37 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const card = document.createElement('div');
       card.className = 'matrix-card';
-      if (pageMatrixSelectedIndices.has(workIdx)) {
-        card.classList.add('selected');
-      }
+      if (pageMatrixSelectedIndices.has(workIdx)) card.classList.add('selected');
       card.draggable = true;
       card.dataset.workIdx = workIdx;
       card.dataset.origIdx = origIdx;
+      card.addEventListener('click', createMatrixCardClickHandler(workIdx, syncSelectedCardClasses));
+      bindMatrixCardDnD(card, workIdx, syncSelectedCardClasses);
 
-      // Pointer Interceptor: Ctrl/Cmd toggle, Shift range select, normal single select
-      card.addEventListener('click', (e) => {
-        if (e.ctrlKey || e.metaKey) {
-          if (pageMatrixSelectedIndices.has(workIdx)) {
-            pageMatrixSelectedIndices.delete(workIdx);
-          } else {
-            pageMatrixSelectedIndices.add(workIdx);
-          }
-          pageMatrixLastClickedIndex = workIdx;
-        } else if (e.shiftKey) {
-          const from = pageMatrixLastClickedIndex !== null ? pageMatrixLastClickedIndex : 0;
-          const start = Math.min(from, workIdx);
-          const end = Math.max(from, workIdx);
-          pageMatrixSelectedIndices.clear();
-          for (let k = start; k <= end; k++) {
-            pageMatrixSelectedIndices.add(k);
-          }
-        } else {
-          pageMatrixSelectedIndices.clear();
-          pageMatrixSelectedIndices.add(workIdx);
-          pageMatrixLastClickedIndex = workIdx;
-        }
-        renderPageMatrixGrid();
-      });
-
-      // HTML5 Drag and Drop handlers
-      card.addEventListener('dragstart', (e) => {
-        if (!pageMatrixSelectedIndices.has(workIdx)) {
-          pageMatrixSelectedIndices.clear();
-          pageMatrixSelectedIndices.add(workIdx);
-          pageMatrixLastClickedIndex = workIdx;
-          document.querySelectorAll('.matrix-card').forEach((c, idx) => {
-            c.classList.toggle('selected', idx === workIdx);
-          });
-        }
-        pageMatrixDraggedIndices = Array.from(pageMatrixSelectedIndices).sort((a, b) => a - b);
-        card.classList.add('dragging');
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', JSON.stringify(pageMatrixDraggedIndices));
-      });
-
-      card.addEventListener('dragend', () => {
-        card.classList.remove('dragging');
-        document.querySelectorAll('.matrix-card').forEach(c => c.classList.remove('drop-target'));
-      });
-
-      card.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-        card.classList.add('drop-target');
-      });
-
-      card.addEventListener('dragleave', () => {
-        card.classList.remove('drop-target');
-      });
-
-      card.addEventListener('drop', (e) => {
-        e.preventDefault();
-        card.classList.remove('drop-target');
-
-        const dropTargetWorkIdx = parseInt(card.dataset.workIdx, 10);
-        if (isNaN(dropTargetWorkIdx)) return;
-
-        const draggedList = pageMatrixDraggedIndices.length > 0 ? pageMatrixDraggedIndices : [workIdx];
-        if (draggedList.includes(dropTargetWorkIdx)) return;
-
-        // Check if pointer is on right half of target card
-        const rect = card.getBoundingClientRect();
-        const dropAfter = (e.clientX - rect.left) > (rect.width / 2);
-
-        // Perform reorder permutation on workingOrder array
-        const itemsToMove = draggedList.map(idx => pageMatrixWorkingOrder[idx]);
-        const remaining = pageMatrixWorkingOrder.filter((_, idx) => !draggedList.includes(idx));
-
-        const targetItem = pageMatrixWorkingOrder[dropTargetWorkIdx];
-        let targetIdxInRemaining = remaining.indexOf(targetItem);
-        if (targetIdxInRemaining === -1) targetIdxInRemaining = 0;
-
-        const insertIdx = dropAfter ? targetIdxInRemaining + 1 : targetIdxInRemaining;
-        remaining.splice(insertIdx, 0, ...itemsToMove);
-        pageMatrixWorkingOrder = remaining;
-
-        // Re-select moved items at their new indices
-        pageMatrixSelectedIndices.clear();
-        for (let i = insertIdx; i < insertIdx + itemsToMove.length; i++) {
-          pageMatrixSelectedIndices.add(i);
-        }
-        pageMatrixLastClickedIndex = insertIdx;
-
-        renderPageMatrixGrid();
-      });
-
-      // Preview container & thumbnail snapshot
       const preview = document.createElement('div');
       preview.className = 'matrix-card-preview';
-
       const matrixCanvas = document.createElement('canvas');
       preview.appendChild(matrixCanvas);
       card.appendChild(preview);
 
-      // Footer with sequential badge and original page label
       const footer = document.createElement('div');
       footer.className = 'matrix-card-footer';
-
       const label = document.createElement('span');
       label.innerText = `Page ${origIdx + 1}`;
       footer.appendChild(label);
-
       const seqBadge = document.createElement('span');
       seqBadge.className = 'matrix-card-badge';
       seqBadge.innerText = `#${workIdx + 1}`;
       footer.appendChild(seqBadge);
-
       card.appendChild(footer);
       grid.appendChild(card);
 
-      // Fast image render: copy from existing sidebar thumbnail canvas if available, or fetch via engine
-      const overlayFabricContent = () => {
-        if (pageModel.fabricCanvas && pageModel.fabricCanvas.getObjects().length > 0) {
-          const lowerEl = pageModel.fabricCanvas.lowerCanvasEl;
-          if (lowerEl && lowerEl.width > 0 && lowerEl.height > 0) {
-            const ctx = matrixCanvas.getContext('2d');
-            ctx.drawImage(lowerEl, 0, 0, lowerEl.width, lowerEl.height, 0, 0, matrixCanvas.width, matrixCanvas.height);
-          }
-        }
-      };
-
-      const existingThumbCard = document.querySelector(`.thumbnail-card[data-index="${origIdx}"] canvas`);
-      if (existingThumbCard && existingThumbCard.width > 0 && existingThumbCard.height > 0) {
-        matrixCanvas.width = existingThumbCard.width;
-        matrixCanvas.height = existingThumbCard.height;
-        const ctx = matrixCanvas.getContext('2d');
-        // Sidebar thumbnail canvas already includes the rendered Fabric overlay; do not double-draw it.
-        ctx.drawImage(existingThumbCard, 0, 0);
-      } else if (!pageModel.isBlank && (pageModel.sourcePdfBytes || pageModel.pdfjsDoc || pageModel.serverDocId)) {
-        engine.getPDFJSPage(pageModel).then(pdfjsPage => {
-          if (!pdfjsPage) return;
-          const viewport = pdfjsPage.getViewport({ scale: 0.28, rotation: pageModel.rotation });
-          matrixCanvas.width = viewport.width;
-          matrixCanvas.height = viewport.height;
-          const ctx = matrixCanvas.getContext('2d');
-          const renderTask = pdfjsPage.render({
-            canvasContext: ctx,
-            viewport: viewport,
-            annotationMode: (window.pdfjsLib && window.pdfjsLib.AnnotationMode ? window.pdfjsLib.AnnotationMode.DISABLE : 0)
-          });
-          const renderPromise = (renderTask.promise || Promise.resolve()).then(() => (
-            typeof window._paintPdfSignatureWidgets === 'function'
-              ? window._paintPdfSignatureWidgets(pdfjsPage, ctx, viewport)
-              : 0
-          ));
-          renderPromise.then(() => {
-            overlayFabricContent();
-          }).catch(() => {});
-        }).catch(err => {
-          console.warn('[Page Matrix] Thumbnail preview notice:', err);
-        });
-      } else {
-        const aspect = (pageModel.width && pageModel.height) ? (pageModel.width / pageModel.height) : (595.28 / 841.89);
-        matrixCanvas.height = 190;
-        matrixCanvas.width = Math.round(190 * aspect);
-        const ctx = matrixCanvas.getContext('2d');
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, matrixCanvas.width, matrixCanvas.height);
-        overlayFabricContent();
-      }
+      populateMatrixCardPreview(card, matrixCanvas, pageModel, origIdx, myGen, matrixJobsByCard, enqueueMatrixRender);
     });
+
+    if (scrollHost && prevScrollTop > 0) {
+      scrollHost.scrollTop = prevScrollTop;
+    }
   }
 
   // Cancel button hook
@@ -20929,7 +21024,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btnCancelPageMatrix.addEventListener('click', closePageArrangementMatrix);
   }
 
-  // Done button hook: Full-Stack Reorder + Fabric Canvas Identity Realignment and Serialization Remapping
+  // Done button hook: Full-Stack Reorder + Fabric Canvas Identity
   const btnDonePageMatrix = document.getElementById('btn-done-page-matrix');
   if (btnDonePageMatrix) {
     btnDonePageMatrix.addEventListener('click', async () => {
@@ -20951,7 +21046,7 @@ document.addEventListener('DOMContentLoaded', () => {
       showToast('Reordering document & realigning interactive canvases...', 'info', 3000);
 
       try {
-        // 1. Serialization snapshot of all Fabric canvas tracking trees BEFORE mutation
+        // 1. Serialization snapshot of all Fabric canvas tracking trees
         const canvasJsonTrees = engine.pages.map(pageModel => {
           if (pageModel && pageModel.fabricCanvas) {
             try {
@@ -21053,15 +21148,15 @@ document.addEventListener('DOMContentLoaded', () => {
           window.InlineTextEditor.pageSpansCache = newSpans;
         }
 
-        // Reorder engine.pages
+        // Reorder engine.pages & sync to server streaming manifest
         engine.reorderPagesByMapping(pageMatrixWorkingOrder);
+        if (window.StreamingMemoryManager && window.StreamingMemoryManager.activeServerDocId) {
+          await window.StreamingMemoryManager.syncStructureOp('reorder', { mapping: [...pageMatrixWorkingOrder] });
+        }
 
-        // CRITICAL ROOT-CAUSE FIX FOR BUG 5:
-        // Synchronize newly reordered PDF bytes into PDF.js engine.
-        // Clears pdfjsDocCache, loads new pdfjsDoc, deletes stale cached pdfjsPage on each page,
-        // and assigns new originalPageIndex (0, 1, 2, ...) matching the reordered PDF!
+        // ROOT-CAUSE FIX FOR BUG 5:
         if (typeof engine.applyNewPdfBytes === 'function') {
-          await engine.applyNewPdfBytes(newBuffer);
+          await engine.applyNewPdfBytes(newBuffer, undefined, null, { fromServerDelta: true });
         } else {
           engine.pages.forEach((p, idx) => {
             delete p.pdfjsPage;
@@ -21070,7 +21165,7 @@ document.addEventListener('DOMContentLoaded', () => {
           });
         }
 
-        // Force background PDF canvas re-render across all wrappers from the fresh pdfjsDoc
+        // Force background PDF canvas re-render across all wrappers from the
         document.querySelectorAll('.page-wrapper').forEach(pw => {
           pw._renderedZoom = null;
           pw._renderedRotation = null;
@@ -21108,26 +21203,12 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ═════════════════════════════════════════════════════════════════════════════
-  // FANCY UNIFIED SELECT & MOVE CONTROLLER
-  // Selects native PDF text (full or partial words), images, vector graphics,
-  // inserted Fabric objects, committed tables, or any combination, highlights
-  // exact space footprint, and moves across the same page or other pages with
-  // smooth viewport auto-scroll, alignment snap guides, and single-step Undo/Redo.
-  // ═════════════════════════════════════════════════════════════════════════════
   const SelectMoveTool = (() => {
     let isActive = false;
     let isCommitting = false;
     let operationMode = 'move'; // 'move' | 'copy'
     let selection = null;
     // selection = {
-    //   pageIndex, unionRect: { x0, y0, x1, y1, w, h },
-    //   clipRects: [{ x0, y0, x1, y1 }],
-    //   fabricObjects: [],
-    //   tables: [],
-    //   nativeImages: [],
-    //   hasNativeMove: bool,
-    //   summary: string
-    // }
     let boxEl = null;
     let marqueeEl = null;
     let dragState = null;
@@ -21286,7 +21367,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (sr.right < mScreenLeft || sr.left > mScreenRight || sr.bottom < mScreenTop || sr.top > mScreenBottom) {
           continue;
         }
-        // Walk exact character rects inside this overlapping span so partial-word / partial-line selection is exact
+        // Walk exact character rects inside this overlapping span so
         const walker = document.createTreeWalker(span, NodeFilter.SHOW_TEXT, null);
         let tNode;
         while ((tNode = walker.nextNode())) {
@@ -21424,7 +21505,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return parts.join(' + ');
     }
 
-    function buildSelectionFromMarquee(pageIndex, rawRect) {
+    function buildSelectionFromMarquee(pageIndex, rawRect, altKey = false) {
       const pageModel = engine && engine.pages ? engine.pages[pageIndex] : null;
       const pageWrapper = getPageWrapper(pageIndex);
       if (!pageModel || !pageWrapper) return null;
@@ -21441,7 +21522,7 @@ document.addEventListener('DOMContentLoaded', () => {
       // 1. Fabric Objects intersecting marquee
       const fabricObjects = [];
       const fc = pageModel.fabricCanvas;
-      if (fc) {
+      if (fc && !altKey) {
         fc.getObjects().forEach(o => {
           if (!o || o.visible === false || o.isCommentMarkup) return;
           const b = getCanonicalObjectBounds(o);
@@ -21450,6 +21531,28 @@ document.addEventListener('DOMContentLoaded', () => {
             fabricObjects.push({ obj: o, rect: r });
           }
         });
+      }
+
+      // Strict Top-Layer Isolation
+      const movedLayersHit = fabricObjects.filter(f => f.obj && f.obj.isMovedPdfLayer);
+      if (!altKey && movedLayersHit.length > 0) {
+        const unionTop = computeUnionRect(movedLayersHit.map(f => f.rect));
+        if (unionTop) {
+          return {
+            pageIndex,
+            unionRect: unionTop,
+            clipRects: [],
+            hasNativeGraphics: false,
+            selectionScope: 'text',
+            fabricObjects: movedLayersHit.map(f => f.obj),
+            tables: [],
+            nativeImages: [],
+            textCount: 0,
+            hasNativeMove: false,
+            isTopLayerSelection: true,
+            summary: movedLayersHit.length === 1 ? 'Top Layer' : `${movedLayersHit.length} Top Layers`
+          };
+        }
       }
 
       // 2. Committed Tables intersecting marquee
@@ -21465,7 +21568,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
       }
 
-      // 3. Native PDF Images intersecting marquee (skip full-page background scans)
+      // 3. Native PDF Images intersecting marquee
       const nativeImages = [];
       const pageW = metrics.pageW;
       const pageH = metrics.pageH;
@@ -21483,7 +21586,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
       }
 
-      // 4. Native PDF Text (character-accurate!) intersecting marquee (excluding text inside selected committed tables)
+      // 4. Native PDF Text (character-accurate) intersecting marquee
       const allTextRects = extractNativeTextRectsInMarquee(pageWrapper, metrics, marqueePdf);
       const textRectsOutsideTables = allTextRects.filter(tr => !tables.some(t => rectsIntersect(tr, t.rect)));
 
@@ -21498,7 +21601,7 @@ document.addEventListener('DOMContentLoaded', () => {
       // Build native clipRects for /api/move-pdf-region
       const clipRects = [];
       if (hasNativeGraphics) {
-        // Keep full marquee bounds + any full selected table/image bounds that extend slightly beyond marquee
+        // Keep full marquee bounds + any full selected table/image bounds
         const nativeUnionParts = [marqueePdf, ...tables.map(t => t.rect), ...nativeImages];
         const mergedNative = computeUnionRect(nativeUnionParts);
         if (mergedNative) {
@@ -21540,7 +21643,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return sel;
     }
 
-    function buildSelectionFromClick(pageIndex, clientX, clientY, shiftKey = false) {
+    function buildSelectionFromClick(pageIndex, clientX, clientY, shiftKey = false, altKey = false) {
       const pageModel = engine && engine.pages ? engine.pages[pageIndex] : null;
       const pageWrapper = getPageWrapper(pageIndex);
       if (!pageModel || !pageWrapper) return null;
@@ -21563,7 +21666,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       let hitFabric = null;
       const fc = pageModel.fabricCanvas;
-      if (!hitTable && fc) {
+      if (!hitTable && !altKey && fc) {
         const objs = fc.getObjects();
         for (let i = objs.length - 1; i >= 0; i--) {
           const o = objs[i];
@@ -21577,7 +21680,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
-      // Shift+Click merges additional Fabric object or Table into the active selection on the same page
+      // Shift+Click merges additional Fabric object or Table into the
       if (shiftKey && selection && selection.pageIndex === pageIndex && (hitFabric || hitTable)) {
         const nextFabrics = [...selection.fabricObjects];
         const nextTables = [...selection.tables];
@@ -21636,6 +21739,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       if (hitFabric) {
+        const isTopLayer = Boolean(hitFabric.obj && hitFabric.obj.isMovedPdfLayer);
         const sel = {
           pageIndex,
           unionRect: { ...hitFabric.rect, w: hitFabric.rect.x1 - hitFabric.rect.x0, h: hitFabric.rect.y1 - hitFabric.rect.y0 },
@@ -21646,7 +21750,8 @@ document.addEventListener('DOMContentLoaded', () => {
           textCount: 0,
           hasNativeGraphics: false,
           hasNativeMove: false,
-          summary: 'Object'
+          isTopLayerSelection: isTopLayer,
+          summary: isTopLayer ? 'Top Layer' : 'Object'
         };
         return sel;
       }
@@ -21738,10 +21843,28 @@ document.addEventListener('DOMContentLoaded', () => {
       const hPt = Math.round(u.h);
       const showScopeToggle = Boolean(selection.hasNativeMove && (selection.hasNativeGraphics || selection.summary.toLowerCase().includes('box') || selection.summary.toLowerCase().includes('region') || selection.summary.toLowerCase().includes('mixed')));
       const curScope = selection.selectionScope || (selection.hasNativeGraphics ? 'box' : 'text');
+      const hasTopLayerSel = Boolean(selection.fabricObjects && selection.fabricObjects.length > 0 && !selection.hasNativeMove);
+      const isLayeredOverlapMode = (selection.overlapMode || 'layer') !== 'merge';
+      const showLayerModeToggle = Boolean(selection.hasNativeMove && curScope === 'text');
       headerBar.innerHTML = `
         <span>${escapeHtml(selection.summary)}</span>
         <span class="select-move-dim-tag" title="Space required for this selection">${wPt} &times; ${hPt} pt</span>
         <span class="select-move-bar-sep"></span>
+        ${hasTopLayerSel ? `
+        <button type="button" class="select-move-mode-btn btn-layer-below" title="Select the underlying PDF text/object layer underneath (or Alt+Click)">
+          <span>&darr; Layer Below</span>
+        </button>
+        <span class="select-move-bar-sep"></span>
+        ` : ''}
+        ${showLayerModeToggle ? `
+        <button type="button" class="select-move-mode-btn btn-overlap-layer${isLayeredOverlapMode ? ' is-active' : ''}" title="Keep overlapping moved text as an independent top layer (never merges/cuts text underneath)">
+          <span>Layered</span>
+        </button>
+        <button type="button" class="select-move-mode-btn btn-overlap-merge${!isLayeredOverlapMode ? ' is-active' : ''}" title="Merge moved text into an overlapping paragraph">
+          <span>Merge</span>
+        </button>
+        <span class="select-move-bar-sep"></span>
+        ` : ''}
         ${showScopeToggle ? `
         <button type="button" class="select-move-mode-btn btn-scope-box${curScope === 'box' ? ' is-active' : ''}" data-scope="box" title="Move or copy both the Box/Card container AND the text inside">
           <span>Box + Text</span>
@@ -21765,6 +21888,47 @@ document.addEventListener('DOMContentLoaded', () => {
         <button type="button" class="select-move-clear-btn" title="Clear selection (Esc)">&times;</button>
       `;
       el.appendChild(headerBar);
+
+      const layerBelowBtn = headerBar.querySelector('.btn-layer-below');
+      if (layerBelowBtn) {
+        layerBelowBtn.addEventListener('mousedown', (ev) => { ev.stopPropagation(); ev.preventDefault(); });
+        layerBelowBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          ev.preventDefault();
+          const pIdxL = selection.pageIndex;
+          const uL = selection.unionRect;
+          const underSel = buildSelectionFromMarquee(pIdxL, uL, true);
+          if (underSel) {
+            selection = underSel;
+            renderSelectionBox();
+            showToast('Selected underlying PDF layer (top layer left untouched)', 'info', 2400);
+          } else {
+            showToast('No underlying text or object found directly beneath this layer.', 'info', 2200);
+          }
+        });
+      }
+      const overlapLayerBtn = headerBar.querySelector('.btn-overlap-layer');
+      const overlapMergeBtn = headerBar.querySelector('.btn-overlap-merge');
+      if (overlapLayerBtn) {
+        overlapLayerBtn.addEventListener('mousedown', (ev) => { ev.stopPropagation(); ev.preventDefault(); });
+        overlapLayerBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          ev.preventDefault();
+          selection.overlapMode = 'layer';
+          renderSelectionBox();
+          showToast('Layered Move: overlapping drops stay on an independent top layer', 'info', 2200);
+        });
+      }
+      if (overlapMergeBtn) {
+        overlapMergeBtn.addEventListener('mousedown', (ev) => { ev.stopPropagation(); ev.preventDefault(); });
+        overlapMergeBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          ev.preventDefault();
+          selection.overlapMode = 'merge';
+          renderSelectionBox();
+          showToast('Merge Mode: dropping onto a paragraph appends & reflows into it', 'info', 2200);
+        });
+      }
 
       const scopeBoxBtn = headerBar.querySelector('.btn-scope-box');
       const scopeTextBtn = headerBar.querySelector('.btn-scope-text');
@@ -21940,7 +22104,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
       }
 
-      // Sample native text span edges on target page (capped to 80 spans for 60fps speed)
+      // Sample native text span edges on target page
       const textLayer = pageWrapper.querySelector('.textLayer');
       if (textLayer) {
         const spans = textLayer.querySelectorAll('span');
@@ -22127,7 +22291,7 @@ document.addEventListener('DOMContentLoaded', () => {
         dragState.targetX0 = dstX0;
         dragState.targetY0 = dstY0;
 
-        // Render green drop footprint preview + pink alignment snap guides on target page
+        // Render green drop footprint preview + pink alignment snap guides on
         clearGuidesAndDrop();
 
         const dropEl = document.createElement('div');
@@ -22265,7 +22429,8 @@ document.addEventListener('DOMContentLoaded', () => {
           }, [
             'isHighlightObject', 'highlightColor', 'isRedactionObject', 'isWatermark',
             'isUnderlineObject', 'isStrikethroughObject', 'isImageUnderline', 'isImageStrikethrough',
-            'isPromotedPdfImage', 'annotationId', 'highlightGroupId'
+            'isPromotedPdfImage', 'annotationId', 'highlightGroupId',
+            'isMovedPdfLayer', 'pdfLayerId', 'pdfLayerKind'
           ]);
         } catch (_) {
           resolve(null);
@@ -22304,18 +22469,49 @@ document.addEventListener('DOMContentLoaded', () => {
         let nextSelectedTables = selection.tables;
         let nextSelectedFabrics = selection.fabricObjects;
 
-        // 1. Move or Copy Native PDF content & committed tables via PyMuPDF backend
+        // 1. Move or Copy Native PDF content & committed tables via PyMuPDF
         let usedStreamingRegionDelta = false;
         let streamingStructuralChanged = false;
         let mergedParagraphResult = false;
         let mergedParagraphBounds = null;
+        let layeredTextResult = null;
         if (selection.hasNativeMove && selection.clipRects.length > 0) {
           const smmMove = window.StreamingMemoryManager;
           const activePwd = (engine.docSecurity && engine.docSecurity.currentPassword) || null;
           const canStreamMove = Boolean(smmMove && smmMove.isStreamingEnabled() && smmMove.activeServerDocId && srcModel.pageUid && dstModel.pageUid && !activePwd && selection.tables.length === 0);
 
+          // Detect whether destination drop overlaps existing text on dstPage
+          const effScopeBase = selection.selectionScope || (selection.hasNativeGraphics ? 'box' : 'text');
+          let shouldKeepAsLayer = false;
+          if (!isDelete && effScopeBase === 'text' && (selection.overlapMode || 'layer') !== 'merge') {
+            try {
+              const dstWrapChk = getPageWrapper(targetPageIndex);
+              const dstMetricsChk = dstWrapChk ? getPageMetrics(dstWrapChk, dstModel) : null;
+              if (dstWrapChk && dstMetricsChk) {
+                const dropProbe = {
+                  x0: Math.max(0, targetX0 - 4),
+                  y0: Math.max(0, targetY0 - 4),
+                  x1: Math.min(dstMetricsChk.pageW, targetX0 + Math.max(12, u.w) + 4),
+                  y1: Math.min(dstMetricsChk.pageH, targetY0 + Math.max(10, u.h) + 4)
+                };
+                const existingAtDrop = extractNativeTextRectsInMarquee(dstWrapChk, dstMetricsChk, dropProbe);
+                // Ignore self-overlap when merely nudging text slightly on the same page
+                const overlapsOther = existingAtDrop.some(er => {
+                  if (targetPageIndex !== srcPageIndex) return true;
+                  return !selection.clipRects.some(cr => {
+                    const ix = Math.max(0, Math.min(er.x1, cr.x1) - Math.max(er.x0, cr.x0));
+                    const iy = Math.max(0, Math.min(er.y1, cr.y1) - Math.max(er.y0, cr.y0));
+                    const area = Math.max(1, (er.x1 - er.x0) * (er.y1 - er.y0));
+                    return (ix * iy) / area >= 0.65;
+                  });
+                });
+                if (overlapsOther) shouldKeepAsLayer = true;
+              }
+            } catch (_) {}
+          }
+
           if (canStreamMove) {
-            const effScope = selection.selectionScope || (selection.hasNativeGraphics ? 'box' : 'text');
+            const effScope = effScopeBase;
             const deltaPayload = {
               docId: smmMove.activeServerDocId,
               sourcePageUid: srcModel.pageUid,
@@ -22325,6 +22521,7 @@ document.addEventListener('DOMContentLoaded', () => {
               mode: effectiveMode,
               selectionScope: effScope,
               includeVectors: effScope === 'box',
+              keepAsLayer: shouldKeepAsLayer,
               hasTables: false,
               clipRects: selection.clipRects.map(r => [r.x0, r.y0, r.x1, r.y1]),
               unionRect: [u.x0, u.y0, u.x1, u.y1],
@@ -22340,6 +22537,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!resp.ok || !data.success) {
               throw new Error(data.error || `Failed to ${effectiveMode} selected PDF region.`);
             }
+            if (data.layeredText && data.layeredText.text) layeredTextResult = data.layeredText;
             if (data.mergedParagraph) {
               mergedParagraphResult = true;
               if (Array.isArray(data.mergedBounds) && data.mergedBounds.length === 4) {
@@ -22356,12 +22554,12 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!syncBuf) throw new Error('Unable to read synchronized PDF document buffer.');
             prePdfBytes = syncBuf.slice(0);
 
-            // Preserve destination page clean pre-table base snapshot before placing any table onto it
+            // Preserve destination page clean pre-table base snapshot before
             if (selection.tables.length > 0 && !dstModel.baseSinglePageBytes) {
               dstModel.baseSinglePageBytes = await extractSinglePageBytesForTable(prePdfBytes, targetPageIndex);
             }
 
-            const effScopeLegacy = selection.selectionScope || (selection.hasNativeGraphics ? 'box' : 'text');
+            const effScopeLegacy = effScopeBase;
             const payload = {
               pdf_base64: engine.arrayBufferToBase64(syncBuf),
               sourcePageIndex: srcPageIndex,
@@ -22369,6 +22567,7 @@ document.addEventListener('DOMContentLoaded', () => {
               mode: effectiveMode,
               selectionScope: effScopeLegacy,
               includeVectors: effScopeLegacy === 'box',
+              keepAsLayer: shouldKeepAsLayer,
               hasTables: selection.tables.length > 0,
               clipRects: selection.clipRects.map(r => [r.x0, r.y0, r.x1, r.y1]),
               unionRect: [u.x0, u.y0, u.x1, u.y1],
@@ -22387,6 +22586,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!resp.ok || !data.success || !b64) {
               throw new Error(data.error || `Failed to ${effectiveMode} selected PDF region.`);
             }
+            if (data.layeredText && data.layeredText.text) layeredTextResult = data.layeredText;
             if (data.mergedParagraph) {
               mergedParagraphResult = true;
               if (Array.isArray(data.mergedBounds) && data.mergedBounds.length === 4) {
@@ -22401,7 +22601,7 @@ document.addEventListener('DOMContentLoaded', () => {
             await engine.applyNewPdfBytes(newBytes.buffer, targetPageIndex);
           }
 
-          // Invalidate cached inline-text spans + useEditorStore baseline and force fresh PDF.js canvas + textLayer repaint
+          // Invalidate cached inline-text spans + useEditorStore baseline and
           if (window.InlineTextEditor) {
             if (typeof window.InlineTextEditor.clearPageCache === 'function') {
               window.InlineTextEditor.clearPageCache(srcPageIndex);
@@ -22446,7 +22646,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             nextSelectedTables = clonedList;
           } else {
-            // Relocate committed table metadata records so Move / Edit hover button tracks exact new position
+            // Relocate committed table metadata records so Move / Edit hover
             selection.tables.forEach(tbl => {
               const prevBounds = { ...tbl.data.bounds };
               const newBounds = {
@@ -22476,7 +22676,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
 
-        // 2. Move or Copy selected Fabric objects (same-page or cross-page!)
+        // 2. Move or Copy selected Fabric objects (same-page or cross-page)
         if (selection.fabricObjects.length > 0) {
           const srcFC = srcModel.fabricCanvas;
           const dstFC = dstModel.fabricCanvas;
@@ -22526,7 +22726,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
 
-        // 3. Relocate comments linked to moved Fabric objects or clips (only in Move mode; Copy leaves source comments intact)
+        // 3. Relocate comments linked to moved Fabric objects or clips
         if (!isCopy) {
           const srcComments = pageComments[srcPageIndex] || [];
           const movedComments = srcComments.filter(cmt => {
@@ -22581,7 +22781,7 @@ document.addEventListener('DOMContentLoaded', () => {
           });
         }
 
-        // 4. Repaint affected PDF pages, comments, thumbnails, and table hover boundaries
+        // 4. Repaint affected PDF pages, comments, thumbnails, and table
         if (selection.hasNativeMove) {
           if (streamingStructuralChanged && typeof renderAllPages === 'function') {
             await renderAllPages(true);
@@ -22606,7 +22806,7 @@ document.addEventListener('DOMContentLoaded', () => {
           window.InteractiveTableOverlay.renderInsertedTableBoundaries();
         }
 
-        // Re-ensure Select mode canvas pointer-events stay cleanly disabled after page re-render
+        // Re-ensure Select mode canvas pointer-events stay cleanly disabled
         if (isActive) {
           engine.pages.forEach(p => {
             if (p.fabricCanvas && p.fabricCanvas.wrapperEl) {
@@ -22614,6 +22814,35 @@ document.addEventListener('DOMContentLoaded', () => {
               p.fabricCanvas.wrapperEl.style.pointerEvents = 'none';
             }
           });
+        }
+
+        // Mount independent top-zIndex Fabric layer when moved text
+        let createdTopLayer = null;
+        if (layeredTextResult && dstModel && dstModel.fabricCanvas && typeof fabric !== 'undefined') {
+          const lt = layeredTextResult;
+          const lW = Math.max(48, (lt.bbox[2] - lt.bbox[0]) + 14);
+          const layerTb = new fabric.Textbox(lt.text, {
+            left: lt.bbox[0],
+            top: lt.bbox[1],
+            width: lW,
+            fontSize: lt.fontSize || 12,
+            fontFamily: lt.fontFamily || 'Helvetica',
+            fontWeight: lt.isBold ? 'bold' : 'normal',
+            fontStyle: lt.isItalic ? 'italic' : 'normal',
+            fill: lt.color || '#0f172a',
+            backgroundColor: 'rgba(255,255,255,0)',
+            editable: true
+          });
+          layerTb.id = lt.layerId || ('layer_' + Date.now());
+          layerTb.isMovedPdfLayer = true;
+          layerTb.pdfLayerId = layerTb.id;
+          layerTb.pdfLayerKind = 'moved-text';
+          dstModel.fabricCanvas.add(layerTb);
+          layerTb.setCoords();
+          dstModel.fabricCanvas.renderAll();
+          fabricCopies.push({ obj: layerTb, dstPageIndex: targetPageIndex });
+          nextSelectedFabrics = [layerTb];
+          createdTopLayer = layerTb;
         }
 
         // 5. Record single unified Undo/Redo entry
@@ -22624,7 +22853,7 @@ document.addEventListener('DOMContentLoaded', () => {
           pageIndex: targetPageIndex,
           sourcePageIndex: srcPageIndex,
           targetPageIndex,
-          summary: selection.summary,
+          summary: createdTopLayer ? 'Top Layer' : selection.summary,
           usedStreamingRegionDelta,
           prePdfBytes,
           postPdfBytes,
@@ -22635,9 +22864,14 @@ document.addEventListener('DOMContentLoaded', () => {
           commentMoves
         });
 
-        // 6. Keep selection highlighted at destination (or updated merged paragraph bounds!)
+        // 6. Keep selection highlighted at destination
         operationMode = 'move';
-        const nextUnion = (mergedParagraphResult && mergedParagraphBounds)
+        const nextUnion = createdTopLayer
+          ? (() => {
+              const b = getCanonicalObjectBounds(createdTopLayer);
+              return { x0: b.left, y0: b.top, x1: b.left + b.width, y1: b.top + b.height, w: b.width, h: b.height };
+            })()
+          : (mergedParagraphResult && mergedParagraphBounds)
           ? {
               x0: mergedParagraphBounds[0],
               y0: mergedParagraphBounds[1],
@@ -22654,7 +22888,9 @@ document.addEventListener('DOMContentLoaded', () => {
               w: u.w,
               h: u.h
             };
-        const nextClips = (mergedParagraphResult && mergedParagraphBounds)
+        const nextClips = createdTopLayer
+          ? []
+          : (mergedParagraphResult && mergedParagraphBounds)
           ? [{ x0: mergedParagraphBounds[0], y0: mergedParagraphBounds[1], x1: mergedParagraphBounds[2], y1: mergedParagraphBounds[3] }]
           : selection.clipRects.map(r => ({
               x0: r.x0 + dx,
@@ -22669,7 +22905,10 @@ document.addEventListener('DOMContentLoaded', () => {
           tables: nextSelectedTables,
           unionRect: nextUnion,
           clipRects: nextClips,
-          nativeImages: selection.nativeImages.map(r => ({
+          hasNativeMove: createdTopLayer ? false : selection.hasNativeMove,
+          isTopLayerSelection: Boolean(createdTopLayer),
+          summary: createdTopLayer ? 'Top Layer' : selection.summary,
+          nativeImages: createdTopLayer ? [] : selection.nativeImages.map(r => ({
             x0: r.x0 + dx,
             y0: r.y0 + dy,
             x1: r.x1 + dx,
@@ -22679,12 +22918,14 @@ document.addEventListener('DOMContentLoaded', () => {
         renderSelectionBox();
 
         const actionVerb = isCopy ? 'Copied' : 'Moved';
-        const destMsg = mergedParagraphResult
+        const destMsg = createdTopLayer
+          ? `Placed as independent top layer on Page ${targetPageIndex + 1} (underlying text untouched; click "↓ Layer Below" or Alt+Click to pick underlying layer)`
+          : mergedParagraphResult
           ? `Merged paragraph cleanly into existing paragraph on Page ${targetPageIndex + 1} (Ctrl+Z to Undo)`
           : ((srcPageIndex === targetPageIndex)
             ? `${actionVerb} ${selection.summary} on Page ${targetPageIndex + 1}`
             : `${actionVerb} ${selection.summary} from Page ${srcPageIndex + 1} to Page ${targetPageIndex + 1}`);
-        showToast(destMsg, 'success', 2800);
+        showToast(destMsg, 'success', 3200);
         return true;
       } catch (err) {
         console.error('[SelectMoveTool] Commit failed:', err);
@@ -22868,13 +23109,13 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // Bind page-level marquee / click selection listeners via capture delegation on #pages-container
+    // Bind page-level marquee / click selection listeners via capture
     if (pagesContainer) {
       pagesContainer.addEventListener('mousedown', (e) => {
         if (!isActive || isCommitting || e.button !== 0) return;
         const tgt = e.target instanceof Element ? e.target : null;
         if (!tgt) return;
-        // Clicking inside existing highlighted selection box is handled by boxEl's own mousedown (starts drag)
+        // Clicking inside existing highlighted selection box is handled by
         if (tgt.closest('.select-move-box') || tgt.closest('.adobe-comment-card-popup') || tgt.closest('.interactive-table-container')) {
           return;
         }
@@ -22925,6 +23166,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (mEl.parentNode) mEl.parentNode.removeChild(mEl);
           marqueeEl = null;
 
+          const altHeld = Boolean(ue.altKey || e.altKey);
           if (isMarquee) {
             const endPdf = clientToPdf(ue.clientX, ue.clientY, metrics);
             const nextSel = buildSelectionFromMarquee(pageIndex, {
@@ -22932,7 +23174,7 @@ document.addEventListener('DOMContentLoaded', () => {
               y0: startPdf.y,
               x1: endPdf.x,
               y1: endPdf.y
-            });
+            }, altHeld);
             if (nextSel) {
               operationMode = 'move';
               selection = nextSel;
@@ -22942,7 +23184,7 @@ document.addEventListener('DOMContentLoaded', () => {
               showToast('No text, image, table, or object found in selected area.', 'info', 2000);
             }
           } else {
-            const nextSel = buildSelectionFromClick(pageIndex, ue.clientX, ue.clientY, shiftHeld);
+            const nextSel = buildSelectionFromClick(pageIndex, ue.clientX, ue.clientY, shiftHeld, altHeld);
             if (nextSel) {
               if (!shiftHeld) operationMode = 'move';
               selection = nextSel;
@@ -22958,7 +23200,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }, true);
     }
 
-    // Keyboard shortcuts: Ctrl+C (Copy mode), Ctrl+V (paste copy on active page), Arrow-key nudging
+    // Keyboard shortcuts: Ctrl+C (Copy mode), Ctrl+V (paste copy on
     document.addEventListener('keydown', (e) => {
       if (!isActive || !selection || isCommitting) return;
       const tag = document.activeElement && document.activeElement.tagName;
@@ -23061,10 +23303,7 @@ document.addEventListener('DOMContentLoaded', () => {
   })();
   window.SelectMoveTool = SelectMoveTool;
 
-  // =========================================================================
   // OPTION 1: ULTRA-SLIM TOP MENU BAR, PASTEL DROPDOWNS, ACTIVE TOOL PILL
-  // & UNIFIED CUT / COPY / PASTE ACTIONS
-  // =========================================================================
   let clipboardRegionMode = null; // 'copy' | 'cut' | null
   let copiedPlainText = '';
 
@@ -23095,12 +23334,12 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function updateActiveToolPill() {
-    // Keep top-bar dynamic text pill permanently hidden (Item #19)
+    // Keep top-bar dynamic text pill permanently hidden
     const pill = document.getElementById('active-tool-pill');
     if (pill) pill.style.display = 'none';
     document.querySelectorAll('.pro-menu-trigger.has-active-tool').forEach(t => t.classList.remove('has-active-tool'));
 
-    // Always sync active Blue highlight states on Row 2 WinWord quick tool buttons
+    // Always sync active Blue highlight states on Row 2 WinWord quick
     const wwSel = document.getElementById('btn-ww-select');
     const wwEd = document.getElementById('btn-ww-edit-text');
     const wwHl = document.getElementById('btn-ww-highlight');
@@ -23110,8 +23349,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const hasDoc = Boolean(engine && engine.pages && engine.pages.length > 0);
     const hlOn = hasDoc && ((isStickyAnnotationMode && activeAnnotationAction === 'highlight') || activeTool === 'highlight');
     const rdOn = hasDoc && ((isStickyAnnotationMode && activeAnnotationAction === 'redact') || activeTool === 'blackout');
-    if (wwSel) wwSel.classList.toggle('active', hasDoc && activeTool === 'selectMove');
-    if (wwEd) wwEd.classList.toggle('active', hasDoc && activeTool === 'editText');
+    const selOn = hasDoc && activeTool === 'selectMove';
+    const edOn = hasDoc && activeTool === 'editText';
+    if (wwSel) { wwSel.classList.toggle('active', selOn); wwSel.setAttribute('aria-pressed', selOn ? 'true' : 'false'); }
+    if (wwEd) { wwEd.classList.toggle('active', edOn); wwEd.setAttribute('aria-pressed', edOn ? 'true' : 'false'); }
+    const fpiSel = document.getElementById('fpi-select');
+    const fpiEd = document.getElementById('fpi-edit-text');
+    if (fpiSel) { fpiSel.classList.toggle('active', selOn); fpiSel.setAttribute('aria-pressed', selOn ? 'true' : 'false'); }
+    if (fpiEd) { fpiEd.classList.toggle('active', edOn); fpiEd.setAttribute('aria-pressed', edOn ? 'true' : 'false'); }
     if (wwHl) wwHl.classList.toggle('active', hlOn);
     if (ribHl) ribHl.classList.toggle('active', hlOn);
     if (ribRd) ribRd.classList.toggle('active', rdOn);
@@ -23275,7 +23520,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // 3. Editable DOM element (inline text box, comment card, table cell, input)
+    // 3. Editable DOM element
     const activeEl = document.activeElement;
     const isEditableDom = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.isContentEditable);
     const sel = window.getSelection ? window.getSelection() : null;
@@ -23290,7 +23535,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return true;
     }
 
-    // 4. Native PDF text selection -> directly cut the selected letter, word, line, or paragraph (with Clipboard + Undo)!
+    // 4. Native PDF text selection -> directly cut the selected letter
     const nativeCutInfo = (currentSelectedTextInfo && currentSelectedTextInfo.rectList && currentSelectedTextInfo.rectList.length > 0)
       ? currentSelectedTextInfo
       : (typeof getSelectionPdfRects === 'function' ? getSelectionPdfRects() : null);
@@ -23426,7 +23671,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const panel = anchor.querySelector('.pro-dropdown-panel');
       if (!trigger || !panel) return;
 
-      // Preserve active focus/selection (comments, textboxes, PDF text) when opening any menu
+      // Preserve active focus/selection (comments, textboxes, PDF text)
       trigger.addEventListener('mousedown', (e) => {
         e.preventDefault();
       });
@@ -23459,7 +23704,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       });
 
-      // Auto-close dropdown after clicking an action button (keep open for Formatting/Color sections)
+      // Auto-close dropdown after clicking an action button
       panel.addEventListener('click', (e) => {
         const btn = e.target && e.target.closest('button, label.pro-dd-item');
         if (!btn) return;
@@ -23500,7 +23745,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    // Preserve active text/object selection when clicking WinWord Row 2 formatting icons
+    // Preserve active text/object selection when clicking WinWord Row 2
     const wwBar = document.getElementById('winword-format-bar');
     if (wwBar) {
       wwBar.addEventListener('mousedown', (e) => {
@@ -23533,7 +23778,7 @@ document.addEventListener('DOMContentLoaded', () => {
     wireProxy('btn-pages-merge', 'btn-merge-pdf');
     wireProxy('btn-annotate-underline', 'btn-underline');
     wireProxy('btn-annotate-strike', 'btn-strikethrough');
-    // Backup clipboard buttons in Edit dropdown -> Row 2 WinWord ribbon buttons
+    // Backup clipboard buttons in Edit dropdown -> Row 2 WinWord ribbon
     wireProxy('btn-menu-cut', 'btn-edit-cut');
     wireProxy('btn-menu-copy', 'btn-edit-copy');
     wireProxy('btn-menu-paste', 'btn-edit-paste');
@@ -23545,7 +23790,7 @@ document.addEventListener('DOMContentLoaded', () => {
     wireProxy('btn-ribbon-highlight', 'btn-highlight');
     wireProxy('btn-ribbon-redact', 'btn-redact');
 
-    // Item #1c: Dedicated Area Highlight tool (freeform box over images/scans, rotation locked at 0°)
+    // c: Dedicated Area Highlight tool
     const btnAreaHighlight = document.getElementById('btn-area-highlight');
     if (btnAreaHighlight) {
       btnAreaHighlight.addEventListener('click', () => {
@@ -23562,7 +23807,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnAnnotateComment = document.getElementById('btn-annotate-comment');
     if (btnAnnotateComment) {
       btnAnnotateComment.addEventListener('click', () => {
-        // Always refresh live DOM selection first so copy/paste never leaves stale previous comment anchor (Item #33)
+        // Always refresh live DOM selection first so copy/paste never leaves
         try {
           const liveSel = window.getSelection ? window.getSelection() : null;
           if (liveSel && !liveSel.isCollapsed && liveSel.toString().trim()) {
@@ -23591,7 +23836,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Item #27: Apply Bullet Library prefix directly to selected native PDF text with full Undo!
+  // Apply Bullet Library prefix directly to selected native PDF text
   window._applyBulletToSelectedNativeText = async function(sym) {
     const info = currentSelectedTextInfo || captureCurrentTextSelection();
     if (!info || !info.pageModel || !info.rectList || info.rectList.length === 0 || !window.InlineTextEditor || !engine) {
@@ -23729,12 +23974,12 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   window.handleObjectSelection = handleObjectSelection;
 
-  // Initialize Option 1 Menu Bar, tooltips, and toolbar state on startup (disabled until document is opened)
+  // Initialize Option 1 Menu Bar, tooltips, and toolbar state on startup
   initProMenuBar();
   initFormattingTooltips();
   updateToolbarDocumentState();
 
-  // Auto-load document from URL query parameter (e.g. ?file=/tests/test_ui_sample.pdf)
+  // Auto-load document from URL query parameter (e.g
   const urlParams = new URLSearchParams(window.location.search);
   const fileParam = urlParams.get('file');
   if (fileParam) {

@@ -2,6 +2,37 @@
 
 All notable changes to PDF Master Editor Pro are documented in this file.
 
+## [0.2.2] - 2027-01-01 (Rich-Text Span Isolation, Interactive Batch Preview, Streaming Save Hardening & OpenSSF Supply-Chain)
+
+### Added & Enhanced
+- **Rich-Text Span Isolation & Fenced Edit Text (`js/inline-text-editor.js`, `server.py`):**
+  - Modifying color, font family, size, bold, italic, underline, or strikethrough on a selected sub-range or newly typed text inside **Edit Text** now splits runs cleanly and preserves surrounding spans' exact original styling in both the editor and the saved PDF content stream.
+  - Added container fences (`card`, `table_cell`, `header`, `footer`, `ocr`, `body`) so line/paragraph selection and `Ctrl+A` never bleed across adjacent bordered cards or tables.
+  - Updated active toolbar indicators so **Select** highlights in high-contrast Dark Blue and **Edit Text** highlights in Dark Purple across all Light/Dark themes.
+- **Interactive Multi-File Office / HTML / MD to PDF Preview (`js/office-suite.js`, `office_suite_engine.py`):**
+  - Upgraded the drag-and-drop preview into a responsive multi-document split grid with FLIP drag-to-reorder animations, drag-outside-to-remove, click-row-to-enlarge (`← Grid` toggle), and smooth 60fps edge auto-scrolling for 20+ file queues across both tiles and file-list rows.
+  - Isolated all modal drag/drop events so multi-file drops never leak to the main editor's global open-PDF confirmation dialog.
+  - Added graceful preview handling for legacy/ODF/RTF formats (invoking optional host LibreOffice when available) without HTTP 400 console errors.
+- **OCR-to-DOCX Editable Reconstruction (`commercial_features.py`, `layout_container_engine.py`):**
+  - Running **OCR — Make Searchable** and exporting to Word (`.docx`) now reconstructs OCR'd pages and embedded OCR'd objects into editable Word tables, styled cards/boxes, formatted paragraphs with sampled ink colors/weights, and clean non-text graphic cutouts while preserving vector borders and internal horizontal dividers.
+- **Viewport-Prioritized Page Arrangement Matrix (`js/app.js`):**
+  - Fixed blank thumbnail cards on large multi-page PDFs (e.g., 200+ merged pages) by tracking true sidebar paint state and rendering visible matrix cards first via a bounded 4-way `IntersectionObserver` LIFO queue with snapshot caching and zero-flash selection updates.
+- **Non-Destructive Layered Move & Windows Optional CLI Opt-In (`server.py`, `setup_windows.ps1`):**
+  - Overlapping text moved with **Select -> Move** now stays selectable as an independent layer instead of fusing permanently with underlying text.
+  - Added a license-compliant opt-in `winget` prompt in `setup_windows.ps1` for optional Tesseract OCR and QPDF CLIs (displaying Apache-2.0 license URLs and requiring explicit user consent).
+
+### Security, Reliability & Supply-Chain Hardening
+- **Streaming Save Parity & Vector Overlay Fidelity (`streaming_store.py`, `streaming_routes.py`, `js/streaming-memory-manager.js`, `js/pdf-editor-engine.js`, `js/commercial-features.js`):**
+  - Resolved GitHub Issue `#15` findings: enforced `expectedPages` state validation on save, synchronized page reorder / Undo / Redo / image delete mutations cleanly, eliminated sticky `clientDesynced` state after batch replace, preserved curved pen Bézier paths + `pathOffset`, baked `triangle`/`polygon`/`group`/rotated semi-transparent watermarks natively with `overlayWarnings`, fixed rotation after `overrideFile` and reset to `0°`, remapped TOC & internal `LINK_GOTO` links, supported Unicode (`₹`, Hindi) and textbox overflow, and enforced `finalize_upload` size integrity checks.
+- **Windows OOM Protection & Audit Failure Logging (`job_sandbox.py`, `commercial_features.py`, `office_suite_engine.py`):**
+  - Replaced large stdout pipes with temp-file IPC in `job_sandbox.py` and passed `use_layout=False` on PyMuPDF 2.3+ `find_tables()` via shared `layout_container_engine.safe_find_tables()`, eliminating Windows OOM crashes during DOCX/XLSX export.
+  - Recorded export/conversion failures consistently in both rolling server logs and the session Audit Ledger.
+- **OpenSSF Supply-Chain & Best Practices (`scorecard.yml`, `docker-publish.yml`, `codeql.yml`, `Dockerfile`):**
+  - Achieved **OpenSSF Best Practices Passing** (`#19104`), added automated **OpenSSF Scorecard** SARIF workflow, pinned Docker base image to an immutable SHA-256 digest, added dual-architecture (`amd64` + `arm64`) Trivy vulnerability scanning, and enabled Sigstore SLSA build provenance attestations.
+  - Removed unused imports, dead helpers, and duplicate table-finder code while verifying Cognitive Complexity `<= 15` on all new functions and `0` HIGH/MEDIUM security findings.
+
+---
+
 ## [0.2.1] - 2026-12-29 (SonarQube Cloud Security & Reliability Hardening + Ubuntu Systemd Fix)
 
 ### Security & Supply-Chain Hardening

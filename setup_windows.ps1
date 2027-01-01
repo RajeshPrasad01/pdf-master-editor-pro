@@ -2,7 +2,16 @@
 .SYNOPSIS
     Local setup script for PDF Master Editor Pro (v0.2) on Windows 10/11.
     Runs strictly in user space (does not install a Windows Service and does not require Administrator rights).
+.PARAMETER InstallOptionalTools
+    Optional switch to install missing third-party CLIs (Tesseract OCR & QPDF) via Windows winget.
+.PARAMETER AcceptThirdPartyLicenses
+    Required alongside -InstallOptionalTools for unattended installs to confirm acceptance of Apache-2.0 terms.
 #>
+[CmdletBinding()]
+param(
+    [switch]$InstallOptionalTools,
+    [switch]$AcceptThirdPartyLicenses
+)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
@@ -90,14 +99,94 @@ $tess = Get-Command tesseract -ErrorAction SilentlyContinue
 if ($tess) {
     Write-Host "  [OK] Tesseract OCR detected at $($tess.Source)" -ForegroundColor Green
 } else {
-    Write-Host "  [INFO] Optional Tesseract OCR CLI not found in PATH (Windows built-in OCR works for English; install UB-Mannheim Tesseract for Hindi/multi-language offline OCR)." -ForegroundColor DarkYellow
+    Write-Host "  [INFO] Optional Tesseract OCR CLI not found in PATH (Windows built-in OCR works for English; UB-Mannheim Tesseract enables Hindi/multi-language offline OCR)." -ForegroundColor DarkYellow
 }
 
 $qpdf = Get-Command qpdf -ErrorAction SilentlyContinue
 if ($qpdf) {
     Write-Host "  [OK] QPDF linearization CLI detected at $($qpdf.Source)" -ForegroundColor Green
 } else {
-    Write-Host "  [INFO] Optional QPDF CLI not found (streaming works without it; install qpdf for automatic Fast Web View linearization)." -ForegroundColor DarkYellow
+    Write-Host "  [INFO] Optional QPDF CLI not found (streaming works without it; QPDF enables automatic Fast Web View linearization)." -ForegroundColor DarkYellow
+}
+
+# ISS-088: License-compliant opt-in installer for missing optional external CLIs via Windows winget
+$missingOptionalTools = @()
+if (-not $tess) {
+    $missingOptionalTools += @{
+        Name       = "Tesseract OCR (UB-Mannheim)"
+        WingetId   = "UB-Mannheim.TesseractOCR"
+        License    = "Apache License 2.0"
+        LicenseUrl = "https://github.com/tesseract-ocr/tesseract/blob/main/LICENSE"
+        BinDir     = "C:\Program Files\Tesseract-OCR"
+    }
+}
+if (-not $qpdf) {
+    $missingOptionalTools += @{
+        Name       = "QPDF"
+        WingetId   = "QPDF.QPDF"
+        License    = "Apache License 2.0"
+        LicenseUrl = "https://github.com/qpdf/qpdf/blob/main/LICENSE.txt"
+        BinDir     = ""
+    }
+}
+
+if ($missingOptionalTools.Count -gt 0) {
+    $wingetCmd = Get-Command winget -ErrorAction SilentlyContinue
+    if ($wingetCmd) {
+        Write-Host ""
+        Write-Host "--------------------------------------------------------" -ForegroundColor DarkCyan
+        Write-Host " Optional External Third-Party CLI Tools (via winget)" -ForegroundColor Cyan
+        Write-Host "--------------------------------------------------------" -ForegroundColor DarkCyan
+        Write-Host " These tools are NOT bundled with PDF Master Editor Pro and are" -ForegroundColor DarkGray
+        Write-Host " downloaded directly from their official upstream HTTPS releases" -ForegroundColor DarkGray
+        Write-Host " (compatible with GNU AGPL-3.0; see NOTICE & THIRD_PARTY_LICENSES.md):" -ForegroundColor DarkGray
+        foreach ($tool in $missingOptionalTools) {
+            Write-Host "   - $($tool.Name) [$($tool.WingetId)]" -ForegroundColor White
+            Write-Host "     License: $($tool.License) — $($tool.LicenseUrl)" -ForegroundColor DarkGray
+        }
+
+        $shouldInstallOptional = $false
+        if ($InstallOptionalTools -and $AcceptThirdPartyLicenses) {
+            $shouldInstallOptional = $true
+            Write-Host "  [INFO] Proceeding with optional CLI install (-InstallOptionalTools -AcceptThirdPartyLicenses)." -ForegroundColor Cyan
+        } elseif ($InstallOptionalTools -and -not $AcceptThirdPartyLicenses) {
+            Write-Host "  [WARN] Pass -AcceptThirdPartyLicenses alongside -InstallOptionalTools for unattended consent, or answer the prompt below." -ForegroundColor DarkYellow
+        }
+
+        if (-not $shouldInstallOptional -and [Environment]::UserInteractive) {
+            $ans = Read-Host "Install missing optional CLI tool(s) via winget and accept their Apache-2.0 licenses? [y/N]"
+            if ($ans -and $ans.Trim().ToLower() -in @("y", "yes")) {
+                $shouldInstallOptional = $true
+            }
+        }
+
+        if ($shouldInstallOptional) {
+            foreach ($tool in $missingOptionalTools) {
+                Write-Host "  Installing $($tool.Name) ($($tool.WingetId))..." -ForegroundColor Yellow
+                try {
+                    & $wingetCmd.Source install --exact --id $tool.WingetId --accept-package-agreements --accept-source-agreements --disable-interactivity
+                    if ($LASTEXITCODE -eq 0) {
+                        Write-Host "  [OK] Installed $($tool.Name)." -ForegroundColor Green
+                    } else {
+                        Write-Host "  [WARN] winget returned exit code $LASTEXITCODE for $($tool.Name) — continuing cleanly (app works without it)." -ForegroundColor DarkYellow
+                    }
+                } catch {
+                    Write-Host "  [WARN] Could not install $($tool.Name): $_ — continuing cleanly." -ForegroundColor DarkYellow
+                }
+            }
+            # Refresh current session PATH so newly installed CLIs are immediately discoverable
+            $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
+            $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+            $env:Path = ($machinePath, $userPath | Where-Object { $_ }) -join ";"
+            foreach ($tool in $missingOptionalTools) {
+                if ($tool.BinDir -and (Test-Path $tool.BinDir) -and ($env:Path -notlike "*$($tool.BinDir)*")) {
+                    $env:Path = "$env:Path;$($tool.BinDir)"
+                }
+            }
+        } else {
+            Write-Host "  [INFO] Skipped optional CLI tools (you can run .\setup_windows.ps1 -InstallOptionalTools -AcceptThirdPartyLicenses anytime)." -ForegroundColor DarkGray
+        }
+    }
 }
 
 Write-Host ""

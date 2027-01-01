@@ -24,8 +24,7 @@ import socket
 import urllib.parse
 import warnings
 
-# Suppress upstream pyHanko top-level import of Cryptography's deprecated DSA symbol
-# (our signing engine strictly uses RSA/ECDSA with SHA-256/384/512 — never DSA).
+# Suppress upstream pyHanko top-level import of Cryptography's
 warnings.filterwarnings("ignore", message=r".*DSA is deprecated.*", module=r"pyhanko\..*")
 
 LOGGER = logging.getLogger("pdfeditor.cert_signing")
@@ -133,7 +132,7 @@ def _build_signature_stamp_card(box_w: float, box_h: float, stamp_img_b64: str =
             else:
                 sig_rgb = pil_sig.convert('RGB')
 
-            # Gently auto-trim excessive pure-white outer borders around handwritten ink
+            # Gently auto-trim excessive pure-white outer borders around
             try:
                 gray = sig_rgb.convert('L')
                 mask = gray.point(lambda p: 255 if p < 242 else 0)
@@ -223,7 +222,7 @@ def _validate_tsa_url_safe(url: str) -> tuple:
                 if ip_res.is_private or ip_res.is_loopback or ip_res.is_link_local or ip_res.is_multicast or ip_res.is_reserved:
                     return '', 'TSA hostname resolved to a private/internal network address and was blocked.'
         except Exception:
-            # Allow offline/DNS-unreachable hosts to fail cleanly at timestamp time (or fallback)
+            # Allow offline/DNS-unreachable hosts to fail cleanly at timestamp
             pass
     return u, None
 
@@ -391,14 +390,13 @@ def _load_key_and_certs_volatile(
     extra_certs = []
 
     if pfx_buf and len(pfx_buf) > 0:
-        # Verify ASN.1 DER SEQUENCE header (0x30) so non-PKCS12 files give an accurate format error
+        # Verify ASN.1 DER SEQUENCE header (0x30) so non-PKCS12 files give an
         if pfx_buf[0] != 0x30:
             raise ValueError('The uploaded file is not a valid PKCS#12 (.pfx/.p12) binary bundle (invalid DER/ASN.1 header).')
         try:
             priv_key, cert, add_certs = crypto_pkcs12.load_key_and_certificates(bytes(pfx_buf), pwd_bytes)
         except ValueError as exc:
-            # Backward-compat retry: if passphrase had accidental leading/trailing whitespace (or .p12 was created
-            # with stripped passphrase), retry once with trimmed bytes before rejecting!
+            # Backward-compat retry: if passphrase had accidental
             retried_ok = False
             if pwd_bytes is not None and pwd_bytes != pwd_bytes.strip():
                 try:
@@ -540,7 +538,7 @@ def generate_test_certificate_p12(payload: dict) -> dict:
         org = str(payload.get('organization') or 'Test Organization').strip()[:80]
         country = re.sub(r'[^A-Za-z]', '', str(payload.get('country') or 'IN').upper())[:2] or 'IN'
         email = str(payload.get('email') or '').strip()[:100]
-        # Preserve exact passphrase characters (NEVER silently .strip() — prevents Inspect/Sign mismatch!)
+        # Preserve exact passphrase characters (NEVER silently .strip()
         passphrase = str(payload.get('passphrase') or '')
         if len(passphrase) < 6:
             return {'success': False, 'error': 'Passphrase must be at least 6 characters long.'}
@@ -601,7 +599,7 @@ def generate_test_certificate_p12(payload: dict) -> dict:
             cas=None,
             encryption_algorithm=serialization.BestAvailableEncryption(bytes(pwd_buf)),
         )
-        # Mandatory in-RAM round-trip self-verification: guarantee the generated .p12 decrypts cleanly!
+        # Mandatory in-RAM round-trip self-verification: guarantee the
         chk_key, chk_cert, _ = crypto_pkcs12.load_key_and_certificates(p12_bytes, bytes(pwd_buf))
         if chk_key is None or chk_cert is None or chk_cert.serial_number != cert.serial_number:
             raise RuntimeError('Generated PKCS#12 self-verification failed.')
@@ -652,7 +650,7 @@ def _next_unique_signature_field_name(reader, requested_name: str = '') -> tuple
     except Exception:
         pass
 
-    # Also inspect raw AcroForm field names to avoid name collisions with unsigned Sig fields
+    # Also inspect raw AcroForm field names to avoid name collisions with
     try:
         acro = reader.root.get('/AcroForm')
         if acro:
@@ -702,7 +700,7 @@ def _compute_pdf_signature_box(reader, page_index: int, visual_cfg: dict) -> tup
     box_w = max(120.0, min(pw - 36.0, float(visual_cfg.get('width') or 210.0)))
     box_h = max(48.0, min(ph - 36.0, float(visual_cfg.get('height') or 68.0)))
 
-    # If user explicitly placed a top-left canvas box [x0, y0, x1, y1], convert top-left -> bottom-left!
+    # If user explicitly placed a top-left canvas box [x0, y0, x1, y1]
     canvas_rect = visual_cfg.get('canvasRect')
     if isinstance(canvas_rect, (list, tuple)) and len(canvas_rect) == 4:
         cx0, cy0, cx1, cy1 = [float(v) for v in canvas_rect]
@@ -715,7 +713,7 @@ def _compute_pdf_signature_box(reader, page_index: int, visual_cfg: dict) -> tup
             ury = min(y_max - 6.0, max(lly + 28.0, y_max - ry0))
             return (round(llx, 2), round(lly, 2), round(urx, 2), round(ury, 2))
 
-    # Auto-offset vertically when multiple signatures share a page so Signature2 never covers Signature1
+    # Auto-offset vertically when multiple signatures share a page so
     stack_slot = int(visual_cfg.get('stackSlot') or 0)
     margin = 36.0
     slot_shift_y = stack_slot * (box_h + 10.0)
@@ -754,7 +752,7 @@ def sign_pdf_with_certificate(pdf_bytes: bytes, payload: dict) -> dict:
     if not pdf_bytes:
         return {'success': False, 'error': 'No PDF document bytes provided for signing.'}
 
-    # 1. Enforce Principle 1: Modern SHA-256 / SHA-384 / SHA-512 only (reject SHA-1 / MD5!)
+    # 1. Enforce Principle 1: Modern SHA-256 / SHA-384 / SHA-512 only
     md_algo = str(payload.get('hashAlgorithm') or 'sha256').strip().lower()
     if md_algo in FORBIDDEN_HASH_ALGOS or md_algo not in ALLOWED_HASH_ALGOS:
         return {
@@ -815,7 +813,7 @@ def sign_pdf_with_certificate(pdf_bytes: bytes, payload: dict) -> dict:
         signer, asn1_cert, other_asn1 = _build_pyhanko_simple_signer(priv_key, cert, extra_certs)
         del priv_key
 
-        # Inspect existing PDF structure & signatures via PdfFileReader (strict=False handles real-world PDFs)
+        # Inspect existing PDF structure & signatures via PdfFileReader
         probe_reader = PdfFileReader(io.BytesIO(pdf_bytes), strict=False)
         total_pages = int(probe_reader.root['/Pages']['/Count'])
         sig_page_idx = max(0, min(max(0, total_pages - 1), sig_page_idx))
@@ -830,8 +828,7 @@ def sign_pdf_with_certificate(pdf_bytes: bytes, payload: dict) -> dict:
                 'error': 'This document is locked by an author certification (DocMDP: No Changes Allowed). Additional signatures are prohibited.',
             }
 
-        # Enforce Principle 6: DocMDP certification is only valid for the FIRST signature;
-        # subsequent co-signers always append Approval signatures so prior signatures stay valid!
+        # Enforce Principle 6: DocMDP certification is only valid for the
         certify = False
         docmdp_perm = MDPPerm.FILL_FORMS
         if existing_sig_count == 0:
@@ -847,20 +844,20 @@ def sign_pdf_with_certificate(pdf_bytes: bytes, payload: dict) -> dict:
         elif mdp_mode.startswith('certify'):
             notices.append('Document already contains a prior signature — appended as an Approval co-signature so earlier signatures stay cryptographically valid.')
 
-        # Compute visible signature box (with exact top-left -> bottom-left PDF /Rect conversion!)
+        # Compute visible signature box
         sig_box = None
         if visible:
             v_cfg = dict(visual_cfg)
             v_cfg.setdefault('stackSlot', existing_sig_count)
             sig_box = _compute_pdf_signature_box(probe_reader, sig_page_idx, v_cfg)
 
-        # Build crisp visual stamp appearance (opaque executive card + optional full-opacity handwritten graphic)
+        # Build crisp visual stamp appearance
         stamp_style = None
         css_sig_rect = None
         if visible and sig_box is not None:
             box_w_pt = max(120.0, float(sig_box[2]) - float(sig_box[0]))
             box_h_pt = max(48.0, float(sig_box[3]) - float(sig_box[1]))
-            # Also compute top-left CSS rect so the frontend can immediately highlight & jump to the signature
+            # Also compute top-left CSS rect so the frontend can immediately
             try:
                 pg_ref_c, _ = probe_reader.find_page_for_modification(sig_page_idx)
                 pg_d_c = pg_ref_c.get_object() if hasattr(pg_ref_c, 'get_object') else pg_ref_c
@@ -938,7 +935,7 @@ def sign_pdf_with_certificate(pdf_bytes: bytes, payload: dict) -> dict:
             vc = None
             if use_ltv:
                 roots = _load_certifi_asn1_roots()
-                # Include user-provided root certs from chain so private/national CAs can also build LTV chain
+                # Include user-provided root certs from chain so private/national CAs
                 for c_extra in other_asn1:
                     if c_extra.subject == c_extra.issuer:
                         roots.append(c_extra)
@@ -974,7 +971,7 @@ def sign_pdf_with_certificate(pdf_bytes: bytes, payload: dict) -> dict:
             pdf_signer.sign_pdf(writer, output=out_buf)
             return out_buf.getvalue()
 
-        # Execute signing with transparent PAdES-B-LTA -> PAdES-B-T -> PAdES-B-B fallback if offline / self-signed
+        # Execute signing with transparent PAdES-B-LTA -> PAdES-B-T ->
         tsa_applied = False
         ltv_embedded = False
         signed_bytes = None
@@ -1054,7 +1051,7 @@ def verify_pdf_signatures(pdf_bytes: bytes, extra_trust_pem: str = '') -> dict:
     """
     if not (CRYPTO_AVAILABLE and PYHANKO_AVAILABLE):
         return {'success': False, 'error': 'Digital signature verification is currently unavailable on this server. Please contact your administrator.'}
-    # Suppress verbose internal pyHanko tracebacks for expected self-signed cert path misses
+    # Suppress verbose internal pyHanko tracebacks for expected
     for _lnm in ('pyhanko.sign.validation', 'pyhanko.sign.diff_analysis', 'pyhanko_certvalidator'):
         logging.getLogger(_lnm).setLevel(logging.CRITICAL)
     if not pdf_bytes:
@@ -1088,7 +1085,7 @@ def verify_pdf_signatures(pdf_bytes: bytes, extra_trust_pem: str = '') -> dict:
             revocation_mode='soft-fail',
         )
 
-        # Map page indirect object ref -> (pageIndex, pageHeight) for jump-to-signature coordinates
+        # Map page indirect object ref -> (pageIndex, pageHeight) for
         page_ref_map = {}
         try:
             def _walk_pages(node, out_list):
@@ -1119,7 +1116,7 @@ def verify_pdf_signatures(pdf_bytes: bytes, extra_trust_pem: str = '') -> dict:
             reason = str(sig_obj.get('/Reason', '') or '')
             location = str(sig_obj.get('/Location', '') or '')
 
-            # Locate visual widget page & convert bottom-left PDF /Rect back to top-left CSS coords
+            # Locate visual widget page & convert bottom-left PDF /Rect back to
             sig_page_idx = 0
             css_rect = None
             try:
@@ -1238,9 +1235,7 @@ def verify_pdf_signatures(pdf_bytes: bytes, extra_trust_pem: str = '') -> dict:
         return {'success': False, 'error': f'Signature verification failed: {exc}'}
 
 
-# ==============================================================================
-# HTTP ROUTE DISPATCHER (CALLED FROM server.py — STRICT ZERO CREDENTIAL LOGGING)
-# ==============================================================================
+# HTTP ROUTE DISPATCHER (CALLED FROM server.py
 
 def _send_json_response(handler, status_code: int, data: dict):
     import json
@@ -1336,7 +1331,7 @@ def handle_post_route(handler, content_length: int, verified_sid: str = None, ap
         _send_json_response(handler, 500, {'success': False, 'error': 'Internal certificate signing error.'})
         return True
     finally:
-        # Immediately purge all sensitive credential keys from request payload dict in RAM
+        # Immediately purge all sensitive credential keys from request
         if isinstance(payload, dict):
             for _sk in ('pfxBase64', 'passphrase', 'keyPemBase64', 'certPemBase64', 'password'):
                 if _sk in payload:

@@ -65,3 +65,6 @@ terms of each provider, please refer to the vendor's official license page:
 
 17. certifi — Kenneth Reitz & Contributors (MPL-2.0)
     Official:   https://github.com/certifi/python-certifi/blob/master/LICENSE
+
+18. LibreOffice (optional external host CLI, not bundled) — The Document Foundation (MPL-2.0)
+    Official:   https://www.libreoffice.org/about-us/licenses/
