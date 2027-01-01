@@ -3205,7 +3205,7 @@ def find_local_font_file(family_name: str, is_bold: bool = False, is_italic: boo
     return best_fallback
 
 
-_ALLOWED_GOOGLE_FONT_FAMILIES = {
+_WEB_FONT_CATALOG = {
     name.lower(): name for name in (
         'Arimo', 'Tinos', 'Cousine', 'Carlito', 'Caladea', 'Gelasio', 'Inconsolata',
         'Inter', 'Roboto', 'Roboto Condensed', 'Roboto Mono', 'Roboto Slab', 'Open Sans',
@@ -3235,12 +3235,12 @@ _ALLOWED_GOOGLE_FONT_FAMILIES = {
 }
 
 
-def _fetch_google_font_ttf_from_allowlist(family_title: str, italic: int, weight: int, mode: str = 'full') -> tuple:
-    """Fetch a TTF/OTF font binary from Google Fonts strictly for server-allowlisted families."""
+def _fetch_catalog_font_ttf(family_title: str, italic: int, weight: int, mode: str = 'full') -> tuple:
+    """Fetch a TTF/OTF font binary from Google Fonts strictly for cataloged families."""
     import http.client
     from urllib.parse import urlparse
 
-    canonical = _ALLOWED_GOOGLE_FONT_FAMILIES.get(str(family_title or '').strip().lower())
+    canonical = _WEB_FONT_CATALOG.get(str(family_title or '').strip().lower())
     if not canonical:
         return None, '', 404
     fam_q = canonical.replace(' ', '+')
@@ -3399,9 +3399,9 @@ def download_font_with_status(family_name: str, is_bold: bool = False, is_italic
             except Exception as ex_sig:
                 log_diagnostic_exception("Checking cached font header", "download_font_with_status", ex_sig)
 
-        # Query Google Fonts CSS2 API strictly for server-allowlisted families
-        trusted_fam = _ALLOWED_GOOGLE_FONT_FAMILIES.get(str(cand_title or '').strip().lower())
-        if not trusted_fam:
+        # Query Google Fonts CSS2 API strictly for cataloged font families
+        font_family = _WEB_FONT_CATALOG.get(str(cand_title or '').strip().lower())
+        if not font_family:
             continue
         css_modes = ['full']
         if italic == 0 and weight == 400:
@@ -3411,7 +3411,7 @@ def download_font_with_status(family_name: str, is_bold: bool = False, is_italic
 
         for css_mode in css_modes:
             try:
-                data, font_url, http_code = _fetch_google_font_ttf_from_allowlist(trusted_fam, italic, weight, css_mode)
+                data, font_url, http_code = _fetch_catalog_font_ttf(font_family, italic, weight, css_mode)
                 if http_code in (400, 404):
                     last_reason = f"Font '{disp_fam}' not found in Google Fonts library"
                     continue
@@ -3423,7 +3423,7 @@ def download_font_with_status(family_name: str, is_bold: bool = False, is_italic
                     _atomic_write_font(dest_path, data)
                     write_to_log_file(
                         server_logs,
-                        f"Downloaded font into fonts_cache: {trusted_fam} ({variant}) {'[metric twin for ' + disp_fam + ']' if is_twin else ''} <- {font_url} -> {dest_filename}",
+                        f"Downloaded font into fonts_cache: {font_family} ({variant}) {'[metric twin for ' + disp_fam + ']' if is_twin else ''} <- {font_url} -> {dest_filename}",
                         level="INFO",
                         action="FONT_DOWNLOAD"
                     )
@@ -3432,7 +3432,7 @@ def download_font_with_status(family_name: str, is_bold: bool = False, is_italic
                         'status': 'downloaded_twin' if is_twin else 'downloaded',
                         'downloaded': True,
                         'isTwin': is_twin,
-                        'resolvedFamily': trusted_fam,
+                        'resolvedFamily': font_family,
                         'reason': '',
                     }
             except Exception as ex_gf:

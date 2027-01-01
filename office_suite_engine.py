@@ -1233,7 +1233,7 @@ th { background: #1e293b; color: #ffffff; font-weight: bold; }
 
 from html.parser import HTMLParser as _StdHTMLParser
 
-_BLOCKED_CONTAINER_TAGS = frozenset({"script", "iframe", "object", "embed", "applet", "form"})
+_BLOCKED_CONTAINER_TAGS = frozenset({"script", "iframe", "object", "applet", "form"})
 _BLOCKED_VOID_TAGS = frozenset({"script", "iframe", "object", "embed", "link"})
 
 
