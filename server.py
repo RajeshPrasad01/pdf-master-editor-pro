@@ -12892,7 +12892,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         if self.path == '/api/compress':
             post_data = self.rfile.read(content_length)
-            session_token = secrets.token_hex(16)
+            compress_job_id = uuid.uuid4().hex[:8]
             try:
                 payload = json.loads(post_data.decode('utf-8'))
                 raw_b64 = payload.get('pdf_base64', '')
@@ -12927,10 +12927,10 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 target_str = f"{float(target_size_bytes)/1024:.1f} KB" if target_size_bytes else "Auto"
                 extreme_str = " | Extreme Mode: ON" if is_extreme else ""
                 mode_tag = "GROUP 2 (Target/Extreme)" if (target_size_bytes or is_extreme) else f"GROUP 1 ({color_mode}, Q={quality_level}%, Scale={scale_factor*100:.0f}%)"
-                self.log_event('INFO', 'TASK_COMPRESS', f"Compression started [Session: {session_token[:8]}] | Input: {len(pdf_bytes)/1024:.1f} KB | {mode_tag} | Target: {target_str}{extreme_str}")
+                self.log_event('INFO', 'TASK_COMPRESS', f"Compression started [Job: {compress_job_id}] | Input: {len(pdf_bytes)/1024:.1f} KB | {mode_tag} | Target: {target_str}{extreme_str}")
 
                 def server_log(msg):
-                    self.log_event('INFO', 'COMPRESS', f"[{session_token[:8]}] {msg}")
+                    self.log_event('INFO', 'COMPRESS', f"[{compress_job_id}] {msg}")
 
                 # Run heavy compression inside isolated subprocess with RLIMIT_AS
                 if job_sandbox is not None and job_sandbox.JOB_SANDBOX_ENABLED:
@@ -12987,7 +12987,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     'compressed_pdf_base64': 'data:application/pdf;base64,' + resp_b64
                 }
 
-                self.log_event('SUCCESS', 'TASK_COMPRESS', f"Compression finished [Session: {session_token[:8]}] | {orig_kb:.1f} KB -> {new_kb:.1f} KB ({sign_str}) | {user_msg}")
+                self.log_event('SUCCESS', 'TASK_COMPRESS', f"Compression finished [Job: {compress_job_id}] | {orig_kb:.1f} KB -> {new_kb:.1f} KB ({sign_str}) | {user_msg}")
                 append_session_action(verified_sid, 'CONVERT_COMPRESS', f"Compressed PDF {orig_kb:.1f} KB -> {new_kb:.1f} KB ({sign_str}) | {mode_tag}", page_index=0, source='server_compress')
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/json; charset=utf-8')
@@ -12998,7 +12998,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             except Exception as e:
                 if job_sandbox is not None and isinstance(e, job_sandbox.SandboxJobError):
                     safe_code = re.sub(r'[^A-Z0-9_]', '_', str(e.code or 'SANDBOX_ERR').upper())[:48]
-                    self.log_event('WARNING', safe_code, f"Sandboxed compression aborted [Session: {session_token[:8]}]: {e}")
+                    self.log_event('WARNING', safe_code, f"Sandboxed compression aborted [Job: {compress_job_id}]: {e}")
                     self.send_response(int(e.http_status))
                     self.send_header('Content-Type', 'application/json; charset=utf-8')
                     self.end_headers()
@@ -13006,7 +13006,7 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     return
                 err_msg = str(e)
                 tb_str = traceback.format_exc()
-                self.log_event('ERROR', 'TASK_COMPRESS_FAILED', f"Exception during compression [Session: {session_token[:8]}]: {err_msg}\n{tb_str}")
+                self.log_event('ERROR', 'TASK_COMPRESS_FAILED', f"Exception during compression [Job: {compress_job_id}]: {err_msg}\n{tb_str}")
                 self.send_response(500)
                 self.send_header('Content-Type', 'application/json; charset=utf-8')
                 self.end_headers()
