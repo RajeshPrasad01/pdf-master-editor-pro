@@ -351,7 +351,7 @@ def _atomic_save_font(target_dir: str, filename: str, data: bytes) -> str:
             f_out.write(data)
         if os.name != "nt":
             try:
-                os.chmod(tmp_path, 0o640)
+                os.chmod(tmp_path, 0o600)
             except Exception:
                 pass
         os.replace(tmp_path, dest_path)
@@ -547,7 +547,7 @@ def _clean_negative_cache(target_dir: str, clear_all: bool = False) -> int:
                 json.dump(new_data, f, indent=1)
             if os.name != "nt":
                 try:
-                    os.chmod(tmp_p, 0o640)
+                    os.chmod(tmp_p, 0o600)
                 except Exception:
                     pass
             os.replace(tmp_p, neg_path)

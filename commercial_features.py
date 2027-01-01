@@ -279,14 +279,16 @@ def _parse_page_range(range_str, total_pages: int, current_page_index: int = 0):
                 for p in range(a, b + 1):
                     indices.add(p - 1)
             except ValueError:
-                LOGGER.debug("Ignoring malformed page range segment: %s", part)
+                safe_part = str(part).replace('\r', '').replace('\n', '')[:64]
+                LOGGER.debug("Ignoring malformed page range segment: %s", safe_part)
         else:
             try:
                 p = int(part)
                 if 1 <= p <= total_pages:
                     indices.add(p - 1)
             except ValueError:
-                LOGGER.debug("Ignoring non-integer page number: %s", part)
+                safe_part = str(part).replace('\r', '').replace('\n', '')[:64]
+                LOGGER.debug("Ignoring non-integer page number: %s", safe_part)
     return sorted(indices)
 
 
@@ -5009,7 +5011,7 @@ def _ocr_detect_graphic_cutouts(ctx: dict, pil_img: Image.Image, grid_mask, enri
         return
     for cnt in g_cnts:
         gx, gy, gw, gh = cv2.boundingRect(cnt)
-        if gw < 24 or gh < 18 or (gw * gh) < 620 or (gw * gh) > (iw * ih * 0.25):
+        if gw < 24 or gh < 18 or (gw * gh) < 620 or (gw * gh) > (iw * ih * 0.65):
             continue
         if (float(np.count_nonzero(bw_g[gy:gy + gh, gx:gx + gw])) / float(max(1, gw * gh))) < 0.16:
             continue
@@ -5889,7 +5891,7 @@ def export_to_docx(pdf_bytes: bytes, filename='document.pdf', password=None, pag
                             if not dr_h:
                                 continue
                             if (
-                                0.2 <= float(dr_h.height) <= 2.8
+                                0.0 <= float(dr_h.height) <= 2.8
                                 and float(dr_h.width) >= float(cb.width) * 0.42
                                 and float(dr_h.x0) >= float(cb.x0) + 2.0
                                 and float(dr_h.x1) <= float(cb.x1) - 2.0
@@ -8551,7 +8553,7 @@ def insert_toc_page_into_pdf(
     if not clean_entries:
         return {'success': False, 'error': 'Create or auto-generate at least one Table of Contents entry first.'}
 
-    clean_title = re.sub(r'<[^>]+>|[\x00-\x1f\x7f]+', '', str(title or 'Table of Contents')).strip()[:80] or 'Table of Contents'
+    clean_title = re.sub(r'<[^<>]{1,120}>|[\x00-\x1f\x7f]+', '', str(title or 'Table of Contents')[:512]).strip()[:80] or 'Table of Contents'
 
     doc = _open_pdf_bytes(pdf_bytes, password)
     try:
@@ -11756,7 +11758,8 @@ def apply_page_background(pdf_bytes: bytes, color_hex: str = '#ffffff', page_ran
 # UNIFIED HTTP ROUTE DISPATCHER
 
 def _sanitize_log_text(val, max_len: int = 240) -> str:
-    return ' '.join(str(val or '').replace('\r', ' ').replace('\n', ' ').split())[:max_len]
+    raw = str(val or '').replace('\r', ' ').replace('\n', ' ')
+    return re.sub(r'[\x00-\x1f\x7f]+', ' ', ' '.join(raw.split()))[:max_len]
 
 
 def _failure_audit_code_for_route(path: str) -> str:
@@ -11765,7 +11768,7 @@ def _failure_audit_code_for_route(path: str) -> str:
         '/api/export-xlsx': 'CONVERT_EXPORT_XLSX_FAILED',
         '/api/export-images': 'CONVERT_EXPORT_IMAGES_FAILED',
         '/api/ocr-pdf': 'CONVERT_OCR_FAILED',
-        '/api/split-extract-pdf': 'PAGES_SPLIT_EXTRACT_FAILED',
+        '/api/split-extract': 'PAGES_SPLIT_EXTRACT_FAILED',
         '/api/images-to-pdf': 'CONVERT_IMAGES_TO_PDF_FAILED',
         '/api/enhance-pdf': 'ENHANCE_PDF_FAILED',
     }
@@ -11773,25 +11776,27 @@ def _failure_audit_code_for_route(path: str) -> str:
 
 
 def _record_commercial_failure(handler, audit_fn, path: str, err_msg: str, code: str = 'COMMERCIAL_API_ERR', filename: str = ''):
-    """ISS-092: Guarantees export & commercial failures are logged to server logs AND Audit Ledger."""
+    """Guarantees export and commercial failures are logged to server logs and Audit Ledger."""
+    clean_code = re.sub(r'[^A-Z0-9_]', '_', str(code or 'COMMERCIAL_API_ERR').upper())[:48] or 'COMMERCIAL_API_ERR'
+    clean_path = _sanitize_log_text(path, 120) or '/api/commercial'
     clean_err = _sanitize_log_text(err_msg, 240) or 'Unknown error'
     clean_file = _sanitize_log_text(filename, 80)
-    detail = f"{path} failed{f' ({clean_file})' if clean_file else ''}: {clean_err}"
-    LOGGER.error("[%s] %s", code, detail)
+    detail = f"{clean_path} failed{f' ({clean_file})' if clean_file else ''}: {clean_err}".replace('\r', ' ').replace('\n', ' ')
+    LOGGER.error("[%s] %s", clean_code, detail)
     try:
-        handler.log_event('ERROR', code, detail)
+        handler.log_event('ERROR', clean_code, detail)
     except Exception as log_exc:
-        LOGGER.debug("log_event failed: %s", log_exc)
+        LOGGER.debug("log_event failed: %s", str(log_exc).replace('\r', ' ').replace('\n', ' ')[:160])
     try:
-        audit_fn(_failure_audit_code_for_route(path), detail)
+        audit_fn(_failure_audit_code_for_route(clean_path), detail)
     except Exception as aud_exc:
-        LOGGER.debug("Failure audit skipped: %s", aud_exc)
+        LOGGER.debug("Failure audit skipped: %s", str(aud_exc).replace('\r', ' ').replace('\n', ' ')[:160])
 
 
 def _send_json(handler, status_code: int, payload: dict):
     body = json.dumps(payload).encode('utf-8')
     handler.send_response(status_code)
-    handler.send_header('Content-Type', 'application/json')
+    handler.send_header('Content-Type', 'application/json; charset=utf-8')
     handler.send_header('Content-Length', str(len(body)))
     handler.end_headers()
     handler.wfile.write(body)
@@ -11850,8 +11855,11 @@ def handle_post_route(handler, content_length: int, verified_sid: str = None, ap
                 try:
                     import streaming_store
                     _, abs_p, _ = streaming_store.assemble_document_to_file(verified_sid, req_doc_id, password=password)
-                    with open(abs_p, 'rb') as fp:
-                        return fp.read()
+                    real_store = os.path.realpath(streaming_store.SESSIONS_DIR)
+                    norm_p = os.path.normpath(os.path.realpath(abs_p))
+                    if norm_p.startswith(real_store + os.sep):
+                        with open(norm_p, 'rb') as fp:
+                            return fp.read()
                 except Exception:
                     pass
             return _decode_b64_bytes(pdf_b64)
@@ -12163,7 +12171,8 @@ def handle_post_route(handler, content_length: int, verified_sid: str = None, ap
         _send_json(handler, status, res)
         return True
     except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-        LOGGER.warning("Client disconnected before response completed on %s", path)
+        safe_p = str(path).replace('\r', '').replace('\n', '')[:120]
+        LOGGER.warning("Client disconnected before response completed on %s", safe_p)
         return True
     except Exception as exc:
         if job_sandbox is not None and isinstance(exc, job_sandbox.SandboxJobError):
@@ -12177,8 +12186,9 @@ def handle_post_route(handler, content_length: int, verified_sid: str = None, ap
             except Exception:
                 pass
             return True
-        tb = traceback.format_exc()
-        LOGGER.error("Commercial route %s error: %s\n%s", path, exc, tb)
+        safe_p = str(path).replace('\r', '').replace('\n', '')[:120]
+        safe_exc = str(exc).replace('\r', ' ').replace('\n', ' ')[:240]
+        LOGGER.error("Commercial route %s error: %s", safe_p, safe_exc)
         _record_commercial_failure(
             handler, _audit, path, str(exc),
             code='COMMERCIAL_API_ERR',

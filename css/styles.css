@@ -14530,7 +14530,7 @@ html[data-theme="dark"] .pdf-field-error {
 .os-dropzone.has-preview {
   padding: 12px 14px;
   min-height: 230px;
-  max-height: 274px;
+  max-height: 304px;
   overflow: hidden;
   align-items: stretch;
   justify-content: flex-start;
@@ -14829,7 +14829,7 @@ html[data-theme="dark"] .pdf-field-error {
 }
 .os-row-drag-ghost {
   position: fixed;
-  z-index: 99999;
+  z-index: 100050;
   pointer-events: none;
   display: flex;
   align-items: center;

@@ -35,19 +35,22 @@ def _safe_find_tables(page, **kwargs):
 
 
 def _sanitize_office_log(val, max_len: int = 240) -> str:
-    return ' '.join(str(val or '').replace('\r', ' ').replace('\n', ' ').split())[:max_len]
+    raw = str(val or '').replace('\r', ' ').replace('\n', ' ')
+    return re.sub(r'[\x00-\x1f\x7f]+', ' ', ' '.join(raw.split()))[:max_len]
 
 
 def _record_office_failure(handler, audit_fn, clean_path: str, err_msg: str, code: str = 'OFFICE_API_ERR'):
     """Log office/export failures to server logs and audit ledger."""
+    safe_code = re.sub(r'[^A-Z0-9_]', '_', str(code or 'OFFICE_API_ERR').upper())[:48] or 'OFFICE_API_ERR'
+    safe_path = _sanitize_office_log(clean_path, 120) or '/api/office'
     clean_err = _sanitize_office_log(err_msg, 240) or 'Unknown error'
-    detail = f"{clean_path} failed: {clean_err}"
-    LOGGER.error("[%s] %s", code, detail)
+    detail = f"{safe_path} failed: {clean_err}".replace('\r', ' ').replace('\n', ' ')
+    LOGGER.error("[%s] %s", safe_code, detail)
     try:
         if hasattr(handler, 'log_event'):
-            handler.log_event('ERROR', code, detail)
+            handler.log_event('ERROR', safe_code, detail)
     except Exception as log_exc:
-        LOGGER.debug("office log_event skipped: %s", log_exc)
+        LOGGER.debug("office log_event skipped: %s", str(log_exc).replace('\r', ' ').replace('\n', ' ')[:160])
     action_map = {
         '/api/export-pptx': 'EXPORT_PPTX_FAILED',
         '/api/convert/pdfa': 'CONVERT_PDFA2B_FAILED',
@@ -55,9 +58,9 @@ def _record_office_failure(handler, audit_fn, clean_path: str, err_msg: str, cod
         '/api/convert/preview': 'CONVERT_PREVIEW_FAILED',
     }
     try:
-        audit_fn(action_map.get(clean_path, 'OFFICE_SUITE_FAILED'), detail)
+        audit_fn(action_map.get(safe_path, 'OFFICE_SUITE_FAILED'), detail)
     except Exception as aud_exc:
-        LOGGER.debug("office audit skipped: %s", aud_exc)
+        LOGGER.debug("office audit skipped: %s", str(aud_exc).replace('\r', ' ').replace('\n', ' ')[:160])
 
 try:
     import numpy as np
@@ -1228,13 +1231,79 @@ th { background: #1e293b; color: #ffffff; font-weight: bold; }
 """
 
 
+from html.parser import HTMLParser as _StdHTMLParser
+
+_BLOCKED_CONTAINER_TAGS = frozenset({"script", "iframe", "object", "embed", "applet", "form"})
+_BLOCKED_VOID_TAGS = frozenset({"script", "iframe", "object", "embed", "link"})
+
+
+class _StoryHTMLSanitizer(_StdHTMLParser):
+    """Linear O(n) HTML sanitizer stripping active tags, event handlers, and remote URLs."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=False)
+        self._out = []
+        self._skip_depth = 0
+
+    def _clean_attrs(self, attrs):
+        parts = []
+        for name, val in attrs:
+            low = (name or "").lower()
+            if not low or low.startswith("on"):
+                continue
+            v = "" if val is None else str(val)
+            if low in ("src", "href") and v.lstrip().lower().startswith(("http://", "https://", "javascript:", "vbscript:")):
+                v = ""
+            esc = v.replace("&", "&amp;").replace('"', "&quot;")
+            parts.append(f' {name}="{esc}"')
+        return "".join(parts)
+
+    def handle_starttag(self, tag, attrs):
+        low = tag.lower()
+        if low in _BLOCKED_CONTAINER_TAGS:
+            self._skip_depth += 1
+            return
+        if self._skip_depth or low in _BLOCKED_VOID_TAGS:
+            return
+        self._out.append(f"<{tag}{self._clean_attrs(attrs)}>")
+
+    def handle_startendtag(self, tag, attrs):
+        low = tag.lower()
+        if self._skip_depth or low in _BLOCKED_CONTAINER_TAGS or low in _BLOCKED_VOID_TAGS:
+            return
+        self._out.append(f"<{tag}{self._clean_attrs(attrs)}/>")
+
+    def handle_endtag(self, tag):
+        low = tag.lower()
+        if low in _BLOCKED_CONTAINER_TAGS:
+            if self._skip_depth > 0:
+                self._skip_depth -= 1
+            return
+        if self._skip_depth or low in _BLOCKED_VOID_TAGS:
+            return
+        self._out.append(f"</{tag}>")
+
+    def handle_data(self, data):
+        if not self._skip_depth:
+            self._out.append(data)
+
+    def handle_entityref(self, name):
+        if not self._skip_depth:
+            self._out.append(f"&{name};")
+
+    def handle_charref(self, name):
+        if not self._skip_depth:
+            self._out.append(f"&#{name};")
+
+    def get_html(self) -> str:
+        return "".join(self._out)
+
+
 def _sanitize_html_for_story(raw_html: str) -> str:
-    # Strip executable scripts, iframes, objects, external remote
-    s = re.sub(r"<(script|iframe|object|embed|applet|form)[^>]*>.*?</\1>", "", raw_html, flags=re.I | re.S)
-    s = re.sub(r"<(script|iframe|object|embed|link)[^>]*/?>", "", s, flags=re.I)
-    s = re.sub(r'\son[a-z]+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)', "", s, flags=re.I)
-    s = re.sub(r'(src|href)\s*=\s*["\']https?://[^"\']*["\']', r'\1=""', s, flags=re.I)
-    return s
+    parser = _StoryHTMLSanitizer()
+    parser.feed(str(raw_html or ""))
+    parser.close()
+    return parser.get_html()
 
 
 def _render_html_to_pdf_bytes(html_body: str, page_size: str = "A4", landscape: bool = False, extra_css: str = "", archive_dir: str = None) -> bytes:
@@ -2642,6 +2711,13 @@ def handle_post_route(handler, clean_path: str, content_length: int, verified_si
     if clean_path not in routes:
         return False
 
+    def _audit(action_code: str, detail: str, p_idx: int = 0):
+        if append_action_fn and verified_sid:
+            try:
+                append_action_fn(verified_sid, action_code, detail, p_idx)
+            except Exception:
+                pass
+
     try:
         data = _read_json_body(handler, content_length, pre_parsed_payload)
         pw = data.get("password") or None
@@ -2652,13 +2728,6 @@ def handle_post_route(handler, clean_path: str, content_length: int, verified_si
             if not raw:
                 raise ValueError("Missing PDF payload (pdf_base64).")
             return raw
-
-        def _audit(action_code: str, detail: str, p_idx: int = 0):
-            if append_action_fn and verified_sid:
-                try:
-                    append_action_fn(verified_sid, action_code, detail, p_idx)
-                except Exception:
-                    pass
 
         if clean_path == "/api/split-bookmarks":
             res = split_pdf_by_bookmarks(_pdf_bytes(), max_level=data.get("maxLevel", 1), password=pw)

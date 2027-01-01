@@ -397,22 +397,27 @@ ALLOWED_ORIGINS = set(
     if o.strip()
 )
 
-def is_allowed_origin(origin: str, host_header: str = '') -> bool:
-    if not origin:
-        return False
+def get_validated_cors_origin(origin: str, host_header: str = '') -> str:
+    if not origin or any(ch in origin for ch in ('\r', '\n', '\x00')):
+        return ''
     clean_o = origin.strip().rstrip('/')
-    if clean_o in ALLOWED_ORIGINS:
-        return True
+    matched = next((a for a in ALLOWED_ORIGINS if a == clean_o), None)
+    if matched:
+        return matched
     from urllib.parse import urlparse
     try:
         parsed = urlparse(clean_o)
-        if parsed.scheme in ('http', 'https') and parsed.hostname in ('127.0.0.1', 'localhost', '::1'):
-            return True
-        if host_header and parsed.netloc and parsed.netloc.lower() == host_header.strip().lower():
-            return True
     except Exception:
-        return False
-    return False
+        return ''
+    if parsed.scheme not in ('http', 'https') or not re.fullmatch(r'[a-zA-Z0-9._:\[\]-]{1,253}', parsed.netloc or ''):
+        return ''
+    is_local = parsed.hostname in ('127.0.0.1', 'localhost', '::1')
+    is_same_host = bool(host_header) and parsed.netloc.lower() == host_header.strip().lower()
+    return f"{parsed.scheme}://{parsed.netloc}" if (is_local or is_same_host) else ''
+
+
+def is_allowed_origin(origin: str, host_header: str = '') -> bool:
+    return bool(get_validated_cors_origin(origin, host_header))
 
 def escape_pdf_literal(val: str) -> str:
     return str(val or '').replace('\\', '\\\\').replace('(', '\\(').replace(')', '\\)')
@@ -918,7 +923,11 @@ def dump_session_recovery_cache(session_id: str, session_data: dict, reason: str
 def _session_events_jsonl_path(session_id: str) -> str:
     """Shared cross-worker JSONL audit ledger path (metadata only, ZERO PDF bytes)."""
     safe_sid = re.sub(r'[^a-zA-Z0-9_-]', '', str(session_id or ''))[:64] or 'session'
-    return os.path.join(RECOVERY_BASE_DIR, f"{safe_sid}_events.jsonl")
+    base = os.path.realpath(RECOVERY_BASE_DIR)
+    fullpath = os.path.normpath(os.path.join(base, f"{safe_sid}_events.jsonl"))
+    if not fullpath.startswith(base + os.sep):
+        raise ValueError("Invalid session audit path")
+    return fullpath
 
 
 def _persist_session_event_jsonl(session_id: str, item: dict):
@@ -927,7 +936,10 @@ def _persist_session_event_jsonl(session_id: str, item: dict):
         return
     try:
         os.makedirs(RECOVERY_BASE_DIR, exist_ok=True)
-        path = _session_events_jsonl_path(session_id)
+        base = os.path.realpath(RECOVERY_BASE_DIR)
+        path = os.path.normpath(_session_events_jsonl_path(session_id))
+        if not path.startswith(base + os.sep):
+            return
         line = json.dumps(item, ensure_ascii=False, separators=(',', ':')) + '\n'
         with open(path, 'a', encoding='utf-8') as f:
             try:
@@ -946,7 +958,7 @@ def _persist_session_event_jsonl(session_id: str, item: dict):
                     pass
         if hasattr(os, 'chmod'):
             try:
-                os.chmod(path, 0o640)
+                os.chmod(path, 0o600)
             except Exception:
                 pass
     except Exception:
@@ -974,8 +986,9 @@ def get_merged_session_history(session_id: str, sess: dict = None) -> tuple:
             by_id[eid] = ev
             ordered.append(ev)
 
-    path = _session_events_jsonl_path(session_id)
-    if session_id and os.path.exists(path):
+    base = os.path.realpath(RECOVERY_BASE_DIR)
+    path = os.path.normpath(_session_events_jsonl_path(session_id))
+    if session_id and path.startswith(base + os.sep) and os.path.exists(path):
         try:
             with open(path, 'r', encoding='utf-8', errors='replace') as f:
                 try:
@@ -1825,9 +1838,9 @@ def is_valid_web_font(buf: bytes) -> bool:
 
 _SYNTHETIC_PDF_FONT_RE = re.compile(
     r'^(?:'
-    r'cidfont\s*\+?\s*f?\d+|'
-    r'(?:[a-z]{6}\+)?(?:f|t|c|g|r|tt|t1|c0|c2|cf|fn|font)\s*[_-]?\s*\d+(?:[_-]\d+)?|'
-    r'g_d\d+_f\d+|'
+    r'cidfont[\s+]{0,6}f?\d{1,12}|'
+    r'(?:[a-z]{6}\+)?(?:f|t|c|g|r|tt|t1|c0|c2|cf|fn|font)[\s_-]{0,6}\d{1,12}(?:[_-]\d{1,12})?|'
+    r'g_d\d{1,12}_f\d{1,12}|'
     r'identity[-_]?[hv]'
     r')$',
     re.IGNORECASE,
@@ -1836,13 +1849,13 @@ _SYNTHETIC_PDF_FONT_RE = re.compile(
 
 def _is_synthetic_pdf_font_name(raw_name: str) -> bool:
     """Returns True when a PDF font name is a synthetic slot/CID placeholder (e.g. CIDFont+F2, F1, F 2, F12, TT0, C2_0)."""
-    s = str(raw_name or '').strip().strip('\'" ')
+    s = str(raw_name or '').strip().strip('\'" ')[:120]
     if not s:
         return True
-    first = s.split(',')[0].strip()
+    first = s.split(',')[0].strip()[:80]
     if _SYNTHETIC_PDF_FONT_RE.match(first):
         return True
-    tail = first.split('+')[-1].strip()
+    tail = first.split('+')[-1].strip()[:80]
     if _SYNTHETIC_PDF_FONT_RE.match(tail):
         return True
     slug = re.sub(r'[^a-z0-9]', '', tail.lower())
@@ -2891,7 +2904,7 @@ def _record_negative_font_cache(slug: str, is_bold: bool, is_italic: bool, reaso
                 json.dump(cache, f, indent=1)
             if os.name != 'nt':
                 try:
-                    os.chmod(tmp_p, 0o640)
+                    os.chmod(tmp_p, 0o600)
                 except Exception:
                     pass
             os.replace(tmp_p, path)
@@ -3192,6 +3205,44 @@ def find_local_font_file(family_name: str, is_bold: bool = False, is_italic: boo
     return best_fallback
 
 
+def _fetch_google_font_ttf_from_css_path(css_path: str) -> tuple:
+    """Fetch a TTF/OTF font binary from Google Fonts using fixed-host HTTPS connections."""
+    import http.client
+    from urllib.parse import urlparse
+
+    if not css_path.startswith('/css2?'):
+        return None, '', 400
+    conn = http.client.HTTPSConnection('fonts.googleapis.com', timeout=3.5)
+    try:
+        conn.request('GET', css_path, headers={'User-Agent': 'Mozilla/5.0 (Linux; U; Android 2.2) AppleWebKit/533.1'})
+        resp = conn.getresponse()
+        status = int(resp.status)
+        css_bytes = resp.read(256 * 1024)
+    finally:
+        conn.close()
+    if status != 200:
+        return None, '', status
+    css = css_bytes.decode('utf-8', errors='ignore')
+    matches = re.findall(r'url\((https://fonts\.gstatic\.com/[^)\s]{4,300})\)', css)
+    if not matches:
+        return None, '', 404
+    font_url = matches[0]
+    parsed_f = urlparse(font_url)
+    if parsed_f.scheme != 'https' or parsed_f.netloc != 'fonts.gstatic.com' or not parsed_f.path.startswith('/'):
+        return None, '', 400
+    font_target = parsed_f.path + (f'?{parsed_f.query}' if parsed_f.query else '')
+    fconn = http.client.HTTPSConnection('fonts.gstatic.com', timeout=4.5)
+    try:
+        fconn.request('GET', font_target, headers={'User-Agent': 'Mozilla/5.0'})
+        fresp = fconn.getresponse()
+        if int(fresp.status) != 200:
+            return None, font_url, int(fresp.status)
+        data = fresp.read(10 * 1024 * 1024)
+    finally:
+        fconn.close()
+    return data, font_url, 200
+
+
 def download_font_with_status(family_name: str, is_bold: bool = False, is_italic: bool = False, target_dir: str = None) -> dict:
     """
     Safely downloads TrueType/OpenType font binary from Google Fonts CSS2 API (exact family,
@@ -3275,7 +3326,7 @@ def download_font_with_status(family_name: str, is_bold: bool = False, is_italic
                 f_out.write(data_bytes)
             if os.name != 'nt':
                 try:
-                    os.chmod(tmp_path, 0o640)
+                    os.chmod(tmp_path, 0o600)
                 except Exception:
                     pass
             os.replace(tmp_path, dest_p)
@@ -3312,49 +3363,45 @@ def download_font_with_status(family_name: str, is_bold: bool = False, is_italic
             except Exception as ex_sig:
                 log_diagnostic_exception("Checking cached font header", "download_font_with_status", ex_sig)
 
-        # Query Google Fonts CSS2 API
-        fam_query = quote(cand_title).replace('%20', '+')
-        css_urls = [
-            f"https://fonts.googleapis.com/css2?family={fam_query}:ital,wght@{italic},{weight}&display=swap",
+        # Query Google Fonts CSS2 API via fixed-host HTTPSConnection
+        safe_fam = re.sub(r'[^A-Za-z0-9 ]', '', str(cand_title or '')).strip()[:64]
+        if len(safe_fam) < 2:
+            continue
+        fam_query = quote(safe_fam, safe='').replace('%20', '+')
+        css_paths = [
+            f"/css2?family={fam_query}:ital,wght@{italic},{weight}&display=swap",
         ]
         if italic == 0 and weight == 400:
-            css_urls.append(f"https://fonts.googleapis.com/css2?family={fam_query}&display=swap")
+            css_paths.append(f"/css2?family={fam_query}&display=swap")
         elif weight == 700 and italic == 0:
-            css_urls.append(f"https://fonts.googleapis.com/css2?family={fam_query}:wght@700&display=swap")
+            css_paths.append(f"/css2?family={fam_query}:wght@700&display=swap")
 
-        for css_url in css_urls:
+        for css_path in css_paths:
             try:
-                req = urllib.request.Request(css_url, headers={'User-Agent': 'Mozilla/5.0 (Linux; U; Android 2.2) AppleWebKit/533.1'})
-                with urllib.request.urlopen(req, timeout=3.5) as resp:
-                    css = resp.read().decode('utf-8', errors='ignore')
-                matches = re.findall(r'url\((https://fonts\.gstatic\.com/[^)]+)\)', css)
-                if matches:
-                    font_url = matches[0]
-                    req_f = urllib.request.Request(font_url, headers={'User-Agent': 'Mozilla/5.0'})
-                    with urllib.request.urlopen(req_f, timeout=4.5) as f_resp:
-                        data = f_resp.read(10 * 1024 * 1024)
-                    if _valid_sfnt(data):
-                        _atomic_write_font(dest_path, data)
-                        write_to_log_file(
-                            server_logs,
-                            f"Downloaded font into fonts_cache: {cand_title} ({variant}) {'[metric twin for ' + disp_fam + ']' if is_twin else ''} <- {font_url} -> {dest_filename}",
-                            level="INFO",
-                            action="FONT_DOWNLOAD"
-                        )
-                        return {
-                            'path': dest_path,
-                            'status': 'downloaded_twin' if is_twin else 'downloaded',
-                            'downloaded': True,
-                            'isTwin': is_twin,
-                            'resolvedFamily': cand_title,
-                            'reason': '',
-                        }
-            except urllib.error.HTTPError as he:
-                if he.code in (400, 404):
+                data, font_url, http_code = _fetch_google_font_ttf_from_css_path(css_path)
+                if http_code in (400, 404):
                     last_reason = f"Font '{disp_fam}' not found in Google Fonts library"
-                else:
+                    continue
+                if http_code != 200:
                     saw_network_err = True
-                    last_reason = f"Online font library returned HTTP {he.code}"
+                    last_reason = f"Online font library returned HTTP {http_code}"
+                    continue
+                if data and _valid_sfnt(data):
+                    _atomic_write_font(dest_path, data)
+                    write_to_log_file(
+                        server_logs,
+                        f"Downloaded font into fonts_cache: {cand_title} ({variant}) {'[metric twin for ' + disp_fam + ']' if is_twin else ''} <- {font_url} -> {dest_filename}",
+                        level="INFO",
+                        action="FONT_DOWNLOAD"
+                    )
+                    return {
+                        'path': dest_path,
+                        'status': 'downloaded_twin' if is_twin else 'downloaded',
+                        'downloaded': True,
+                        'isTwin': is_twin,
+                        'resolvedFamily': cand_title,
+                        'reason': '',
+                    }
             except Exception as ex_gf:
                 saw_network_err = True
                 last_reason = "Online font library unreachable (offline or network timeout)"
@@ -5010,9 +5057,9 @@ def parse_page_range_string(range_str, total_pages):
             continue
         # Check 'to' syntax
         if ' to ' in token.lower():
-            m = re.match(r'(\d+)\s+to\s+(\d+)', token, re.I)
-            if m:
-                s, e = int(m.group(1)), int(m.group(2))
+            parts = token.lower().split(' to ', 1)
+            if parts[0].strip().isdigit() and parts[1].strip().isdigit():
+                s, e = int(parts[0].strip()), int(parts[1].strip())
                 for p in range(min(s, e), max(s, e) + 1):
                     if 1 <= p <= total_pages:
                         pages.add(p - 1)
@@ -8117,8 +8164,10 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate')
         origin = self.headers.get('Origin', '')
         host_hdr = self.headers.get('Host', '')
-        if origin and is_allowed_origin(origin, host_hdr):
-            self.send_header('Access-Control-Allow-Origin', origin)
+        cors_origin = get_validated_cors_origin(origin, host_hdr)
+        if cors_origin:
+            safe_origin = cors_origin.replace('\r', '').replace('\n', '')
+            self.send_header('Access-Control-Allow-Origin', safe_origin)
             self.send_header('Access-Control-Allow-Credentials', 'true')
             self.send_header('Vary', 'Origin')
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
@@ -12884,7 +12933,11 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                         subset_fonts=subset_fonts,
                     )
 
-                resp_b64 = base64.b64encode(compressed_bytes).decode('utf-8')
+                orig_kb = float(orig_kb)
+                new_kb = float(new_kb)
+                reduction = float(reduction)
+                achieved_within_target = bool(achieved_within_target)
+                resp_b64 = base64.b64encode(bytes(compressed_bytes)).decode('ascii')
                 sign_str = f"-{reduction:.1f}%" if reduction >= 0 else f"+{abs(reduction):.1f}%"
                 if target_size_bytes and achieved_within_target:
                     user_msg = f"Target achieved: {new_kb:.1f} KB ({sign_str})"
@@ -12904,24 +12957,25 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 self.log_event('SUCCESS', 'TASK_COMPRESS', f"Compression finished [Session: {session_token[:8]}] | {orig_kb:.1f} KB -> {new_kb:.1f} KB ({sign_str}) | {user_msg}")
                 append_session_action(verified_sid, 'CONVERT_COMPRESS', f"Compressed PDF {orig_kb:.1f} KB -> {new_kb:.1f} KB ({sign_str}) | {mode_tag}", page_index=0, source='server_compress')
                 self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Type', 'application/json; charset=utf-8')
                 self.end_headers()
                 self.wfile.write(json.dumps(response_data).encode('utf-8'))
                 return
 
             except Exception as e:
                 if job_sandbox is not None and isinstance(e, job_sandbox.SandboxJobError):
-                    self.log_event('WARNING', e.code, f"Sandboxed compression aborted [Session: {session_token[:8]}]: {e}")
-                    self.send_response(e.http_status)
-                    self.send_header('Content-Type', 'application/json')
+                    safe_code = re.sub(r'[^A-Z0-9_]', '_', str(e.code or 'SANDBOX_ERR').upper())[:48]
+                    self.log_event('WARNING', safe_code, f"Sandboxed compression aborted [Session: {session_token[:8]}]: {e}")
+                    self.send_response(int(e.http_status))
+                    self.send_header('Content-Type', 'application/json; charset=utf-8')
                     self.end_headers()
-                    self.wfile.write(json.dumps({'success': False, 'code': e.code, 'error': str(e)}).encode('utf-8'))
+                    self.wfile.write(json.dumps({'success': False, 'code': safe_code, 'error': str(e)}).encode('utf-8'))
                     return
                 err_msg = str(e)
                 tb_str = traceback.format_exc()
                 self.log_event('ERROR', 'TASK_COMPRESS_FAILED', f"Exception during compression [Session: {session_token[:8]}]: {err_msg}\n{tb_str}")
                 self.send_response(500)
-                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Type', 'application/json; charset=utf-8')
                 self.end_headers()
                 self.wfile.write(json.dumps({'success': False, 'error': err_msg}).encode('utf-8'))
                 return

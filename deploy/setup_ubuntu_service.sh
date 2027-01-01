@@ -40,7 +40,7 @@ fi
 
 mkdir -p "$SESSIONS_DIR" "$AUDIT_DIR" "$LOGS_DIR" "$SECRET_DIR" "$APP_DIR/temp_compression" "$APP_DIR/fonts_cache"
 chown -R pdfeditor:www-data "$SESSIONS_DIR" "$LOGS_DIR" "$APP_DIR/temp_compression" "$APP_DIR/fonts_cache"
-chmod 750 "$SESSIONS_DIR"
+chmod 2750 "$SESSIONS_DIR"
 chmod 700 "$AUDIT_DIR" "$LOGS_DIR" "$APP_DIR/temp_compression" "$APP_DIR/fonts_cache"
 
 if [[ ! -f "$SECRET_DIR/session.env" ]]; then

@@ -142,7 +142,7 @@ if ($missingOptionalTools.Count -gt 0) {
         Write-Host " (compatible with GNU AGPL-3.0; see NOTICE & THIRD_PARTY_LICENSES.md):" -ForegroundColor DarkGray
         foreach ($tool in $missingOptionalTools) {
             Write-Host "   - $($tool.Name) [$($tool.WingetId)]" -ForegroundColor White
-            Write-Host "     License: $($tool.License) — $($tool.LicenseUrl)" -ForegroundColor DarkGray
+            Write-Host "     License: $($tool.License) - $($tool.LicenseUrl)" -ForegroundColor DarkGray
         }
 
         $shouldInstallOptional = $false
@@ -153,8 +153,21 @@ if ($missingOptionalTools.Count -gt 0) {
             Write-Host "  [WARN] Pass -AcceptThirdPartyLicenses alongside -InstallOptionalTools for unattended consent, or answer the prompt below." -ForegroundColor DarkYellow
         }
 
-        if (-not $shouldInstallOptional -and [Environment]::UserInteractive) {
-            $ans = Read-Host "Install missing optional CLI tool(s) via winget and accept their Apache-2.0 licenses? [y/N]"
+        $canPromptInteractive = $false
+        try {
+            $canPromptInteractive = [Environment]::UserInteractive -and (-not [Console]::IsInputRedirected)
+        } catch {
+            $canPromptInteractive = $false
+        }
+
+        if (-not $shouldInstallOptional -and $canPromptInteractive) {
+            $ans = ""
+            try {
+                $ans = Read-Host "Install missing optional CLI tool(s) via winget and accept their Apache-2.0 licenses? [y/N]"
+            } catch {
+                Write-Host "  [INFO] Non-interactive PowerShell host detected - skipping optional CLI prompt." -ForegroundColor DarkGray
+                $ans = ""
+            }
             if ($ans -and $ans.Trim().ToLower() -in @("y", "yes")) {
                 $shouldInstallOptional = $true
             }
@@ -168,10 +181,10 @@ if ($missingOptionalTools.Count -gt 0) {
                     if ($LASTEXITCODE -eq 0) {
                         Write-Host "  [OK] Installed $($tool.Name)." -ForegroundColor Green
                     } else {
-                        Write-Host "  [WARN] winget returned exit code $LASTEXITCODE for $($tool.Name) — continuing cleanly (app works without it)." -ForegroundColor DarkYellow
+                        Write-Host "  [WARN] winget returned exit code $LASTEXITCODE for $($tool.Name) - continuing cleanly (app works without it)." -ForegroundColor DarkYellow
                     }
                 } catch {
-                    Write-Host "  [WARN] Could not install $($tool.Name): $_ — continuing cleanly." -ForegroundColor DarkYellow
+                    Write-Host "  [WARN] Could not install $($tool.Name): $_ - continuing cleanly." -ForegroundColor DarkYellow
                 }
             }
             # Refresh current session PATH so newly installed CLIs are immediately discoverable

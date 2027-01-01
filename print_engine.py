@@ -122,8 +122,8 @@ def _sanitize_print_text(raw, max_len: int = 120) -> str:
     txt = str(raw or '').strip()
     if _SCRIPT_TAG_RE.search(txt):
         raise ValueError("Unsafe HTML/script content is not allowed in print fields.")
-    txt = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', '', txt)
-    txt = re.sub(r'<[^>]+>', '', txt)
+    txt = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', '', txt)[:1024]
+    txt = re.sub(r'<[^<>]{1,120}>', '', txt)
     return txt[:max_len]
 
 
@@ -449,9 +449,10 @@ def prepare_print_pdf(pdf_bytes: bytes, opts: dict, password=None):
         printer_name = str(opts.get('printerName') or '').strip()
         if bool(opts.get('directPrint', False)) and printer_name and printer_name != '__browser__':
             avail = _discover_installed_printers().get('printers', [])
-            valid_names = {p['name'] for p in avail}
-            if printer_name in valid_names:
-                direct_sent, direct_note = _dispatch_to_os_printer(out_bytes, printer_name, int(opts.get('copies', 1) or 1))
+            valid_map = {p['name']: p['name'] for p in avail if isinstance(p, dict) and p.get('name')}
+            trusted_printer = valid_map.get(printer_name)
+            if trusted_printer:
+                direct_sent, direct_note = _dispatch_to_os_printer(out_bytes, trusted_printer, int(opts.get('copies', 1) or 1))
             else:
                 direct_note = f"Printer '{printer_name}' not found on host; falling back to browser print dialog."
 
@@ -487,15 +488,20 @@ def _dispatch_to_os_printer(pdf_bytes: bytes, printer_name: str, copies: int = 1
     if not lp_exe:
         return False, "CUPS 'lp' not installed; opening browser print dialog."
 
+    avail = _discover_installed_printers().get('printers', [])
+    trusted_printer = next((p['name'] for p in avail if isinstance(p, dict) and p.get('name') == printer_name), None)
+    if not trusted_printer:
+        return False, "Requested printer is not installed on host; opening browser print dialog."
+
     tmp_path = None
     try:
         fd, tmp_path = tempfile.mkstemp(prefix='pdfed_print_', suffix='.pdf')
         with os.fdopen(fd, 'wb') as fh:
             fh.write(pdf_bytes)
-        cmd = [lp_exe, '-d', printer_name, '-n', str(copies), tmp_path]
+        cmd = [lp_exe, '-d', trusted_printer, '-n', str(copies), '--', tmp_path]
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=12.0, check=False)
         if proc.returncode == 0:
-            return True, f"Sent {copies} copy/copies directly to printer '{printer_name}'."
+            return True, f"Sent {copies} copy/copies directly to printer '{trusted_printer}'."
         err_msg = (proc.stderr or proc.stdout or 'spooler rejected job').strip()[:160]
         return False, f"Direct print fallback ({err_msg}); opening browser print dialog."
     except Exception as exc:
@@ -545,14 +551,16 @@ def handle_post_route(handler, content_length=0, verified_sid=None, append_actio
 
         status_code = 200 if res.get('success') else 400
         handler.send_response(status_code)
-        handler.send_header('Content-Type', 'application/json')
+        handler.send_header('Content-Type', 'application/json; charset=utf-8')
         handler.end_headers()
         handler.wfile.write(json.dumps(res).encode('utf-8'))
         return True
     except Exception as exc:
-        LOGGER.exception("Print route failed (%s): %s", clean_path, exc)
+        safe_path = str(clean_path).replace('\r', '').replace('\n', '')[:120]
+        safe_exc = str(exc).replace('\r', ' ').replace('\n', ' ')[:240]
+        LOGGER.error("Print route failed (%s): %s", safe_path, safe_exc)
         handler.send_response(500)
-        handler.send_header('Content-Type', 'application/json')
+        handler.send_header('Content-Type', 'application/json; charset=utf-8')
         handler.end_headers()
         handler.wfile.write(json.dumps({'success': False, 'error': str(exc)}).encode('utf-8'))
         return True

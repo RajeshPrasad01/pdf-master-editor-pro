@@ -108,7 +108,8 @@
   function initOfficeToPdfModal() {
     let queuedFiles = [];
     let focusedFile = null; // When set, shows enlarged single-doc preview in stage
-    const previewCache = new WeakMap(); // File -> Promise<{ kind, src?, text?, pageCount? }>
+    let isConverting = false;
+    const previewCache = new WeakMap(); // File -> Map<settingsKey, Promise<{ kind, src?, text?, pageCount? }>>
 
     const modalEl = document.getElementById('modal-office-to-pdf');
     const dropzone = document.getElementById('office-to-pdf-dropzone');
@@ -169,7 +170,15 @@
     });
 
     const loadPreviewForFile = (file) => {
-      if (previewCache.has(file)) return previewCache.get(file);
+      const pageSize = document.getElementById('office-page-size')?.value || 'A4';
+      const orientation = document.getElementById('office-orientation')?.value || 'auto';
+      const cacheKey = `${pageSize}|${orientation}`;
+      let fileMap = previewCache.get(file);
+      if (!fileMap) {
+        fileMap = new Map();
+        previewCache.set(file, fileMap);
+      }
+      if (fileMap.has(cacheKey)) return fileMap.get(cacheKey);
       const lowerExt = fileExtOf(file).toLowerCase();
       const prom = (async () => {
         if (['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'].includes(lowerExt)) {
@@ -192,8 +201,8 @@
           const data = await cfApi().postJson('/api/convert/preview', {
             name: file.name,
             base64: b64,
-            pageSize: document.getElementById('office-page-size')?.value || 'A4',
-            orientation: document.getElementById('office-orientation')?.value || 'auto'
+            pageSize,
+            orientation
           });
           if (data.previewImageDataUrl && (!window.PdfInputValidator || window.PdfInputValidator.isSafeImageDataUrl(data.previewImageDataUrl))) {
             return { kind: 'img', src: data.previewImageDataUrl, pageCount: data.pageCount || 1 };
@@ -202,7 +211,7 @@
         } catch (_) {}
         return { kind: 'msg', text: `${file.name} (${(file.size / 1024).toFixed(1)} KB)` };
       })();
-      previewCache.set(file, prom);
+      fileMap.set(cacheKey, prom);
       return prom;
     };
 
@@ -429,7 +438,7 @@
         let lastSwapAt = 0;
 
         const evaluateTileDropAt = (cx, cy) => {
-          if (queuedFiles.length <= 1 || (performance.now() - lastSwapAt) < 42) return;
+          if (isConverting || queuedFiles.length <= 1 || (performance.now() - lastSwapAt) < 42) return;
           const targetIdx = findTileDropTargetIdx(cx, cy);
           const curIdx = queuedFiles.indexOf(file);
           if (targetIdx >= 0 && curIdx >= 0 && targetIdx !== curIdx) {
@@ -465,21 +474,23 @@
           }
         };
 
-        const onUp = () => {
+        const cleanupTileDrag = (commitThrowOut) => {
           scroller.stop();
           window.removeEventListener('pointermove', onMove);
           window.removeEventListener('pointerup', onUp);
-          window.removeEventListener('pointercancel', onUp);
-          window.removeEventListener('blur', onUp);
+          window.removeEventListener('pointercancel', onCancel);
+          window.removeEventListener('blur', onCancel);
           if (ghost) ghost.remove();
           if (dropzone) dropzone.classList.remove('throw-out-active');
-          finishTileDrag(file, dragging, isOutside);
+          finishTileDrag(file, dragging, commitThrowOut && !isConverting && isOutside);
         };
+        const onUp = () => cleanupTileDrag(true);
+        const onCancel = () => cleanupTileDrag(false);
 
         window.addEventListener('pointermove', onMove);
         window.addEventListener('pointerup', onUp);
-        window.addEventListener('pointercancel', onUp);
-        window.addEventListener('blur', onUp);
+        window.addEventListener('pointercancel', onCancel);
+        window.addEventListener('blur', onCancel);
       });
     };
 
@@ -508,7 +519,7 @@
         let lastSwapAt = 0;
 
         const evaluateRowDropAt = (cy) => {
-          if (!listEl || queuedFiles.length <= 1 || (performance.now() - lastSwapAt) < 42) return;
+          if (isConverting || !listEl || queuedFiles.length <= 1 || (performance.now() - lastSwapAt) < 42) return;
           const curIdx = queuedFiles.indexOf(file);
           if (curIdx < 0) return;
           const targetIdx = findListRowDropTargetIdx(cy, curIdx);
@@ -715,8 +726,8 @@
       if (prevListScrollTop > 0) {
         listEl.scrollTop = Math.min(prevListScrollTop, Math.max(0, listEl.scrollHeight - listEl.clientHeight));
       }
-      if (btnOpen) btnOpen.disabled = false;
-      if (btnDl) btnDl.disabled = false;
+      if (btnOpen) btnOpen.disabled = isConverting;
+      if (btnDl) btnDl.disabled = isConverting;
     };
 
     const addFiles = (fileList) => {
@@ -856,15 +867,18 @@
         }
       }
 
+      if (isConverting) return;
+      isConverting = true;
+      const filesSnapshot = queuedFiles.slice();
       if (btnOpen) btnOpen.disabled = true;
       if (btnDl) btnDl.disabled = true;
       if (summaryEl) {
-        summaryEl.textContent = `Converting ${queuedFiles.length} file(s)...`;
+        summaryEl.textContent = `Converting ${filesSnapshot.length} file(s)...`;
         summaryEl.style.display = 'block';
       }
       try {
         const filesPayload = [];
-        for (const f of queuedFiles) {
+        for (const f of filesSnapshot) {
           filesPayload.push({ name: f.name, base64: await readFileAsBase64(f) });
         }
         const payload = {
@@ -931,6 +945,7 @@
         if (summaryEl) summaryEl.textContent = `Conversion error: ${err.message}`;
         toast(`Office to PDF failed: ${err.message}`, 'error', 4200);
       } finally {
+        isConverting = false;
         if (btnOpen) btnOpen.disabled = !queuedFiles.length;
         if (btnDl) btnDl.disabled = !queuedFiles.length;
       }

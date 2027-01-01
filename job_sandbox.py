@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import traceback
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 try:
     import resource
@@ -83,51 +84,68 @@ def _get_windows_process_rss_bytes(pid: int) -> int:
     return 0
 
 
-def _encode_ipc_value(val, tmp_dir: str, counter: list, prefix: str):
-    """Converts Python values into pure JSON + raw binary sidecar files (zero pickle)."""
+def _encrypt_ipc_bytes(raw: bytes, ipc_key: bytes) -> bytes:
+    nonce = os.urandom(12)
+    return nonce + AESGCM(ipc_key).encrypt(nonce, raw, None)
+
+
+def _decrypt_ipc_bytes(blob: bytes, ipc_key: bytes) -> bytes:
+    if len(blob) < 28:
+        raise ValueError('Truncated sandbox IPC payload')
+    return AESGCM(ipc_key).decrypt(blob[:12], blob[12:], None)
+
+
+def _encode_ipc_value(val, tmp_dir: str, counter: list, prefix: str, ipc_key: bytes):
+    """Converts Python values into encrypted JSON + encrypted binary sidecars (zero cleartext on disk)."""
     if isinstance(val, (bytes, bytearray)):
         idx = counter[0]
         counter[0] += 1
         fname = f'{prefix}_{idx}.bin'
+        enc_blob = _encrypt_ipc_bytes(bytes(val), ipc_key)
         with open(os.path.join(tmp_dir, fname), 'wb') as fp:
-            fp.write(val)
+            fp.write(enc_blob)
         return {'__sbx_bin__': fname}
     if isinstance(val, tuple):
-        return {'__sbx_tuple__': [_encode_ipc_value(v, tmp_dir, counter, prefix) for v in val]}
+        return {'__sbx_tuple__': [_encode_ipc_value(v, tmp_dir, counter, prefix, ipc_key) for v in val]}
     if isinstance(val, list):
-        return [_encode_ipc_value(v, tmp_dir, counter, prefix) for v in val]
+        return [_encode_ipc_value(v, tmp_dir, counter, prefix, ipc_key) for v in val]
     if isinstance(val, dict):
-        return {str(k): _encode_ipc_value(v, tmp_dir, counter, prefix) for k, v in val.items()}
+        return {str(k): _encode_ipc_value(v, tmp_dir, counter, prefix, ipc_key) for k, v in val.items()}
     return val
 
 
-def _decode_ipc_value(val, tmp_dir: str):
-    """Restores JSON + sidecar binary files safely inside the private temp directory."""
+def _decode_ipc_value(val, tmp_dir: str, ipc_key: bytes):
+    """Restores decrypted JSON + encrypted sidecar binary files inside the private temp directory."""
     if isinstance(val, dict):
         if len(val) == 1 and '__sbx_bin__' in val:
             fname = os.path.basename(str(val['__sbx_bin__']))
             with open(os.path.join(tmp_dir, fname), 'rb') as fp:
-                return fp.read()
+                return _decrypt_ipc_bytes(fp.read(), ipc_key)
         if len(val) == 1 and '__sbx_tuple__' in val:
-            return tuple(_decode_ipc_value(v, tmp_dir) for v in val['__sbx_tuple__'])
-        return {k: _decode_ipc_value(v, tmp_dir) for k, v in val.items()}
+            return tuple(_decode_ipc_value(v, tmp_dir, ipc_key) for v in val['__sbx_tuple__'])
+        return {k: _decode_ipc_value(v, tmp_dir, ipc_key) for k, v in val.items()}
     if isinstance(val, list):
-        return [_decode_ipc_value(v, tmp_dir) for v in val]
+        return [_decode_ipc_value(v, tmp_dir, ipc_key) for v in val]
     return val
 
 
-def _write_ipc_envelope(tmp_dir: str, filename: str, payload: dict, bin_prefix: str):
-    encoded = _encode_ipc_value(payload, tmp_dir, [0], bin_prefix)
+def _write_ipc_envelope(tmp_dir: str, filename: str, payload: dict, bin_prefix: str, ipc_key: bytes):
+    encoded = _encode_ipc_value(payload, tmp_dir, [0], bin_prefix, ipc_key)
     out_path = os.path.join(tmp_dir, filename)
-    with open(out_path, 'w', encoding='utf-8') as fp:
-        json.dump(encoded, fp)
+    tmp_out = f'{out_path}.tmp'
+    enc_json = _encrypt_ipc_bytes(json.dumps(encoded).encode('utf-8'), ipc_key)
+    with open(tmp_out, 'wb') as fp:
+        fp.write(enc_json)
+        fp.flush()
+    os.replace(tmp_out, out_path)
 
 
-def _read_ipc_envelope(tmp_dir: str, filename: str) -> dict:
+def _read_ipc_envelope(tmp_dir: str, filename: str, ipc_key: bytes) -> dict:
     in_path = os.path.join(tmp_dir, filename)
-    with open(in_path, 'r', encoding='utf-8') as fp:
-        raw = json.load(fp)
-    return _decode_ipc_value(raw, tmp_dir)
+    with open(in_path, 'rb') as fp:
+        raw_bytes = _decrypt_ipc_bytes(fp.read(), ipc_key)
+    raw = json.loads(raw_bytes.decode('utf-8'))
+    return _decode_ipc_value(raw, tmp_dir, ipc_key)
 
 
 def _apply_posix_limits(mem_limit_mb: int, cpu_timeout_sec: int):
@@ -151,8 +169,8 @@ def _apply_posix_limits(mem_limit_mb: int, cpu_timeout_sec: int):
             pass
 
 
-def _sandbox_child_entry(module_name: str, func_name: str, tmp_dir: str, mem_limit_mb: int, cpu_timeout_sec: int, script_dir: str):
-    """Entrypoint inside isolated spawned child process using private temp-file IPC."""
+def _sandbox_child_entry(module_name: str, func_name: str, tmp_dir: str, mem_limit_mb: int, cpu_timeout_sec: int, script_dir: str, ipc_key: bytes):
+    """Entrypoint inside isolated spawned child process using encrypted temp-file IPC."""
     stderr_log = os.path.join(tmp_dir, 'stderr.log')
     try:
         err_fp = open(stderr_log, 'w', encoding='utf-8', errors='replace')
@@ -164,29 +182,29 @@ def _sandbox_child_entry(module_name: str, func_name: str, tmp_dir: str, mem_lim
             sys.path.insert(0, script_dir)
         _apply_posix_limits(mem_limit_mb, cpu_timeout_sec)
 
-        req = _read_ipc_envelope(tmp_dir, 'in.json')
+        req = _read_ipc_envelope(tmp_dir, 'in.enc', ipc_key)
         args = tuple(req.get('args') or ())
         kwargs = dict(req.get('kwargs') or {})
 
         mod = importlib.import_module(module_name)
         fn = getattr(mod, func_name)
         val = fn(*args, **kwargs)
-        _write_ipc_envelope(tmp_dir, 'out.json', {'ok': True, 'result': val}, 'ret')
+        _write_ipc_envelope(tmp_dir, 'out.enc', {'ok': True, 'result': val}, 'ret', ipc_key)
     except MemoryError:
-        _write_ipc_envelope(tmp_dir, 'out.json', {
+        _write_ipc_envelope(tmp_dir, 'out.enc', {
             'ok': False,
             'code': 'JOB_OOM',
             'http_status': 503,
             'error': f'Job exceeded isolated memory cap ({mem_limit_mb} MB) and was terminated safely.',
-        }, 'err')
+        }, 'err', ipc_key)
     except Exception as exc:
-        _write_ipc_envelope(tmp_dir, 'out.json', {
+        _write_ipc_envelope(tmp_dir, 'out.enc', {
             'ok': False,
             'code': 'JOB_EXCEPTION',
             'http_status': 500,
             'error': f'{type(exc).__name__}: {exc}',
             'traceback': traceback.format_exc()[-1500:],
-        }, 'err')
+        }, 'err', ipc_key)
     finally:
         if err_fp is not None:
             try:
@@ -253,6 +271,26 @@ def _format_crash_message(exit_code, mem_cap: int, stderr_tail: str) -> tuple:
     return code, msg
 
 
+def _wait_for_sandbox_child(proc, timeout: float, mem_cap: int):
+    deadline = time.monotonic() + timeout
+    mem_cap_bytes = mem_cap * 1024 * 1024 if mem_cap > 0 else 0
+    while proc.is_alive():
+        if time.monotonic() >= deadline:
+            _terminate_child(proc)
+            return ('JOB_TIMEOUT', 503, f'Heavy PDF job timed out after {int(timeout)}s and was safely aborted.')
+        if os.name == 'nt' and mem_cap_bytes > 0 and proc.pid:
+            rss = _get_windows_process_rss_bytes(proc.pid)
+            if rss > mem_cap_bytes:
+                _terminate_child(proc)
+                return (
+                    'JOB_OOM',
+                    503,
+                    f'Heavy PDF job exceeded isolated memory cap ({mem_cap} MB; RSS={rss // (1024 * 1024)} MB) and was terminated safely without affecting other users.',
+                )
+        proc.join(timeout=0.1)
+    return None
+
+
 def run_in_sandbox(module_name: str, func_name: str, args: tuple = (), kwargs: dict = None, mem_limit_mb: int = None, timeout_sec: float = None):
     """
     Executes `module_name.func_name(*args, **kwargs)` inside an isolated spawned subprocess
@@ -268,46 +306,28 @@ def run_in_sandbox(module_name: str, func_name: str, args: tuple = (), kwargs: d
         return getattr(mod, func_name)(*args, **kwargs)
 
     tmp_dir = tempfile.mkdtemp(prefix='pdfed_sbx_')
+    proc = None
     try:
         if os.name != 'nt':
             os.chmod(tmp_dir, 0o700)
-        _write_ipc_envelope(tmp_dir, 'in.json', {'args': list(args), 'kwargs': kwargs}, 'arg')
+        ipc_key = os.urandom(32)
+        _write_ipc_envelope(tmp_dir, 'in.enc', {'args': list(args), 'kwargs': kwargs}, 'arg', ipc_key)
 
         ctx = multiprocessing.get_context('spawn')
         proc = ctx.Process(
             target=_sandbox_child_entry,
-            args=(module_name, func_name, tmp_dir, mem_cap, int(timeout), script_dir),
+            args=(module_name, func_name, tmp_dir, mem_cap, int(timeout), script_dir, ipc_key),
             daemon=True,
         )
         proc.start()
 
-        deadline = time.monotonic() + timeout
-        mem_cap_bytes = mem_cap * 1024 * 1024 if mem_cap > 0 else 0
-        killed_reason = None
-
-        while proc.is_alive():
-            if time.monotonic() >= deadline:
-                killed_reason = ('JOB_TIMEOUT', 503, f'Heavy PDF job timed out after {int(timeout)}s and was safely aborted.')
-                _terminate_child(proc)
-                break
-            if os.name == 'nt' and mem_cap_bytes > 0 and proc.pid:
-                rss = _get_windows_process_rss_bytes(proc.pid)
-                if rss > mem_cap_bytes:
-                    killed_reason = (
-                        'JOB_OOM',
-                        503,
-                        f'Heavy PDF job exceeded isolated memory cap ({mem_cap} MB; RSS={rss // (1024 * 1024)} MB) and was terminated safely without affecting other users.',
-                    )
-                    _terminate_child(proc)
-                    break
-            proc.join(timeout=0.1)
-
+        killed_reason = _wait_for_sandbox_child(proc, timeout, mem_cap)
         if killed_reason is not None:
             raise SandboxJobError(killed_reason[2], http_status=killed_reason[1], code=killed_reason[0])
 
-        out_path = os.path.join(tmp_dir, 'out.json')
+        out_path = os.path.join(tmp_dir, 'out.enc')
         if os.path.isfile(out_path):
-            msg = _read_ipc_envelope(tmp_dir, 'out.json')
+            msg = _read_ipc_envelope(tmp_dir, 'out.enc', ipc_key)
             if msg.get('ok'):
                 return msg.get('result')
             raise SandboxJobError(
@@ -319,4 +339,6 @@ def run_in_sandbox(module_name: str, func_name: str, args: tuple = (), kwargs: d
         code, crash_msg = _format_crash_message(proc.exitcode, mem_cap, _read_stderr_tail(tmp_dir))
         raise SandboxJobError(crash_msg, http_status=503, code=code)
     finally:
+        if proc is not None and proc.is_alive():
+            _terminate_child(proc)
         shutil.rmtree(tmp_dir, ignore_errors=True)

@@ -98,20 +98,21 @@ def linearize_pdf_on_disk(pdf_path: str, force: bool = False) -> bool:
     sit at byte offset 0 for instant HTTP 206 byte-range rendering.
     Falls back cleanly (returns False) if qpdf is absent or document is encrypted.
     """
-    if not os.path.isfile(pdf_path):
+    safe_pdf = _ensure_within_store(pdf_path)
+    if not os.path.isfile(safe_pdf):
         return False
-    if is_pdf_linearized_on_disk(pdf_path):
+    if is_pdf_linearized_on_disk(safe_pdf):
         return True
-    size = os.path.getsize(pdf_path)
+    size = os.path.getsize(safe_pdf)
     if not force and size < LINEARIZE_THRESHOLD_BYTES:
         return False
     qpdf_bin = find_qpdf_binary()
     if not qpdf_bin:
         return False
-    tmp_out = f'{pdf_path}.lin_{uuid.uuid4().hex[:8]}.pdf'
+    tmp_out = f'{safe_pdf}.lin_{uuid.uuid4().hex[:8]}.pdf'
     try:
         proc = subprocess.run(
-            [qpdf_bin, '--linearize', pdf_path, tmp_out],
+            [qpdf_bin, '--linearize', safe_pdf, tmp_out],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=90,
@@ -121,12 +122,7 @@ def linearize_pdf_on_disk(pdf_path: str, force: bool = False) -> bool:
         if proc.returncode in (0, 3) and os.path.isfile(tmp_out) and os.path.getsize(tmp_out) > 100:
             ok, _ = validate_pdf_header_on_disk(tmp_out)
             if ok:
-                os.replace(tmp_out, pdf_path)
-                if os.name != 'nt':
-                    try:
-                        os.chmod(pdf_path, 0o640)
-                    except Exception:
-                        pass
+                os.replace(tmp_out, safe_pdf)
                 return True
     except Exception:
         pass
@@ -175,7 +171,7 @@ def _safe_id(val: str, label: str = 'id') -> str:
 
 def _ensure_within_store(path: str) -> str:
     real_root = os.path.realpath(SESSIONS_DIR)
-    real_target = os.path.realpath(path)
+    real_target = os.path.normpath(os.path.realpath(path))
     if real_target != real_root and not real_target.startswith(real_root + os.sep):
         raise PermissionError('Path escapes session store boundary')
     return real_target
@@ -183,32 +179,27 @@ def _ensure_within_store(path: str) -> str:
 
 def get_session_dir(session_id: str, create: bool = False) -> str:
     sid = _safe_id(session_id, 'session_id')
-    sdir = os.path.join(SESSIONS_DIR, sid)
+    base = os.path.realpath(SESSIONS_DIR)
+    sdir = os.path.normpath(os.path.join(base, sid))
+    if not sdir.startswith(base + os.sep):
+        raise PermissionError('Path escapes session store boundary')
     if create:
         os.makedirs(sdir, exist_ok=True)
-        if os.name != 'nt':
-            try:
-                os.chmod(sdir, 0o2750)
-            except Exception:
-                pass
-    _ensure_within_store(sdir)
     return sdir
 
 
 def get_doc_dir(session_id: str, doc_id: str, create: bool = False) -> str:
     sdir = get_session_dir(session_id, create=create)
     did = _safe_id(doc_id, 'doc_id')
-    ddir = os.path.join(sdir, did)
+    ddir = os.path.normpath(os.path.join(sdir, did))
+    if not ddir.startswith(sdir + os.sep):
+        raise PermissionError('Path escapes session store boundary')
     if create:
         for sub in ('', 'pages', 'merged', 'uploads', 'exports'):
-            p = os.path.join(ddir, sub) if sub else ddir
+            p = os.path.normpath(os.path.join(ddir, sub)) if sub else ddir
+            if p != ddir and not p.startswith(ddir + os.sep):
+                raise PermissionError('Path escapes document store boundary')
             os.makedirs(p, exist_ok=True)
-            if os.name != 'nt':
-                try:
-                    os.chmod(p, 0o2750)
-                except Exception:
-                    pass
-    _ensure_within_store(ddir)
     return ddir
 
 
@@ -248,30 +239,22 @@ def doc_lock(doc_dir: str):
 
 
 def _atomic_write_json(path: str, data: dict):
-    tmp = f"{path}.{uuid.uuid4().hex[:8]}.tmp"
+    safe_p = _ensure_within_store(path)
+    tmp = f"{safe_p}.{uuid.uuid4().hex[:8]}.tmp"
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
         f.flush()
-    os.replace(tmp, path)
-    if os.name != 'nt':
-        try:
-            os.chmod(path, 0o640)
-        except Exception:
-            pass
+    os.replace(tmp, safe_p)
 
 
 def _atomic_write_bytes(path: str, raw: bytes):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = f"{path}.{uuid.uuid4().hex[:8]}.tmp"
+    safe_p = _ensure_within_store(path)
+    os.makedirs(os.path.dirname(safe_p), exist_ok=True)
+    tmp = f"{safe_p}.{uuid.uuid4().hex[:8]}.tmp"
     with open(tmp, 'wb') as f:
         f.write(raw)
         f.flush()
-    os.replace(tmp, path)
-    if os.name != 'nt':
-        try:
-            os.chmod(path, 0o640)
-        except Exception:
-            pass
+    os.replace(tmp, safe_p)
 
 
 def _dir_size_bytes(root: str) -> int:
@@ -683,10 +666,11 @@ def apply_iso_metadata_and_xmp(
     exclude_email = bool(um.get('excludeEmailFromPdf', True))
     if not mod_name and um.get('author'):
         # Backward-compat with callers passing pre-formatted author
-        raw_a = str(um.get('author')).strip()
-        m_em = re.search(r'<([^>]+)>', raw_a)
-        if m_em and exclude_email:
-            mod_name = _strip_email_from_text(raw_a, m_em.group(1))
+        raw_a = str(um.get('author')).strip()[:240]
+        lt_idx = raw_a.find('<')
+        gt_idx = raw_a.find('>', lt_idx + 1) if lt_idx >= 0 else -1
+        if lt_idx >= 0 and gt_idx > lt_idx + 1 and exclude_email:
+            mod_name = _strip_email_from_text(raw_a, raw_a[lt_idx + 1:gt_idx])
         else:
             mod_name = raw_a
 
@@ -985,8 +969,11 @@ def write_upload_chunk(session_id: str, doc_id: str, upload_id: str, chunk_index
         raise ValueError(f'Chunk exceeds maximum chunk size ({MAX_UPLOAD_CHUNK_BYTES // (1024 * 1024)} MB).')
     doc_dir = get_doc_dir(session_id, doc_id, create=False)
     uid = _safe_id(upload_id, 'upload_id')
-    part_path = os.path.join(doc_dir, 'uploads', f'{uid}.part')
-    meta_path = os.path.join(doc_dir, 'uploads', f'{uid}.meta.json')
+    uploads_dir = os.path.normpath(os.path.join(doc_dir, 'uploads'))
+    part_path = os.path.normpath(os.path.join(uploads_dir, f'{uid}.part'))
+    meta_path = os.path.normpath(os.path.join(uploads_dir, f'{uid}.meta.json'))
+    if not part_path.startswith(uploads_dir + os.sep) or not meta_path.startswith(uploads_dir + os.sep):
+        raise PermissionError('Upload path escapes document store boundary')
     if not os.path.isfile(meta_path):
         raise FileNotFoundError('Upload session expired or not found.')
 
@@ -1041,8 +1028,11 @@ def _validate_part_size_against_meta(part_path: str, meta_path: str) -> dict:
 def finalize_upload(session_id: str, doc_id: str, upload_id: str, password: str = None) -> dict:
     doc_dir = get_doc_dir(session_id, doc_id, create=False)
     uid = _safe_id(upload_id, 'upload_id')
-    part_path = os.path.join(doc_dir, 'uploads', f'{uid}.part')
-    meta_path = os.path.join(doc_dir, 'uploads', f'{uid}.meta.json')
+    uploads_dir = os.path.normpath(os.path.join(doc_dir, 'uploads'))
+    part_path = os.path.normpath(os.path.join(uploads_dir, f'{uid}.part'))
+    meta_path = os.path.normpath(os.path.join(uploads_dir, f'{uid}.meta.json'))
+    if not part_path.startswith(uploads_dir + os.sep) or not meta_path.startswith(uploads_dir + os.sep):
+        raise PermissionError('Upload path escapes document store boundary')
     if not os.path.isfile(part_path):
         raise FileNotFoundError('Uploaded data file missing.')
 
@@ -1065,13 +1055,10 @@ def finalize_upload(session_id: str, doc_id: str, upload_id: str, password: str 
             except OSError:
                 pass
 
-        base_path = os.path.join(doc_dir, 'base.pdf')
+        base_path = os.path.normpath(os.path.join(doc_dir, 'base.pdf'))
+        if not base_path.startswith(doc_dir + os.sep):
+            raise PermissionError('Base path escapes document store boundary')
         os.replace(part_path, base_path)
-        if os.name != 'nt':
-            try:
-                os.chmod(base_path, 0o640)
-            except Exception:
-                pass
 
         # Automatic bomb guard & active-script sanitization on ingest
         security_report = {'scanned': False, 'threatsDetected': 0, 'threatsStripped': 0, 'categories': [], 'details': []}
@@ -1141,8 +1128,11 @@ def finalize_upload(session_id: str, doc_id: str, upload_id: str, password: str 
 def finalize_merge_upload(session_id: str, doc_id: str, upload_id: str, insert_index: int = -1, password: str = None) -> dict:
     doc_dir = get_doc_dir(session_id, doc_id, create=False)
     uid = _safe_id(upload_id, 'upload_id')
-    part_path = os.path.join(doc_dir, 'uploads', f'{uid}.part')
-    meta_path = os.path.join(doc_dir, 'uploads', f'{uid}.meta.json')
+    uploads_dir = os.path.normpath(os.path.join(doc_dir, 'uploads'))
+    part_path = os.path.normpath(os.path.join(uploads_dir, f'{uid}.part'))
+    meta_path = os.path.normpath(os.path.join(uploads_dir, f'{uid}.meta.json'))
+    if not part_path.startswith(uploads_dir + os.sep) or not meta_path.startswith(uploads_dir + os.sep):
+        raise PermissionError('Upload path escapes document store boundary')
     if not os.path.isfile(part_path):
         raise FileNotFoundError('Uploaded merge PDF missing.')
 
@@ -1166,13 +1156,10 @@ def finalize_merge_upload(session_id: str, doc_id: str, upload_id: str, insert_i
                 pass
 
         merge_rel = f"merged/m_{uuid.uuid4().hex[:10]}.pdf"
-        merge_abs = os.path.join(doc_dir, merge_rel)
+        merge_abs = os.path.normpath(os.path.join(doc_dir, merge_rel))
+        if not merge_abs.startswith(doc_dir + os.sep):
+            raise PermissionError('Merge path escapes document store boundary')
         os.replace(part_path, merge_abs)
-        if os.name != 'nt':
-            try:
-                os.chmod(merge_abs, 0o640)
-            except Exception:
-                pass
 
         # Auto-sanitize appended + PDF before attaching it to the document
         security_report = {'scanned': False, 'threatsDetected': 0, 'threatsStripped': 0, 'categories': [], 'details': []}
@@ -1257,6 +1244,18 @@ def _safe_doc_child_path(doc_dir: str, rel_file: str) -> str:
     return _ensure_within_store(real_cand)
 
 
+def _new_blank_page_from_entry(target_doc, entry: dict):
+    """Create a blank page matching manifest width/height without double-swapping on 90/270 deg rotation."""
+    w = float(entry.get('width', 595.28))
+    h = float(entry.get('height', 841.89))
+    rot = int(entry.get('rotation', 0) or 0) % 360
+    if rot in (90, 270):
+        w, h = h, w
+    pg = target_doc.new_page(width=w, height=h)
+    _apply_entry_rotation(pg, entry)
+    return pg
+
+
 def _open_source_for_entry(doc_dir: str, entry: dict, password: str = None):
     real_store = os.path.realpath(SESSIONS_DIR)
     real_doc = os.path.normpath(os.path.realpath(doc_dir))
@@ -1273,7 +1272,7 @@ def _open_source_for_entry(doc_dir: str, entry: dict, password: str = None):
                 return d, 0, True
     if entry.get('source') == 'blank' or not entry.get('sourceFile'):
         d = pymupdf.open()
-        d.new_page(width=float(entry.get('width', 595.28)), height=float(entry.get('height', 841.89)))
+        _new_blank_page_from_entry(d, entry)
         return d, 0, True
     src_abs = _safe_doc_child_path(doc_dir, entry['sourceFile'])
     if not src_abs:
@@ -1337,8 +1336,7 @@ def open_page_window_doc(doc_dir: str, manifest: dict, page_indices: list, passw
                             d.close()
                         continue
             if entry.get('source') == 'blank' or not entry.get('sourceFile'):
-                work.new_page(width=float(entry.get('width', 595.28)), height=float(entry.get('height', 841.89)))
-                _apply_entry_rotation(work[-1], entry)
+                _new_blank_page_from_entry(work, entry)
                 continue
             src_abs = _safe_doc_child_path(doc_dir, entry['sourceFile'])
             if not src_abs:
@@ -1610,19 +1608,20 @@ def apply_structure_op(session_id: str, doc_id: str, op: str, params: dict) -> d
         elif op == 'restore_page':
             at_idx = int(params.get('atIndex', params.get('pageIndex', len(pages))))
             at_idx = max(0, min(at_idx, len(pages)))
-            restored = params.get('pageEntry')
-            if not isinstance(restored, dict) or not restored.get('pageUid'):
-                # Look up deleted page entry by pageUid in history.jsonl so Undo
-                target_uid = params.get('pageUid')
+            # Resolve deleted page descriptor strictly from server-owned history.jsonl
+            raw_entry = params.get('pageEntry')
+            target_uid = params.get('pageUid') or (raw_entry.get('pageUid') if isinstance(raw_entry, dict) else None)
+            restored = None
+            if target_uid:
                 for h_item in reversed(_read_history_lines(doc_dir)):
                     for cand_p in (h_item.get('prevPages') or []):
-                        if target_uid and cand_p.get('pageUid') == target_uid:
+                        if isinstance(cand_p, dict) and cand_p.get('pageUid') == target_uid:
                             restored = dict(cand_p)
                             break
                     if restored:
                         break
             if not isinstance(restored, dict) or not restored.get('pageUid'):
-                raise ValueError('Cannot restore deleted page: original page descriptor not found.')
+                raise ValueError('Cannot restore deleted page: original server history descriptor not found.')
             restored_entry = dict(restored)
             restored_entry['rev'] = new_rev
             pages.insert(at_idx, restored_entry)
@@ -1895,8 +1894,8 @@ def assemble_document_to_file(session_id: str, doc_id: str, password: str = None
         # Fast path: zero overrides and zero structural edits -> return
         if (not manifest.get('hasStructuralEdits') and
                 all(p.get('source') == 'base' and not p.get('overrideFile') for p in pages)):
-            base_abs = os.path.join(doc_dir, manifest.get('baseFile', 'base.pdf'))
-            if os.path.isfile(base_abs):
+            base_abs = _safe_doc_child_path(doc_dir, manifest.get('baseFile', 'base.pdf'))
+            if base_abs and os.path.isfile(base_abs):
                 return manifest.get('baseFile', 'base.pdf'), base_abs, manifest
 
         if os.path.isfile(out_abs):
@@ -1906,9 +1905,9 @@ def assemble_document_to_file(session_id: str, doc_id: str, password: str = None
         open_cache = {}
         try:
             # Preserve base document metadata, XMP XML, bookmarks (TOC), and
-            base_abs_a = os.path.join(doc_dir, manifest.get('baseFile', 'base.pdf'))
+            base_abs_a = _safe_doc_child_path(doc_dir, manifest.get('baseFile', 'base.pdf'))
             base_meta_a, base_xmp_a, base_toc_a, base_links_a = {}, '', [], {}
-            if os.path.isfile(base_abs_a):
+            if base_abs_a and os.path.isfile(base_abs_a):
                 try:
                     _bd_a = pymupdf.open(base_abs_a)
                     if _bd_a.is_encrypted and password is not None:
@@ -1923,8 +1922,8 @@ def assemble_document_to_file(session_id: str, doc_id: str, password: str = None
 
             for entry in pages:
                 if entry.get('overrideFile'):
-                    ov_abs = os.path.join(doc_dir, entry['overrideFile'])
-                    if os.path.isfile(ov_abs):
+                    ov_abs = _safe_doc_child_path(doc_dir, entry['overrideFile'])
+                    if ov_abs and os.path.isfile(ov_abs):
                         ov_doc = pymupdf.open(ov_abs)
                         try:
                             if ov_doc.is_encrypted and password:
@@ -1935,10 +1934,11 @@ def assemble_document_to_file(session_id: str, doc_id: str, password: str = None
                             ov_doc.close()
                         continue
                 if entry.get('source') == 'blank' or not entry.get('sourceFile'):
-                    out_doc.new_page(width=float(entry.get('width', 595.28)), height=float(entry.get('height', 841.89)))
-                    _apply_entry_rotation(out_doc[-1], entry)
+                    _new_blank_page_from_entry(out_doc, entry)
                     continue
-                src_abs = os.path.join(doc_dir, entry['sourceFile'])
+                src_abs = _safe_doc_child_path(doc_dir, entry['sourceFile'])
+                if not src_abs:
+                    raise PermissionError('Invalid source file reference in manifest')
                 src_doc = open_cache.get(src_abs)
                 if src_doc is None:
                     src_doc = pymupdf.open(src_abs)
@@ -1974,11 +1974,6 @@ def assemble_document_to_file(session_id: str, doc_id: str, password: str = None
             save_gc = 3 if manifest.get('hasRedactions') else 0
             out_doc.save(tmp_abs, garbage=save_gc, deflate=True)
             os.replace(tmp_abs, out_abs)
-            if os.name != 'nt':
-                try:
-                    os.chmod(out_abs, 0o640)
-                except Exception:
-                    pass
             return out_rel, out_abs, manifest
         finally:
             out_doc.close()
@@ -2661,12 +2656,6 @@ def save_document_smart(
                     except Exception:
                         pass
             strategy = 'full_rebuild'
-
-        if os.name != 'nt':
-            try:
-                os.chmod(out_abs, 0o640)
-            except Exception:
-                pass
 
         manifest['lastSavedFile'] = out_rel
         manifest['lastSaveStrategy'] = strategy

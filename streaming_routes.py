@@ -652,11 +652,15 @@ def handle_post_route(handler, clean_path: str, content_length: int, verified_si
                     doc_id=payload.get('docId'),
                     password=payload.get('password'),
                 )
+                real_store = os.path.realpath(streaming_store.SESSIONS_DIR)
+                norm_abs = os.path.normpath(os.path.realpath(abs_path))
+                if not norm_abs.startswith(real_store + os.sep):
+                    raise PermissionError('Assembled document escapes store boundary')
                 _send_json(handler, 200, {
                     'success': True,
                     'docId': payload.get('docId'),
                     'rev': manifest.get('rev', 1),
-                    'fileSize': os.path.getsize(abs_path),
+                    'fileSize': os.path.getsize(norm_abs),
                     'downloadUrl': f"/api/docs/{payload.get('docId')}/download?rev={manifest.get('rev', 1)}",
                     'streamUrl': f"/api/docs/{payload.get('docId')}/stream?source=assembled&rev={manifest.get('rev', 1)}",
                 })

@@ -11164,83 +11164,133 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // ── Tabular Clipboard Parser Middleware
+  function _decodeHtmlEntitiesSafe(s) {
+    return String(s || '')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&#x([0-9a-f]{1,6});/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+      .replace(/&#(\d{1,7});/g, (_, d) => String.fromCodePoint(parseInt(d, 10)));
+  }
+
+  function _findSingleTagStart(low, tag, pos) {
+    let idx = low.indexOf('<' + tag, pos);
+    while (idx >= 0) {
+      const nxt = low[idx + 1 + tag.length] || '';
+      if ('> \t\n\r/'.includes(nxt)) return idx;
+      idx = low.indexOf('<' + tag, idx + 1);
+    }
+    return -1;
+  }
+
+  function _findNextTagStart(low, tagNames, pos) {
+    let bestStart = -1;
+    let bestTag = '';
+    for (const tag of tagNames) {
+      const idx = _findSingleTagStart(low, tag, pos);
+      if (idx >= 0 && (bestStart < 0 || idx < bestStart)) {
+        bestStart = idx;
+        bestTag = tag;
+      }
+    }
+    return { bestStart, bestTag };
+  }
+
+  function _extractTagBlocks(src, tagNames) {
+    const low = src.toLowerCase();
+    const out = [];
+    let pos = 0;
+    while (pos < low.length) {
+      const { bestStart, bestTag } = _findNextTagStart(low, tagNames, pos);
+      if (bestStart < 0) break;
+      const openEnd = low.indexOf('>', bestStart);
+      if (openEnd < 0) break;
+      const closeIdx = low.indexOf('</' + bestTag, openEnd + 1);
+      const innerEnd = closeIdx >= 0 ? closeIdx : src.length;
+      const closeEnd = closeIdx >= 0 ? low.indexOf('>', closeIdx) : -1;
+      out.push({
+        tag: bestTag,
+        openTag: src.slice(bestStart, openEnd + 1),
+        inner: src.slice(openEnd + 1, innerEnd)
+      });
+      pos = closeEnd >= 0 ? closeEnd + 1 : innerEnd;
+    }
+    return out;
+  }
+
+  function _extractHtmlAttr(openTag, attrName) {
+    const low = openTag.toLowerCase();
+    const needle = attrName.toLowerCase() + '=';
+    const idx = low.indexOf(needle);
+    if (idx < 0) return '';
+    let p = idx + needle.length;
+    while (p < openTag.length && (openTag[p] === ' ' || openTag[p] === '\t')) p++;
+    const q = openTag[p];
+    if (q === '"' || q === "'") {
+      const endQ = openTag.indexOf(q, p + 1);
+      return endQ > p ? openTag.slice(p + 1, endQ) : '';
+    }
+    let endP = p;
+    while (endP < openTag.length && !/[\s>]/.test(openTag[endP])) endP++;
+    return openTag.slice(p, endP);
+  }
+
+  function _stripHtmlToCellText(innerHtml) {
+    const withBreaks = String(innerHtml || '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(?:p|div)>/gi, '\n')
+      .replace(/<[^<>]{1,240}>/g, '');
+    return _decodeHtmlEntitiesSafe(withBreaks).trim();
+  }
+
+  function _buildTableCellFromBlock(cb, colIndex) {
+    if (!cb) {
+      return { colIndex, text: '', runs: [{ text: '', color: '#000000' }], fontSize: 10, align: 'left' };
+    }
+    const text = _stripHtmlToCellText(cb.inner);
+    const styleAttr = _extractHtmlAttr(cb.openTag, 'style');
+    const alignAttr = (_extractHtmlAttr(cb.openTag, 'align') || '').toLowerCase();
+    const styleAlignMatch = /text-align\s*:\s*([a-z]+)/i.exec(styleAttr);
+    const styleColorMatch = /(?:^|;)\s*color\s*:\s*(#[0-9a-f]{3,6})/i.exec(styleAttr);
+    const isBold = cb.tag === 'th' || /font-weight\s*:\s*(?:bold|[7-9]00)/i.test(styleAttr) || /<(?:b|strong)\b/i.test(cb.inner);
+    const isItalic = /font-style\s*:\s*italic/i.test(styleAttr) || /<(?:i|em)\b/i.test(cb.inner);
+    const isUnderline = /text-decoration[^;]*underline/i.test(styleAttr) || /<u\b/i.test(cb.inner);
+    const colorHex = styleColorMatch ? styleColorMatch[1] : '#000000';
+    const rawAlign = (styleAlignMatch ? styleAlignMatch[1].toLowerCase() : alignAttr) || 'left';
+    const runs = text
+      ? [{ text, isBold: isBold || undefined, isItalic: isItalic || undefined, underline: isUnderline || undefined, color: colorHex }]
+      : [{ text: '', color: '#000000' }];
+    return { colIndex, text, runs, fontSize: 10, align: ['left', 'center', 'right'].includes(rawAlign) ? rawAlign : 'left' };
+  }
+
+  // ── Tabular Clipboard Parser Middleware (pure string tokenizer, zero DOMParser/HTML injection)
   function parseHtmlTableToMatrix(htmlData) {
     try {
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(htmlData, 'text/html');
-      const trEls = Array.from(doc.querySelectorAll('tr'));
-      if (trEls.length === 0) return null;
+      const rawHtml = String(htmlData || '').slice(0, 500000);
+      const trBlocks = _extractTagBlocks(rawHtml, ['tr']);
+      if (trBlocks.length === 0) return null;
 
-      let maxCols = 0;
-      trEls.forEach(tr => {
-        const count = tr.querySelectorAll('td, th').length;
-        if (count > maxCols) maxCols = count;
-      });
+      const parsedRows = trBlocks.map(tr => _extractTagBlocks(tr.inner, ['th', 'td']));
+      const maxCols = parsedRows.reduce((m, cells) => Math.max(m, cells.length), 0);
       if (maxCols === 0) return null;
 
-      const headerTr = trEls[0];
-      const hasTh = headerTr.querySelector('th') !== null;
-      const columns = [];
-      for (let c = 0; c < maxCols; c++) {
-        const cellEl = headerTr.querySelectorAll('td, th')[c];
-        const headerText = cellEl ? cellEl.textContent.trim() : `Col ${c + 1}`;
-        columns.push({
-          index: c,
-          width: 90,
-          header: headerText || `Col ${c + 1}`
-        });
-      }
+      const headerCells = parsedRows[0];
+      const hasTh = headerCells.some(c => c.tag === 'th');
+      const columns = Array.from({ length: maxCols }, (_, c) => ({
+        index: c,
+        width: 90,
+        header: (headerCells[c] ? _stripHtmlToCellText(headerCells[c].inner) : '') || `Col ${c + 1}`
+      }));
 
-      const dataTrs = (hasTh && trEls.length > 1) ? trEls.slice(1) : trEls;
-      const rows = [];
+      const dataRowBlocks = (hasTh && parsedRows.length > 1) ? parsedRows.slice(1) : parsedRows;
+      const rows = dataRowBlocks.map((cellBlocks) => ({
+        cells: Array.from({ length: maxCols }, (_, c) => _buildTableCellFromBlock(cellBlocks[c], c))
+      }));
 
-      dataTrs.forEach((tr, rIdx) => {
-        const cells = [];
-        const cellEls = Array.from(tr.querySelectorAll('td, th'));
-        for (let c = 0; c < maxCols; c++) {
-          const td = cellEls[c];
-          if (!td) {
-            cells.push({ colIndex: c, text: '', runs: [{ text: '', color: '#000000' }], fontSize: 10, align: 'left' });
-            continue;
-          }
-
-          td.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
-          td.querySelectorAll('p, div').forEach(el => el.insertAdjacentText('afterend', '\n'));
-
-          const text = (td.textContent || '').trim();
-          const isBold = /bold|700|800|900/i.test(td.style.fontWeight || '') || td.querySelector('b, strong') !== null;
-          const isItalic = /italic/i.test(td.style.fontStyle || '') || td.querySelector('i, em') !== null;
-          const isUnderline = /underline/i.test(td.style.textDecoration || '') || td.querySelector('u') !== null;
-          const rawColor = td.style.color || '#000000';
-          const colorHex = rawColor.startsWith('#') ? rawColor : '#000000';
-          const align = td.style.textAlign || (td.getAttribute('align') || 'left').toLowerCase();
-
-          const runs = text ? [{
-            text,
-            isBold: isBold || undefined,
-            isItalic: isItalic || undefined,
-            underline: isUnderline || undefined,
-            color: colorHex
-          }] : [{ text: '', color: '#000000' }];
-
-          cells.push({
-            colIndex: c,
-            text,
-            runs,
-            fontSize: 10,
-            align: ['left', 'center', 'right'].includes(align) ? align : 'left'
-          });
-        }
-        rows.push({ cells });
-      });
-
-      return {
-        columns,
-        rows,
-        numRows: rows.length,
-        numCols: maxCols
-      };
+      return { columns, rows, numRows: rows.length, numCols: maxCols };
     } catch (e) {
       console.warn('[Table Clipboard Parser] Failed to parse HTML table:', e);
       return null;
@@ -23979,18 +24029,22 @@ document.addEventListener('DOMContentLoaded', () => {
   initFormattingTooltips();
   updateToolbarDocumentState();
 
-  // Auto-load document from URL query parameter (e.g
+  // Auto-load local same-directory PDF filename if explicitly passed via ?file=
   const urlParams = new URLSearchParams(window.location.search);
-  const fileParam = urlParams.get('file');
-  if (fileParam) {
-    fetch(fileParam)
-      .then(res => res.arrayBuffer())
-      .then(ab => {
-        const fileName = fileParam.split('/').pop() || 'document.pdf';
-        loadPDFFile(ab, fileName);
-      })
-      .catch(err => {
-        console.error('Failed to auto-load file from URL:', err);
-      });
+  const fileParam = (urlParams.get('file') || '').trim();
+  const safeFileMatch = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}\.pdf$/i.exec(fileParam);
+  if (safeFileMatch) {
+    const safeFileName = safeFileMatch[0];
+    const safeUrl = new URL(encodeURIComponent(safeFileName), window.location.href);
+    if (safeUrl.origin === window.location.origin) {
+      fetch(safeUrl.pathname)
+        .then(res => res.arrayBuffer())
+        .then(ab => {
+          loadPDFFile(ab, safeFileName);
+        })
+        .catch(err => {
+          console.error('Failed to auto-load file from URL:', err);
+        });
+    }
   }
 });

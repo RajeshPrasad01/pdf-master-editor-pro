@@ -1289,8 +1289,11 @@ def handle_post_route(handler, content_length: int, verified_sid: str = None, ap
             try:
                 import streaming_store
                 _, abs_p, _ = streaming_store.assemble_document_to_file(verified_sid, req_doc_id, password=pl.get('password'))
-                with open(abs_p, 'rb') as fp:
-                    return fp.read()
+                real_store = os.path.realpath(streaming_store.SESSIONS_DIR)
+                norm_p = os.path.normpath(os.path.realpath(abs_p))
+                if norm_p.startswith(real_store + os.sep):
+                    with open(norm_p, 'rb') as fp:
+                        return fp.read()
             except Exception:
                 pass
         return b''
@@ -1327,7 +1330,9 @@ def handle_post_route(handler, content_length: int, verified_sid: str = None, ap
         _send_json_response(handler, status_code, res)
         return True
     except Exception as exc:
-        LOGGER.error("Certificate route %s error: %s", path, exc)
+        safe_path = str(path).replace('\r', '').replace('\n', '')[:120]
+        safe_exc = str(exc).replace('\r', ' ').replace('\n', ' ')[:240]
+        LOGGER.error("Certificate route %s error: %s", safe_path, safe_exc)
         _send_json_response(handler, 500, {'success': False, 'error': 'Internal certificate signing error.'})
         return True
     finally:
